@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Building the trim editor · replay · Atelier</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<style>
+  /* Mockup-only controls (not part of the product): the state switcher in the corner. */
+  .mock { position: fixed; right: 12px; bottom: 72px; z-index: 99; display: flex; gap: 4px; flex-wrap: wrap; max-width: 460px; justify-content: flex-end; }
+  .mock a { font: 500 11px/1 var(--font-sans); padding: 6px 8px; border-radius: 4px; background: var(--surface-inverse); color: var(--text-inverse); opacity: .85; }
+  .is-shot .mock { display: none; }
+</style>
+</head>
+<body>
+<a class="btn btn-primary skip" href="#ttl">Skip to the task</a>
+<div class="shell" id="shell">
+  <aside class="sidebar shell-side" id="side" aria-label="Atelier"></aside>
+  <header class="topbar shell-top" id="top"></header>
+  <main class="shell-main" id="main"></main>
+  <nav class="tabbar shell-tabs" id="tabs" aria-label="Main"></nav>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="dlg"></div>
+<div class="mock" id="mock"></div>
+
+<script src="../icons.js"></script>
+<script src="shell.js"></script>
+<script>
+/* Task page (SPEC R17-R20). Query: state=working|stuck|needs|plan|queued|paused|failed|done|loading|error ·
+   dialog=stop · history=open · toast=1 · theme · shot. Every figure is a summary figure (FIG / T1). */
+const view = P.get('state') || 'working';
+
+const TRIM_STEPS = [
+  ['Load a clip into the editor', 'is-done', '12 min'],
+  ['Timeline with thumbnails', 'is-done', '31 min'],
+  ['Cut handles you can drag', 'is-done', '24 min'],
+  ['Snap cuts to frames', 'is-now', 'now · 18 min', 'Making a drag on the cut handles snap to the nearest frame.'],
+  ['Export the cut clip', '', ''],
+  ['Show it working', '', ''],
+];
+const TRIM = {
+  project: 'replay', role: 'Frontend', title: 'Building the trim editor', spend: FIG.T1, spendV: '74%', round: '3 of up to 6', started: '11:05, 2 h 55 min ago',
+  outcomes: '1 of 2 met', pr: 'Not yet', steps: TRIM_STEPS,
+  proof: [['replay-trim.png', 'The trim editor after step 3'], ['replay-player.png', 'The cut clip playing'], ['replay-feed.png', 'Feed · phone', 'is-phone']],
+  log: 'Run log · 6 of 6 checks passed',
+};
+const T = {
+  working: { ...TRIM, st: ['is-active', 'Working', 'last step 1 min ago'], now: 'Now: making a drag on the cut handles snap to the nearest frame.', stepsHead: ['Step 4 of 6', 'Snap cuts to frames', 'about 25 min left'],
+    actions: [['btn-secondary', 'Give it more rounds'], ['btn-danger', 'Stop…', 'stop']] },
+  stuck: { project: 'atelier-ui', role: 'Backend', title: 'Wiring the summary endpoint', st: ['is-needs', 'Looks stuck', 'nothing for 42 min'], spend: '$6.10 of $25', spendV: '24%', round: '2 of up to 6', started: '12:48, 1 h 12 min ago', outcomes: '0 of 3 met', pr: 'Not yet',
+    now: 'Last thing it did: ran the server tests, and 2 of 14 failed.',
+    stuck: ['No new step for 42 minutes', 'Its steps usually take under 10. It has run the same failing tests three times. Restarting the round gives it a fresh start with what it learned; stopping leaves the work as it is.'],
+    stepsHead: ['Step 2 of 5', 'Add the summary to the server', 'no change for 42 min'], stuckSteps: true,
+    steps: [['Read the summary figures in the spec', 'is-done', '9 min'], ['Add the summary to the server', 'is-stuck', '42 min, no change', ''], ['Point the sidebar at it', '', ''], ['Point the Inbox and Office at it', '', ''], ['Show it working', '', '']],
+    proof: [], log: 'Run log · 2 of 14 tests failed',
+    actions: [['btn-primary', 'Restart this round'], ['btn-danger', 'Stop…', 'stop']] },
+  needs: { project: 'replay', role: 'Frontend', title: 'Throwbacks row on Home', st: ['is-needs', 'Needs you', 'asked 2 h ago'], spend: '$3.20 of $25', spendV: '13%', round: '1 of up to 6', started: '11:40, 2 h 20 min ago', outcomes: '0 of 2 met', pr: 'Not yet',
+    now: 'Waiting for your answer before it builds the row.',
+    question: ['Throwbacks shows clips from this week in past years. Hidden clips already stay out of the feed and out of sight when you show the app to others. Should Throwbacks follow the same rule?', 'Frontend, building the Throwbacks row on Home'],
+    stepsHead: ['Step 2 of 4', 'Choose which clips count', 'waiting on you'],
+    steps: [['Find this week in past years', 'is-done', '14 min'], ['Choose which clips count', 'is-now', 'waiting 2 h', 'Asked you whether hidden clips stay out.'], ['Build the row on Home', '', ''], ['Show it working', '', '']],
+    proof: [], actions: [['btn-ghost', 'Stop…', 'stop']] },
+  plan: { project: 'dodge', role: 'Integration builder', title: 'A full play-through and a build to share', st: ['', 'Waiting for your OK'], spend: '$0.00 of $15', spendV: '0%', round: 'up to 6', started: 'Not started', outcomes: '0 of 2 met', pr: 'Not yet',
+    now: 'It plays the game end to end, fixes what breaks and makes a build your friends can open. Nothing starts until you approve.',
+    stepsHead: ['Its plan', '5 steps', 'about $15'],
+    steps: [['Play from the title screen to the results', '', ''], ['Fix what breaks on the way', '', ''], ['Make a build that opens from a link', '', ''], ['Record a play-through', '', ''], ['Show it working', '', '']],
+    proof: [], actions: [['btn-primary', 'Approve plan'], ['btn-secondary', 'Read the brief'], ['btn-ghost', 'Cancel the task…', 'cancel']] },
+  queued: { ...TRIM, title: 'Share a clip as a link', st: ['', 'Queued', 'starts after the trim editor'], spend: '$0.00 of $25', spendV: '0%', round: 'up to 6', started: 'Not started', outcomes: '0 of 1 met',
+    now: 'Waits for the trim editor, because it shares the cut clip.', stepsHead: ['Not started', '', ''], steps: [], proof: [],
+    actions: [['btn-ghost', 'Cancel the task…', 'cancel']] },
+  paused: { ...TRIM, st: ['', 'Paused', 'since 13:02'], now: "Paused at the end of step 4 because replay used today's $40.",
+    callout: ['budget', 'Paused until you raise today’s budget or until midnight', 'Spent today in replay: $40.00 of $40. The work so far is kept.'],
+    stepsHead: ['Step 4 of 6', 'Snap cuts to frames', 'paused'], actions: [['btn-primary', 'Resume'], ['btn-ghost', 'Cancel the task…', 'cancel']] },
+  failed: { ...TRIM, st: ['is-needs', 'Failed', 'at 13:37'], now: 'Its check failed three times in a row, so it stopped: the export makes files the player won’t open.',
+    callout: ['alert', 'Stopped after three failed checks', 'Retrying starts a new round with the failures as notes. Cancelling keeps the branch for later.'],
+    stepsHead: ['Step 5 of 6', 'Export the cut clip', 'failed'],
+    steps: TRIM_STEPS.map(([w], i) => i < 4 ? [w, 'is-done', TRIM_STEPS[i][2] || '22 min'] : i === 4 ? [w, 'is-stuck', 'failed 3 times', ''] : [w, '', '']), stuckSteps: true,
+    log: 'Run log · 3 of 6 checks failed', actions: [['btn-primary', 'Retry'], ['btn-ghost', 'Cancel the task…', 'cancel']] },
+  done: { project: 'dodge', role: 'Gameplay builder', title: 'Bullet patterns and the dodge feel', st: ['is-done', 'Done', 'finished yesterday 18:20'], spend: '$11.70 of $15', spendV: '78%', round: '4 of up to 6', started: 'Yesterday 15:10', outcomes: '2 of 2 met', pr: '#12, draft',
+    now: 'Finished and passed review. Six bullet patterns, and a hit only counts on the dot you steer.',
+    stepsHead: ['All 5 steps done', '', '3 h 10 min'], complete: true,
+    steps: [['Spiral, ring and wave patterns', 'is-done', '48 min'], ['Three more patterns', 'is-done', '36 min'], ['Hit only on the dot', 'is-done', '22 min'], ['Steady 60 fps on a phone', 'is-done', '51 min'], ['Show it working', 'is-done', '33 min']],
+    proof: [['dodge-play.png', 'A round, mid-spiral', '', '0:42'], ['dodge-results.png', 'Results after the round'], ['dodge-play-phone.png', 'On a phone', 'is-phone']],
+    log: 'Run log · 40 rounds at 60 fps', actions: [['btn-primary', 'Open the pull request'], ['btn-secondary', 'See it in the Inbox']] },
+};
+const t = T[view] || T.working;
+
+chrome(t.project, { loading: view === 'loading' });
+
+function steps() {
+  if (!t.steps.length) return `<section class="sec" aria-labelledby="progH"><div class="sec-head"><h2 id="progH">Progress</h2></div><p class="muted">${t.now}</p></section>`;
+  const [a, b, c] = t.stepsHead;
+  const n = t.steps.length, now = t.steps.findIndex(s => s[1] === 'is-now' || s[1] === 'is-stuck');
+  const track = `<div class="steps-track ${t.stuckSteps ? 'is-stuck' : ''} ${t.complete ? 'is-complete' : ''}" style="--n:${n}" role="img" aria-label="${a}${b ? ': ' + b : ''}">${t.steps.map(s => `<i class="${s[1] === 'is-done' ? 'is-done' : (s[1] === 'is-now' || s[1] === 'is-stuck') ? 'is-now' : ''}" style="--value:45%"></i>`).join('')}</div>`;
+  return `<section class="sec" aria-labelledby="progH"><div class="sec-head"><h2 id="progH">Progress</h2></div>
+    <div class="steps"><div class="steps-head"><b>${a}</b>${b ? `<span>${b}</span>` : ''}${c ? `<span class="aside" ${t.stuckSteps ? 'style="color:var(--needs)"' : ''}>${c}</span>` : ''}</div>
+    ${view === 'plan' ? '' : track}
+    <ol class="steplist">${t.steps.map(([w, cls, when, sub]) => `<li class="step ${cls}"><span class="mk">${I('check')}</span><span class="what">${w}${cls === 'is-done' ? '<span class="sr-only"> (done)</span>' : cls === 'is-now' ? '<span class="sr-only"> (now)</span>' : ''}</span><span class="when">${when}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</li>`).join('')}</ol></div></section>`;
+}
+function proof() {
+  const body = t.proof.length
+    ? `<div class="frames is-hero">${t.proof.map(([f, c, cls, play]) => frame(f, c, cls, play)).join('')}</div>`
+    : `<div class="empty-sm" style="padding:var(--space-2) 0"><span>${view === 'stuck' || view === 'needs' ? 'Nothing yet. It shows its work when its check passes.' : view === 'plan' || view === 'queued' ? 'Nothing yet: it hasn’t started.' : 'Nothing yet.'}</span></div>`;
+  return `<section class="sec" aria-labelledby="proofH"><div class="sec-head"><h2 id="proofH">Shown working</h2>${t.proof.length ? `<span class="aside">from the view port</span>` : ''}</div>${body}
+    ${t.log ? `<div class="links"><a href="#">${I('log')}${t.log}</a>${t.proof.length ? `<a href="#">${I('external')}Open all of it</a>` : ''}</div>` : ''}</section>`;
+}
+function head() {
+  const [cls, word, ago] = t.st;
+  const extra = t.stuck ? `<div class="callout is-needs" role="status">${I('clock', 'icon-lg')}<span class="callout-title">${t.stuck[0]}</span><p class="callout-body">${t.stuck[1]}</p></div>`
+    : t.callout ? `<div class="callout ${view === 'failed' ? 'is-needs' : ''}" role="status">${I(t.callout[0], 'icon-lg')}<span class="callout-title">${t.callout[1]}</span><p class="callout-body">${t.callout[2]}</p></div>`
+    : t.question ? `<blockquote class="quote" style="margin:0">${t.question[0]}<footer>${t.question[1]}</footer></blockquote>
+      <fieldset class="choices" style="max-width:var(--measure)"><legend class="section-label" style="margin-bottom:var(--space-2)">Suggested answers</legend><label class="choice"><input type="radio" name="ans"> Yes, keep them out</label><label class="choice"><input type="radio" name="ans"> No, include them</label></fieldset>
+      <div class="dock" role="group" aria-label="Your answer"><div class="field"><textarea class="input" rows="1" aria-label="Or write your own answer" placeholder="Or write your own answer"></textarea></div><div class="dock-row"><button class="btn btn-primary" data-act="answer">Send answer</button><span class="dock-hint"><span class="kbd">Ctrl</span><span class="kbd">↵</span> to send</span></div></div>` : '';
+  return `<div class="d-head">
+    <div class="eyebrow">${state(cls, word, ago)}<span class="sep">·</span><span class="kind">${t.role}</span><span class="sep">·</span><span>${t.project}</span></div>
+    <h1 class="title-display" id="ttl" tabindex="-1">${t.title}</h1>
+    <p class="lede">${t.now}</p>
+    ${extra}</div>`;
+}
+function actions() {
+  return `<div class="d-actions" role="group" aria-label="Task actions">${t.actions.map(([c, l, d]) => `<button class="btn ${c}" ${d ? `data-dialog="${d}"` : `data-act="${esc(l)}"`}>${l}</button>`).join('')}</div>`;
+}
+function props() {
+  return `<div class="d-props">
+    <section class="sec" aria-labelledby="spendH"><div class="sec-head"><h2 id="spendH">Spend</h2></div>
+      <dl class="props"><dt>This task</dt><dd>${t.spend}</dd><dd class="wide"><span class="meter-track" style="display:block" role="img" aria-label="${t.spend} of its budget"><i style="--value:${t.spendV}"></i></span></dd><span class="note">API-equivalent, not a bill</span></dl></section>
+    <section class="sec is-ruled" aria-labelledby="aboutH"><div class="sec-head"><h2 id="aboutH">About</h2></div>
+      <dl class="props"><dt>Role</dt><dd>${t.role}</dd><dt>Project</dt><dd><a class="link" href="project.html">${t.project}</a></dd><dt>Round</dt><dd>${t.round}</dd><dt>Started</dt><dd>${t.started}</dd><dt>Outcomes</dt><dd>${t.outcomes}</dd><dt>Pull request</dt><dd>${t.pr}</dd></dl></section>
+  </div>`;
+}
+function history() {
+  const ev = (when, cls, word, what, meta) => `<div class="lrow is-event"><span class="when">${when}</span><span class="lrow-title"><span class="ev ${cls}">${word}</span> ${what}</span><span class="lrow-meta">${meta}</span></div>`;
+  return `<div class="sec">
+    <details class="details" ${P.get('history') === 'open' ? 'open' : ''}><summary>${I('chevron-down')}History · 3 rounds, 4 checks, 1 review</summary><div class="details-body"><div class="rows">
+      ${ev('13:10', '', 'Round 3 started', '', 'Picked up at step 4 with the reviewer’s note')}
+      ${ev('12:58', 'is-needs', 'Review: changes asked', '', 'Reviewer: “Cuts land between frames; snap them.”')}
+      ${ev('12:41', 'is-done', 'Check passed', '', '6 of 6 · npm test -- trim')}
+      ${ev('12:20', 'is-needs', 'Check failed', '', '2 tests: handle drag past the clip end')}
+      ${ev('11:05', '', 'Round 1 started', '', 'Plan approved by the lead')}
+    </div></div></details>
+    <details class="details"><summary>${I('chevron-down')}Technical details</summary><div class="details-body">
+      <span>Task <code>w2kq</code> on branch <code>atelier/w2kq</code>. Owns <code>src/editor/**</code> and <code>src/player/cut.ts</code>.</span>
+      <span>Done when <code>npm test -- trim</code> passes and a recording shows a cut clip playing. Criteria <code>AC-31</code>, <code>AC-32</code>. Changed existing tests: no.</span>
+      <span><a class="link" href="#">Brief</a> · <a class="link" href="#">Progress notes</a> · <a class="link" href="#">Decisions it made without you</a> · <a class="link" href="#">Last check output</a></span></div></details>
+  </div>`;
+}
+function pageHead() {
+  return `<header class="page-head"><nav class="crumbs" aria-label="Breadcrumb"><a href="projects.html" class="crumb-wide">Projects</a><span class="sep crumb-wide">/</span><a href="project.html">${I('chevron-left', 'crumb-phone')}${t.project}</a><span class="sep crumb-wide">/</span><span aria-current="page" class="crumb-wide">${view === 'loading' ? '…' : t.title}</span></nav>
+    <button class="btn btn-ghost btn-icon" style="margin-left:auto" aria-label="More task actions" aria-haspopup="menu">${I('more')}</button></header>`;
+}
+function draw() {
+  const main = document.getElementById('main');
+  if (view === 'loading') {
+    main.innerHTML = pageHead() + `<div class="page" aria-busy="true"><div class="detail"><div class="d-head">${sk('40%')}${sk('70%', 30)}${sk('85%', 14)}</div>
+      <div class="steps">${sk('30%')}${sk('100%', 4)}${sk('60%')}${sk('55%')}${sk('65%')}</div><div class="frames is-hero"><div class="frame is-loading"><span class="frame-img"></span></div><div class="frame is-loading"><span class="frame-img"></span></div><div class="frame is-loading"><span class="frame-img"></span></div></div>
+      <div class="d-actions">${sk('100%', 36)}</div><div class="d-props">${sk('100%', 80)}</div></div></div>`;
+    return;
+  }
+  if (view === 'error') {
+    main.innerHTML = pageHead() + `<div class="page"><div class="banner" role="alert">${I('alert')}<span>This task didn't load. Trying again in 15 s.</span><span class="spacer"></span><button class="btn btn-secondary">Try now</button></div><p class="lede">The agent keeps working while the page is away; nothing is lost.</p></div>`;
+    return;
+  }
+  main.innerHTML = pageHead() + `<div class="page"><article class="detail" aria-labelledby="ttl">${head()}${steps()}${proof()}${actions()}${props()}${view === 'plan' || view === 'queued' ? '' : history()}</article></div>`;
+  document.title = `${t.title} · ${t.project} · Atelier`;
+}
+draw();
+
+function dialog(kind) {
+  const k = kind === 'stop' ? ['Stop this task?', `It finishes the step it’s on and stops. The work so far stays on its branch, and you can resume it later.`, 'Keep it going', 'Stop the task']
+    : ['Cancel this task?', 'It won’t start, and the lead plans without it. The brief is kept in the project’s documents.', 'Keep it', 'Cancel the task'];
+  document.getElementById('dlg').innerHTML = `<div class="scrim" data-close><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgT"><h2 id="dlgT">${k[0]}</h2><p>${k[1]}</p><div class="dialog-actions"><button class="btn btn-secondary" data-close>${k[2]}</button><button class="btn btn-danger" data-act="confirm">${k[3]}</button></div></div></div>`;
+  document.querySelector('.dialog [data-close]').focus();
+}
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-dialog]'), c = e.target.closest('[data-close]'), a = e.target.closest('[data-act]');
+  if (d) { dialog(d.dataset.dialog); return; }
+  if (c && (e.target === c || c.tagName === 'BUTTON')) { document.getElementById('dlg').innerHTML = ''; return; }
+  if (a && a.dataset.act === 'confirm') { document.getElementById('dlg').innerHTML = ''; toast('Stopped. It finishes its step first.', { action: 'Undo' }); return; }
+  if (a && a.dataset.act === 'Give it more rounds') { toast('Gave it 2 more rounds: up to 8 now.', { action: 'Undo' }); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('dlg').innerHTML = ''; });
+if (P.get('dialog')) dialog(P.get('dialog'));
+if (P.has('toast')) toast('Gave it 2 more rounds: up to 8 now.', { action: 'Undo' });
+mock([[null, 'Working'], ['stuck', 'Looks stuck'], ['needs', 'Needs you'], ['plan', 'Plan to OK'], ['queued', 'Queued'], ['paused', 'Paused'], ['failed', 'Failed'], ['done', 'Done'], ['loading', 'Loading'], ['error', "Didn't load"]]);
+</script>
+</body>
+</html>

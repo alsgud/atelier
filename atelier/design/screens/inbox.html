@@ -182,7 +182,8 @@ function chrome() {
   document.getElementById('top').innerHTML = `
     <span class="brand">${mark}Atelier</span>
     <nav class="tabs" aria-label="Main"><a class="tab" aria-current="page" href="#" aria-label="${inboxLabel}">Inbox ${count}</a><a class="tab" href="#">Office</a><a class="tab" href="#">Projects</a><a class="tab" href="#">Activity</a></nav>
-    <span class="topbar-status"><span>Plan <b>41%</b></span><span>Today <b>${SPENT}</b></span></span>`;
+    <span class="topbar-status"><span>Plan <b>41%</b></span><span>Today <b>${SPENT}</b></span></span>
+    <a class="btn btn-ghost btn-icon shell-settings" href="settings.html" aria-label="Settings">${I('settings')}</a>`;
   document.getElementById('tabs').innerHTML = `
     <a aria-current="page" href="#" aria-label="${inboxLabel}">${I('inbox')}Inbox${count ? `<span class="badge-n ${u ? '' : 'is-quiet'}" aria-hidden="true">${n}</span>` : ''}</a>
     <a href="#">${I('office')}Office</a><a href="#">${I('projects')}Projects</a><a href="#">${I('activity')}Activity</a>`;

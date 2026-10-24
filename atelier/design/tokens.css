@@ -60,6 +60,8 @@
   --size-sidebar: 240px;
   --size-queue: 344px;
   --size-focus-max: 760px;
+  --size-aside: 300px;      /* D3: the properties column on project and task pages (Linear's sidebar) */
+  --size-page-max: 1120px;  /* D3: content width of list and detail pages */
   --size-tabbar: 56px;
   --size-topbar: 52px;
 

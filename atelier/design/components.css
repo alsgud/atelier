@@ -412,6 +412,7 @@ textarea.input { min-height: 64px; display: block; }
 .crumbs a { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--size-control-sm); padding: 0 var(--space-1); margin: 0 calc(-1 * var(--space-1)); border-radius: var(--radius-xs); color: var(--text-2); transition: color var(--dur-fast); }
 .crumbs a:is(:hover, .is-hover) { color: var(--text); }
 .crumbs .sep { color: var(--text-3); }
+.crumbs .crumb-phone { display: none; }
 .crumbs [aria-current="page"] { color: var(--text); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Page tabs: the project's sections (underline, as the tablet bar) ── */
@@ -636,10 +637,51 @@ a.desk:is(:hover, .is-hover) { border-color: var(--border-strong); box-shadow: v
 .empty-sm { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-6) 0; color: var(--text-2); max-width: 52ch; }
 .empty-sm b { color: var(--text); font-weight: var(--weight-semibold); }
 
+/* ── Shared chrome additions (D3) ──────────────────────────────────── */
+/* Settings had no way in below 1280 (no sidebar), so the top bar gets a labelled icon button at its right end.
+   Shared with the Inbox (logged in DESIGN.md › Critique log, D3). The sidebar's "Projects" label links to the list. */
+.topbar .shell-settings { margin-right: calc(-1 * var(--space-2)); }
+.topbar .shell-settings[aria-current="page"] { background: var(--surface-selected); color: var(--text); }
+a.nav-label { border-radius: var(--radius-xs); transition: color var(--dur-fast); }
+a.nav-label:is(:hover, .is-hover), a.nav-label[aria-current="page"] { color: var(--text); }
+
+/* ── Page layouts (D3) ─────────────────────────────────────────────── */
+/* .page: the content of a list or detail page inside .shell-main. .detail: main column + properties column
+   (Linear's issue page). Children are placed explicitly, so the DOM order is the phone's reading order:
+   head, progress, proof, actions, properties, history. */
+.page { width: 100%; max-width: calc(var(--size-page-max) + 2 * var(--space-12)); margin: 0 auto; padding: var(--space-8) var(--space-12) var(--space-16); display: grid; gap: var(--space-8); align-content: start; }
+.page.is-narrow { max-width: calc(var(--size-focus-max) + 2 * var(--space-12)); }
+.page-title { font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: var(--weight-semibold); }
+.page-lede { color: var(--text-2); margin-top: var(--space-1); }
+.detail { display: grid; grid-template-columns: minmax(0, 1fr) var(--size-aside); column-gap: var(--space-12); row-gap: var(--space-8); align-items: start; }
+.detail > * { grid-column: 1; min-width: 0; }
+.detail > .d-actions { grid-column: 2; grid-row: 1; }
+.detail > .d-props { grid-column: 2; grid-row: 2 / span 6; }
+.d-head { display: grid; gap: var(--space-3); }
+.d-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-self: start; }
+.d-actions .btn { flex: 1 1 auto; }
+.d-props { display: grid; gap: var(--space-6); }
+
+@media (max-width: 1279px) {
+  .page { padding: var(--space-8) var(--space-8) var(--space-12); }
+}
+@media (max-width: 1023px) {
+  .detail { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-6); }
+  .detail > .d-actions, .detail > .d-props { grid-column: 1; grid-row: auto; }
+  .d-actions .btn { flex: 0 1 auto; }
+}
+@media (max-width: 767px) {
+  .page { padding: var(--space-5) var(--space-4) var(--space-10); gap: var(--space-6); }
+  .topbar .shell-settings { width: var(--size-control-lg); height: var(--size-control-lg); margin-left: calc(-1 * var(--space-2)); }
+  .d-actions .btn { flex: 1 1 40%; height: var(--size-control-lg); }
+}
+
 @media (max-width: 767px) {
   .ptabs { gap: var(--space-4); margin: 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4); }
   .ptabs .tab { min-height: var(--size-control-lg); }
   .crumbs a { min-height: var(--size-control-lg); }
+  .crumbs .crumb-wide { display: none; }
+  .crumbs .crumb-phone { display: block; }
   .setting { grid-template-columns: minmax(0, 1fr); }
   .setting-control { grid-column: 1; grid-row: auto; justify-self: stretch; justify-content: flex-start; margin-top: var(--space-2); }
   .setting-control > .select, .setting-control > .money, .setting-control > .money .input { width: 100%; }
