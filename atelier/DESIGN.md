@@ -170,6 +170,12 @@ Added to `components.css` (section "D3 components") and shown in every state on 
 
 New icons in `icons.js`: `more`, `stop`, `clock`, `branch`, `folder`, `doc` (same 24 grid, 1.6 stroke).
 
+Layout modifiers added with the project page (no new visual parts, only placement; all in `components.css` › Page layouts):
+- `.detail.is-overview`: the overview has no actions row, so its properties column (Milestone, Money, Your Claude plan) starts at the top at ≥ 1024 and falls under Now below 1024. *Why*: on the phone "what needs me" comes before figures.
+- `.d-actions.is-compact`: the project header's lead button sits right, at its own width (secondary), and moves into the ⋯ menu on the phone. *Why*: Restart lead is rare and slightly risky; a 300 px button made it look like the page's main job. A primary "Start the lead" (lead off) still shows on the phone.
+- `.page-col`: a project tab's single column is exactly as wide as the overview's main column, so the text doesn't jump when you switch tabs.
+- Phone hit areas for small text links (`.sec-head .aside a`, `.eyebrow a`, `.details-body > a.link`): 14 px padding with a matching negative margin, so they're 44+ px tall without moving the line.
+
 ## Screens
 
 - **Inbox**: `design/screens/inbox.html`. Specified here and below.
@@ -202,7 +208,10 @@ Every count and money figure on every screen is one of these, taken as is from t
 | P2 | Working, per project | replay 2, atelier-ui 1, dodge 0 (sum = F3) | "2 working" | Office floor heads, project page Now, Projects list |
 | P3 | Spent today of the daily budget, per project | replay $40.00 of $40, atelier-ui $9.80 of $40, dodge $2.80 of $20 (sum = F4) | "$40.00 of $40" | Inbox budget item, Office floor heads, Projects list, project Money panel, project Settings › Budgets |
 | P4 | Project total, all days (lead and audits included) | replay $212.40, atelier-ui $86.15, dodge $64.90 | "$212.40" | Project Money panel |
-| T1 | Task spend of its budget | Trim editor $18.40 of $25 · Summary endpoint $6.10 of $25 · Throwbacks row $3.20 of $25 · Dodge bullet patterns $11.70 of $15 · Dodge play-through $0.00 of $15 | "$18.40 of $25" | Task page, Inbox budget breakdown ($18.40), project Tasks row |
+| P5 | Outcomes met of total, per project | replay 11 of 20, dodge 7 of 9, atelier-ui 6 of 14 | "11 of 20" | Project Outcomes tab label, Milestone meter, Outcomes intro, Projects list |
+| P6 | Tasks by status, per project (open = not done/cancelled) | replay: 1 needs you, 2 working (= P2), 1 in review, 1 queued, 9 done → 5 open; dodge 1 open, 6 done; atelier-ui 2 open (1 working, 1 looks stuck), 4 done | "Tasks 5", "Done · 9" | Project Tasks tab label and group heads, Overview "See all 5 tasks", Projects list |
+| P7 | Open audit findings that are your call, per project | replay 1, others 0 | "Audits 1" | Project Audits tab label and "Your call" head; the same finding is one of replay's P1 items in the Inbox |
+| T1 | Task spend of its budget | Trim editor $18.40 of $25 · Thumbnails $7.90 of $25 · Clip feed $14.60 of $25 · Share a clip $0.00 of $25 · Summary endpoint $6.10 of $25 · Throwbacks row $3.20 of $25 · Inbox direction B $9.80 of $25 · Dodge bullet patterns $11.70 of $15 · Dodge play-through $0.00 of $15 | "$18.40 of $25" | Task page, Inbox budget breakdown ($18.40), project Tasks and Overview rows |
 
 Rules: money always `$0.00` with two decimals for spend and whole dollars for limits ("$40.00 of $40"); plan always "N% used" (never "left", so it can't read as a different number); counts always digits.
 
@@ -356,6 +365,19 @@ Rendered 390/768/1440, light and dark, 9 states (`runs/w9ew/evidence/d3-task-r1`
 - **Kept**: the stuck box stays in `--needs` and above Progress (it answers "why is this red?" before the steps do); the display serif title; one spend figure (T1) with its note.
 
 Before: `review/d3-task-r0/`. After: `review/d3-task-r1/`.
+
+### D3 project page, round 1 (design-critique + accessibility-review)
+
+`screens/project.html`: Overview, Tasks, Outcomes, Audits, Documents, Activity, Settings tabs; replay (lead on, budget used), dodge (lead off), atelier-ui (a stuck task); calm, new with no tasks, not on GitHub, loading, didn't load, ⋯ menu, stop-lead dialog, toast. 96 shots at 390/768/1440 light and dark (`runs/w9ew/evidence/d3-project-r1`), no console errors, no sideways scroll; `tools/a11y.mjs` at 390 on every tab.
+- **Found (critique, phone order)**: at 390 the Milestone/Money/Plan column rendered *above* Now, because the overview's "start at the top" row rule wasn't reset under 1024. The phone opened on figures instead of "two things need you here". **Changed**: `.detail.is-overview > .d-props { grid-row: auto }` below 1024. **Result**: Now → Milestone → Money → plan → Working → Tasks → Recent, as the wireframe.
+- **Found (critique, hierarchy)**: "Restart lead" was a full-width 300 px button at desktop and a full-width button on the phone, the heaviest thing on the page for a rare action. **Changed**: `.d-actions.is-compact` (right-aligned, own width; in ⋯ on the phone). The branch icon in "On GitHub" sat above the baseline and was underlined with the text; dropped, the link is plain.
+- **Found (critique, meaning)**: the lead-off callout used the `stop` icon, an outlined square that read as an unticked checkbox. **Changed**: `office` icon (the lead's desk is empty).
+- **Found (layout bug)**: in Settings › Lead and Audits › Your call, buttons used `.callout-actions` outside a callout; its `grid-column: 2` pushed the text into a second column. **Changed**: `.lrow-actions` (full width).
+- **Found (a11y, measured)**: 7 text links 17 px tall ("4 in the Inbox", "Budgets", "All projects", "On GitHub", "All activity", "Office", "All 5"); Outcomes/Audits buttons and the money fields 36–38 px; the bare "Audits" tab 41 px wide. **Changed**: hit-area padding for small links (above); `.lrow-actions .btn` and `.money .input` 44 px on the phone; `.ptabs .tab` min-width 44 with `flex: none` (the first try let tabs shrink and overlap; caught in the re-render, fixed); "All 5" → "See all 5 tasks", "2 · Office" → "2 working · Open the Office" (wider targets, clearer words). **Result**: 0 targets under 44 px on every tab at 390, except the four 18 px checkboxes in Settings › You approve, whose whole label (`.check`, 44 px tall on the phone) is the target.
+- **Kept**: the Inbox's own queue rows and "Working now" rows for Now (same titles, ages and glyphs as the Inbox, so the project page is a filtered Inbox, not a second design); one red figure only (replay's "$40.00 of $40", at its limit); "Being fixed" in lilac because an agent is working on it.
+- Toast: with no dock on this page it sits above the tab bar (`project-real-390-light-toast-1.png`); the full toast-up hit test runs with the final evidence.
+
+Before: `review/d3-project-r0/`. After: `review/d3-project-r1/`.
 
 ## Open questions
 

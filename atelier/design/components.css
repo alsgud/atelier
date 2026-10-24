@@ -662,6 +662,16 @@ a.nav-label:is(:hover, .is-hover), a.nav-label[aria-current="page"] { color: var
 .d-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-self: start; }
 .d-actions .btn { flex: 1 1 auto; }
 .d-props { display: grid; gap: var(--space-6); }
+/* Project overview: no actions row, so the properties column (milestone, money, plan) starts at the top. */
+.detail.is-overview > .d-props { grid-row: 1 / span 6; }
+/* Project header: the lead's Restart is a quiet right-aligned button, not a full-width one; on the phone it lives in ⋯. */
+.d-actions.is-compact { justify-content: flex-end; }
+.d-actions.is-compact .btn { flex: 0 0 auto; }
+@media (max-width: 1023px) { .detail.is-overview > .d-props { grid-row: auto; } .detail > .d-actions.is-compact { grid-column: 2; grid-row: 1; } .detail:has(> .d-actions.is-compact) { grid-template-columns: minmax(0, 1fr) auto; } }
+@media (max-width: 767px) { .d-actions.is-compact:has(.btn-secondary) { display: none; } .detail:has(> .d-actions.is-compact) { grid-template-columns: minmax(0, 1fr); } .detail > .d-actions.is-compact { grid-column: 1; grid-row: auto; justify-content: flex-start; } }
+/* A project tab's single column: as wide as the overview's main column, so switching tabs doesn't move the text. */
+.page-col { display: grid; gap: var(--space-8); align-content: start; max-width: calc(var(--size-page-max) - var(--size-aside) - var(--space-12)); }
+.ptabs + * { margin-top: calc(-1 * var(--space-2)); }
 
 @media (max-width: 1279px) {
   .page { padding: var(--space-8) var(--space-8) var(--space-12); }
@@ -682,6 +692,12 @@ a.nav-label:is(:hover, .is-hover), a.nav-label[aria-current="page"] { color: var
   .ptabs .tab { min-height: var(--size-control-lg); }
   .crumbs a { min-height: var(--size-control-lg); }
   .page-head > .btn-icon { width: var(--size-control-lg); height: var(--size-control-lg); }
+  /* Small text links (section asides, the GitHub link, "Show all") keep their look but get a 44 px tall hit area:
+     padding grows the target, the negative margin keeps the line where it was. */
+  .sec-head .aside a, .eyebrow a, .details-body > a.link { display: inline-block; padding: 14px 0; margin: -14px 0; }
+  .ptabs .tab { flex: none; min-width: var(--size-control-lg); justify-content: center; }
+  .lrow-actions .btn { height: var(--size-control-lg); }
+  .money .input { min-height: var(--size-control-lg); }
   .crumbs .crumb-wide { display: none; }
   .crumbs .crumb-phone { display: block; }
   .setting { grid-template-columns: minmax(0, 1fr); }

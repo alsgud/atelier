@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>replay · Atelier</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<style>
+  /* Mockup-only controls (not part of the product): the state switcher in the corner. */
+  .mock { position: fixed; right: 12px; bottom: 72px; z-index: 99; display: flex; gap: 4px; flex-wrap: wrap; max-width: 520px; justify-content: flex-end; }
+  .mock a { font: 500 11px/1 var(--font-sans); padding: 6px 8px; border-radius: 4px; background: var(--surface-inverse); color: var(--text-inverse); opacity: .85; }
+  .is-shot .mock { display: none; }
+</style>
+</head>
+<body>
+<a class="btn btn-primary skip" href="#ttl">Skip to the project</a>
+<div class="shell" id="shell">
+  <aside class="sidebar shell-side" id="side" aria-label="Atelier"></aside>
+  <header class="topbar shell-top" id="top"></header>
+  <main class="shell-main" id="main"></main>
+  <nav class="tabbar shell-tabs" id="tabs" aria-label="Main"></nav>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="dlg"></div>
+<div class="mock" id="mock"></div>
+
+<script src="../icons.js"></script>
+<script src="shell.js"></script>
+<script>
+/* Project page (SPEC R13-R16). Query: p=replay|dodge|atelier-ui · tab=overview|tasks|outcomes|audits|docs|activity|settings ·
+   state=calm|empty|nogithub|loading|error · menu=1 · dialog=stop|restart · toast=1 · theme · shot.
+   Every count and money figure is a summary figure (FIG: P1-P7, F5, F6, T1); nothing is added up here. */
+const name = P.get('p') || 'replay';
+const tab = P.get('tab') || 'overview';
+const view = P.get('state') || '';
+/* Calm is the same project at a quieter moment: its 4 items decided, so F1 and F2 drop with it (one data set per frame). */
+if (view === 'calm') { FIG.projects.replay.P1 = 0; FIG.F1 = 3; FIG.F2 = 0; }
+const X = FIG.projects[name];
+
+/* Per-project content. Waiting items are the Inbox's own (same titles, same ages). */
+const DATA = {
+  replay: {
+    phase: 4, milestone: 'First version you can use', P5: ['11 of 20', '55%'], P6: 5, P7: 1, github: true,
+    lede: 'Two things need you here. Raise today’s budget, or new work waits until midnight.',
+    now: [['finding', 'Some of your clips may need a paid Windows add-on to play', 'from the auditor', '25m', true, 'finding'],
+      ['budget', 'Replay has used today’s $40, so new work is paused', 'budget', '1h', true, 'budget'],
+      ['design', 'Approve the look of Replay', 'design', '2h', false, 'design'],
+      ['question', 'Should hidden clips stay out of Throwbacks too?', 'question', '2h', false, 'question']],
+    working: [['Building the trim editor', 'Frontend · finishing its step', 'step 4 of 6', '62%'], ['Indexing clip thumbnails', 'Backend · 1 min ago', '1,240 of 1,800 clips', '69%']],
+    tasks: [
+      ['Needs you', 'is-needs', [['Throwbacks row on Home', 'Frontend', 'asked you 2 h ago', '$3.20 of $25', 'task.html?state=needs']]],
+      ['Working', 'is-active', [['Building the trim editor', 'Frontend', 'step 4 of 6 · Snap cuts to frames', '$18.40 of $25', 'task.html', '62%'], ['Indexing clip thumbnails', 'Backend', '1,240 of 1,800 clips', '$7.90 of $25', 'task.html', '69%']]],
+      ['In review', '', [['Clip feed', 'Frontend', 'reviewer reading it · 10 min', '$14.60 of $25', 'task.html']]],
+      ['Queued', '', [['Share a clip as a link', 'Frontend', 'starts after the trim editor', '$0.00 of $25', 'task.html?state=queued']]],
+    ],
+    done: 9,
+    outcomes: [['You can cut a clip in under a minute', 'is-active', 'Being built', 'trim editor'], ['The feed opens on your last game in under 2 s', 'is-done', 'Met', 'clip feed, checked 40 min ago'], ['It works on your phone, not just your desk', '', 'Draft: approve?', 'from the lead, yesterday', true], ['Hidden clips never show up when someone else is watching', 'is-done', 'Met', 'feed and player'], ['Nothing leaves your PC unless you share it', 'is-done', 'Met', 'audit on Thursday']],
+    checks: ['14 of 18', 'passing'],
+    events: [['Today', [['13:42', 'is-needs', 'Auditor found 1 thing', 'Some clips may need a paid Windows add-on'], ['13:10', '', 'Round 3 started', 'Building the trim editor'], ['13:02', 'is-needs', 'Budget used', 'Today’s $40 is spent; new work waits'], ['12:58', 'is-needs', 'Review: changes asked', 'Building the trim editor'], ['12:41', 'is-done', 'Check passed', 'Building the trim editor · 6 of 6'], ['12:20', 'is-done', 'Review passed', 'Clip feed'], ['11:58', '', 'Asked you', 'Throwbacks row on Home'], ['11:05', '', 'Lead started a task', 'Building the trim editor']]],
+      ['Yesterday', [['18:40', 'is-done', 'Merged', 'Clip player · pull request #9'], ['16:15', '', 'Design sent for your OK', 'The look of Replay, 13 screens']]]],
+  },
+  dodge: {
+    phase: 4, milestone: 'A build your friends can play', P5: ['7 of 9', '78%'], P6: 1, P7: 0, github: true,
+    lede: 'The lead is off, so nothing new starts. Two things wait on you.',
+    now: [['proof', 'Play a round and say whether dodging feels fair', 'your judgement', '3h', false, 'proof'], ['plan', 'Start the last Dodge task: a full play-through and a build to share', 'task plan', '1d', false, 'plan']],
+    working: [],
+    tasks: [['Waiting for your OK', '', [['A full play-through and a build to share', 'Integration builder', 'plan ready · 5 steps', '$0.00 of $15', 'task.html?state=plan']]]],
+    done: 6,
+    outcomes: [['Dodging feels fair: a hit only counts on the dot', '', 'Your judgement', 'play a round in the Inbox'], ['Steady 60 fps on a mid-range phone', 'is-done', 'Met', 'checked yesterday 18:05']],
+    checks: ['11 of 11', 'passing'],
+    events: [['Yesterday', [['18:20', 'is-done', 'Review passed', 'Bullet patterns and the dodge feel'], ['18:05', 'is-done', 'Check passed', '40 rounds at 60 fps'], ['17:50', '', 'Lead stopped', 'You stopped it from the dashboard']]]],
+  },
+  'atelier-ui': {
+    phase: 3, milestone: 'The redesigned dashboard', P5: ['6 of 14', '43%'], P6: 3, P7: 0, github: true,
+    lede: 'One thing needs you here: an outcome to approve.',
+    now: [['outcome', 'Approve an outcome: it works well on your phone, not just your desk', 'outcome', '5h', false, 'outcome']],
+    working: [['Drawing the Inbox in direction B', 'Designer · just now', 'critique round 2 of 2', '80%']],
+    tasks: [['Working', 'is-active', [['Drawing the Inbox in direction B', 'Designer', 'critique round 2 of 2', '$9.80 of $25', 'task.html', '80%']]], ['Looks stuck', 'is-needs', [['Wiring the summary endpoint', 'Backend', 'no new step for 42 min', '$6.10 of $25', 'task.html?state=stuck']]]],
+    done: 4, outcomes: [], checks: ['8 of 12', 'passing'], events: [['Today', [['13:18', 'is-needs', 'Check failed', 'Wiring the summary endpoint · third time']]]],
+  },
+};
+const D = DATA[name];
+const PHASES = ['Brief', 'Spec', 'Design', 'Contracts', 'Build'];
+
+chrome(name, { loading: view === 'loading' });
+
+const go = q => { const s = new URLSearchParams(P); s.delete('shot'); s.delete('full'); for (const [k, v] of Object.entries(q)) v === null ? s.delete(k) : s.set(k, v); return '?' + s; };
+const sec = (id, title, body, aside = '', cls = '') => `<section class="sec ${cls}" aria-labelledby="${id}"><div class="sec-head"><h2 id="${id}">${title}</h2>${aside ? `<span class="aside">${aside}</span>` : ''}</div>${body}</section>`;
+const ev = ([when, cls, word, meta]) => `<div class="lrow is-event"><span class="when">${when}</span><span class="lrow-title"><span class="ev ${cls}">${word}</span></span><span class="lrow-meta">${meta}</span></div>`;
+const qrow = ([id, title, short, age, needs, glyph]) => `<a href="inbox.html?open=${id}" class="qitem" aria-label="${esc(title)}. ${short}, ${age} ago${needs ? '. Needs you now' : ''}. Opens in the Inbox">
+  <span class="qitem-glyph">${I(glyph)}</span><span class="qitem-title">${esc(title)}</span>
+  <span class="qitem-side">${needs ? '<span class="dot dot-needs" role="img" aria-label="Needs you now"></span>' : ''}<span class="qitem-age">${age}</span></span>
+  <span class="qitem-meta">${short}</span></a>`;
+const agent = ([w, m, p, v]) => `<a href="task.html" class="agent" aria-label="${w}. ${m}. ${p}"><span class="agent-dot"><span class="dot dot-active is-live" role="img" aria-label="Working"></span></span><span class="agent-what">${w}</span><span class="agent-meta">${m}</span><span class="agent-progress"><span class="track"><i style="--value:${v}"></i></span>${p}</span></a>`;
+const taskRow = ([title, role, what, spend, href, v], cls, word) => `<a class="lrow" href="${href}"><span class="lrow-title">${title}</span><span class="lrow-side">${state(cls, word)}</span>
+  <span class="lrow-meta"><span>${role}</span><span class="sep">·</span><span>${what}</span><span class="sep">·</span><span>${spend}</span></span>${v ? `<span class="lrow-bar" role="img" aria-label="${what}"><i style="--value:${v}"></i></span>` : ''}</a>`;
+
+/* ── Header: name, lead, GitHub, phase; restart and the ⋯ menu ── */
+function head() {
+  const lead = X.lead ? state('', 'Lead on') : state('is-off', 'Lead off');
+  const gh = view === 'nogithub' ? `<span class="is-needs"><span class="dot dot-needs" aria-hidden="true"></span>Not on GitHub</span>` : `<a class="link" href="#">On GitHub</a>`;
+  return `<div class="detail"><div class="d-head">
+      <div class="eyebrow">${lead}<span class="sep">·</span>${gh}<span class="sep">·</span><span>${view === 'empty' ? 'Brief' : PHASES[D.phase]}</span></div>
+      <h1 class="title-display" id="ttl" tabindex="-1">${name}</h1>
+      ${view === 'nogithub' ? `<p class="lede">GitHub said “Bad credentials” when the lead tried to push at 13:20. The work is safe on this PC; nothing is pushed until it’s fixed.</p>` : ''}</div>
+    <div class="d-actions is-compact" role="group" aria-label="Lead">${X.lead ? `<button class="btn btn-secondary" data-dialog="restart">${I('refresh')}Restart lead</button>` : `<button class="btn btn-primary" data-act="start">Start the lead</button>`}</div></div>`;
+}
+function ptabs() {
+  const T = [['overview', 'Overview'], ['tasks', 'Tasks', D.P6], ['outcomes', 'Outcomes', D.P5[0]], ['audits', 'Audits', D.P7 || ''], ['docs', 'Documents'], ['activity', 'Activity'], ['settings', 'Settings']];
+  return `<nav class="ptabs" aria-label="${name}">${T.map(([k, l, n]) => `<a class="tab" href="${go({ tab: k === 'overview' ? null : k, menu: null, dialog: null })}" ${tab === k ? 'aria-current="page"' : ''}>${l}${n !== undefined && n !== '' ? ` <span class="count">${n}</span>` : ''}</a>`).join('')}</nav>`;
+}
+
+/* ── Overview: Now | Working | Tasks in progress | Recent, with Milestone and Money beside ── */
+function money() {
+  return `<div class="d-props">
+    ${sec('mileH', 'Milestone', `<p>${D.milestone}</p>
+      <div class="meter"><div class="meter-head"><span>Outcomes met</span><b>${D.P5[0]}</b></div><div class="meter-track" role="img" aria-label="${D.P5[0]} outcomes met"><i style="--value:${D.P5[1]}"></i></div></div>
+      <ol class="phases" aria-label="Phases">${PHASES.map((p, i) => `<li class="${i < D.phase ? 'is-done' : i === D.phase ? 'is-now' : ''}">${p}${i < D.phase ? '<span class="sr-only"> (done)</span>' : i === D.phase ? '<span class="sr-only"> (now)</span>' : ''}</li>`).join('')}</ol>`)}
+    ${sec('moneyH', 'Money', `<div class="meter"><div class="meter-head"><span>Spent today</span><b ${X.P3full ? 'style="color:var(--needs)"' : ''}>${X.P3}</b></div><div class="meter-track ${X.P3full ? 'is-full' : ''}" role="img" aria-label="Spent today ${X.P3}"><i style="--value:${X.P3full ? '100%' : Math.round(parseFloat(X.P3spent.slice(1)) / parseFloat(X.P3day.slice(1)) * 100) + '%'}"></i></div>${X.P3full ? `<span class="meter-foot">New work waits until midnight or until you raise it</span>` : ''}</div>
+      <dl class="props"><dt>All days</dt><dd>${X.P4}</dd><span class="note">Lead and audits included. API-equivalent, not a bill.</span></dl>`, `<a class="link" href="${go({ tab: 'settings' })}">Budgets</a>`, 'is-ruled')}
+    ${sec('planH', 'Your Claude plan', `<div class="meter"><div class="meter-head"><span>5-hour window</span><b>${FIG.F5} used</b></div><div class="meter-track" role="img" aria-label="${FIG.F5} of the 5-hour window used"><i style="--value:${FIG.F5}"></i></div><span class="meter-foot">Resets in ${FIG.F5reset} · Atelier pauses at 80%</span></div>
+      <div class="meter"><div class="meter-head"><span>This week</span><b>${FIG.F6} used</b></div><div class="meter-track" role="img" aria-label="${FIG.F6} of this week used"><i style="--value:${FIG.F6}"></i></div><span class="meter-foot">Resets ${FIG.F6reset}</span></div>`, '<a class="link" href="settings.html">All projects</a>', 'is-ruled')}
+  </div>`;
+}
+function overview() {
+  const calm = view === 'calm';
+  let now;
+  if (view === 'empty') now = sec('nowH', 'Now', `<div class="callout">${I('doc', 'icon-lg')}<span class="callout-title">Write the brief together</span><p class="callout-body">The lead asks you about ${name} in a short chat, then writes the brief for your OK. Tasks come after the plan.</p><div class="callout-actions"><button class="btn btn-primary">Start the lead</button></div></div>`);
+  else if (!X.lead) now = sec('nowH', 'Now', `<div class="callout">${I('office', 'icon-lg')}<span class="callout-title">The lead is off</span><p class="callout-body">Nothing new starts until you turn it on. Tasks already done stay done; the plan picks up where it stopped.</p><div class="callout-actions"><button class="btn btn-primary" data-act="start">Start the lead</button></div></div>
+      ${D.now.length ? `<div class="queue-group" style="margin:0 calc(-1 * var(--space-3))"><div class="queue-head"><span>Waiting on you</span><span class="n">${X.P1}</span></div>${D.now.map(qrow).join('')}</div>` : ''}`);
+  else if (calm) now = sec('nowH', 'Now', `<p class="lede">Nothing needs you here. ${X.P2} agents working.</p>`);
+  else {
+    const urgent = D.now.filter(x => x[4]), later = D.now.filter(x => !x[4]);
+    now = sec('nowH', 'Now', `<p class="lede">${D.lede}</p>
+      <div style="display:grid;gap:var(--space-4);margin:0 calc(-1 * var(--space-3))">
+      ${urgent.length ? `<div class="queue-group"><div class="queue-head is-needs"><span>Needs you now</span><span class="n">${urgent.length}</span></div>${urgent.map(qrow).join('')}</div>` : ''}
+      ${later.length ? `<div class="queue-group"><div class="queue-head"><span>When you have a minute</span><span class="n">${later.length}</span></div>${later.map(qrow).join('')}</div>` : ''}</div>`, `<a class="link" href="inbox.html">${X.P1} in the Inbox</a>`);
+  }
+  const working = view === 'empty' ? '' : sec('workH', 'Working now', D.working.length ? `<div style="display:grid;gap:var(--space-0-5);margin:0 calc(-1 * var(--space-3))">${D.working.map(agent).join('')}</div>` : `<p class="muted">Nobody is working${X.lead ? '' : ': the lead is off'}.</p>`, D.working.length ? `${X.P2} working · <a href="office.html">Open the Office</a>` : '', 'is-ruled');
+  const inprog = D.tasks.filter(g => g[0] !== 'Working');
+  const tasks = view === 'empty' ? sec('taskH', 'Tasks', `<div class="empty-sm"><span>No tasks yet. The lead plans them after the brief and spec.</span></div>`, '', 'is-ruled')
+    : sec('taskH', 'Tasks in progress', `<div class="rows">${inprog.flatMap(([w, c, rows]) => rows.map(r => taskRow(r, c, w))).join('')}</div>`, `<a href="${go({ tab: 'tasks' })}">See all ${D.P6} tasks</a>`, 'is-ruled');
+  const recent = view === 'empty' ? '' : sec('recH', 'Recent', `<div class="rows">${D.events[0][1].slice(0, 5).map(ev).join('')}</div>`, `<a href="${go({ tab: 'activity' })}">All activity</a>`, 'is-ruled');
+  return `<div class="detail is-overview">${now}${money()}${working}${tasks}${recent}</div>`;
+}
+
+/* ── Tasks: grouped by status, counts, one sentence + state word + meaningful progress ── */
+function tasks() {
+  return `<div class="page-col">${D.tasks.map(([w, c, rows]) => sec('g' + w.replace(/\W/g, ''), w, `<div class="rows">${rows.map(r => taskRow(r, c, w)).join('')}</div>`, `${rows.length}`)).join('')}
+    <details class="details"><summary>${I('chevron-down')}Done · ${D.done}</summary><div class="details-body"><div class="rows">
+      ${taskRow(['Clip feed v1', 'Frontend', 'merged yesterday · pull request #9', '$16.20 of $25', 'task.html?state=done'], 'is-done', 'Done')}
+      ${taskRow(['Clip player', 'Frontend', 'merged Tuesday · pull request #7', '$12.85 of $25', 'task.html?state=done'], 'is-done', 'Done')}</div><a class="link" href="#">Show all ${D.done}</a></div></details></div>`;
+}
+/* ── Outcomes: yours first (approve a draft in place), team checks folded ── */
+function outcomes() {
+  if (!D.outcomes.length) return `<div class="page-col"><div class="empty-sm"><b>No outcomes yet</b><span>The lead drafts them from the brief; you approve each one here.</span></div></div>`;
+  return `<div class="page-col">${sec('ocH', 'Your outcomes', `<p class="muted">What you judge ${name} by. ${D.P5[0]} met.</p><div class="rows">${D.outcomes.map(([w, c, word, m, draft]) => `<div class="lrow"><span class="lrow-title">${w}</span><span class="lrow-side">${state(draft ? 'is-needs' : c, word)}</span><span class="lrow-meta">${m}</span>${draft ? `<span class="lrow-actions"><button class="btn btn-primary" data-act="approve">Approve</button><button class="btn btn-ghost">Change the words</button></span>` : ''}</div>`).join('')}</div>`)}
+    <details class="details"><summary>${I('chevron-down')}Team checks · ${D.checks[0]} ${D.checks[1]}</summary><div class="details-body"><span>Checks the team writes for itself (tests, reviews). They don’t need you; they show up here so nothing is hidden.</span></div></details></div>`;
+}
+/* ── Audits: run now, last ran, findings grouped ── */
+function audits() {
+  const f = (t, c, word, m, open) => `<details class="details"${open ? ' open' : ''}><summary>${I('chevron-down')}<span style="flex:1">${t}</span>${state(c, word)}</summary><div class="details-body">${m}</div></details>`;
+  return `<div class="page-col">
+    <div class="callout"><span>${I('finding', 'icon-lg')}</span><span class="callout-title">Last audit ran today at 13:30</span><p class="callout-body">It runs on its own after every 5 merged tasks. The next one is due after 2 more.</p><div class="callout-actions"><button class="btn btn-secondary" data-act="audit">Run an audit now</button></div></div>
+    ${sec('yourH', 'Your call', D.P7 ? f('Some of your clips may need a paid Windows add-on to play', 'is-needs', 'Your call', `<span><b>Impact:</b> clips recorded with HEVC won’t play on a PC without Microsoft’s $0.99 extension. About 1 in 5 of your clips.</span><span>Fixing it means converting those clips once when they’re saved (adds about 4 s per clip).</span><div class="lrow-actions" style="margin:0"><button class="btn btn-primary">Yes, fix it</button><button class="btn btn-secondary">No, it’s fine</button></div>`, true) : `<p class="muted">Nothing needs your call.</p>`, D.P7 ? '1' : '')}
+    ${sec('fixH', 'Being fixed', f('Thumbnails are kept after you delete a clip', 'is-active', 'Being fixed', '<span>Backend is fixing it with the thumbnail indexer.</span>'), '1', 'is-ruled')}
+    ${sec('setH', 'Settled', f('The player loads the whole file before playing', 'is-done', 'Fixed', '<span>Fixed Tuesday in the clip player.</span>') + f('Error messages show file paths', '', 'You said it’s fine', '<span>Your note: “Only I see these.”</span>'), '2', 'is-ruled')}</div>`;
+}
+/* ── Documents: charter, rulings, brief, spec, plan, ledger, design (real screens), contracts, messages ── */
+function docs() {
+  const row = (t, m, side = '') => `<a class="lrow" href="#"><span class="lrow-title">${t}</span><span class="lrow-side">${side}</span><span class="lrow-meta">${m}</span></a>`;
+  return `<div class="page-col">
+    ${sec('chH', 'Yours', `<div class="rows">${row('Charter', 'What you’re making and what good looks like · you approved it Monday, unchanged since', 'Edit')}${row('Rulings', '3 decisions every agent follows · last one Thursday', 'Add one')}</div>`)}
+    ${sec('dsH', 'Design', `<div class="frames is-hero">${frame('replay-home.png', 'Home')}${frame('replay-player.png', 'Player')}${frame('replay-feed.png', 'Feed · phone', 'is-phone')}</div><div class="links"><a href="#">${I('external')}Open the clickable screens</a><a href="#">${I('doc')}Read the design notes</a><span class="muted" style="align-self:center">Waiting for your OK · 13 screens</span></div>`, '', 'is-ruled')}
+    ${sec('tmH', 'The team’s', `<div class="rows">${row('Brief', 'Written by the lead from your chat · approved')}${row('Spec', '24 requirements · approved')}${row('Contracts', '3 interfaces the roles build on · merged, 6 files')}${row('Lead’s plan', '12 tasks in 4 waves · updated 13:05')}${row('Lead’s ledger', 'What the lead decided and why · 31 entries')}${row('Team messages', '18 messages · last: Backend to Frontend, 12:40')}</div>`, '', 'is-ruled')}</div>`;
+}
+function activity() {
+  return `<div class="page-col"><div class="rows">${D.events.map(([day, rows]) => `<div class="day-head">${day}</div>${rows.map(ev).join('')}`).join('')}</div><p class="muted">The last 100 events in ${name}.</p></div>`;
+}
+/* ── Settings: this project's dials, team, lead control, numbers. Plan limits are Atelier-wide: linked ── */
+function settings() {
+  const SET = (label, help, control, msg = '') => `<div class="setting"><span class="setting-label" id="l-${label.replace(/\W/g, '')}">${label}</span><span class="setting-help">${help}</span><span class="setting-control">${control}</span>${msg}</div>`;
+  const sel = (label, opts) => `<select class="select" aria-label="${label}">${opts.map(o => `<option>${o}</option>`).join('')}</select>`;
+  const money = (v, label) => `<span class="money"><span aria-hidden="true">$</span><input class="input" inputmode="decimal" value="${v}" aria-label="${label}"></span>`;
+  const team = [['Lead', 'Plans the work and briefs the team', 'Opus'], ['Frontend', 'src/**, except src/server/**', 'Sonnet'], ['Backend', 'src/server/**, scripts/**', 'Sonnet'], ['Product designer', 'atelier/design/**', 'Opus'], ['Reviewer', 'Reads every pull request', 'Opus'], ['Auditor', 'Checks the whole app every 5 merges', 'Opus']];
+  return `<div class="page-col">
+    ${sec('bgH', 'Budgets', `<div class="settings">${SET('Spend per day', `New work pauses when it’s reached. Today: ${X.P3}.`, money(X.P3day.slice(1), 'Spend per day'))}${SET('Spend per task', 'A task stops and asks you before it goes over.', money('25', 'Spend per task'))}</div>`, '<a class="link" href="settings.html">Your Claude plan limits</a>')}
+    ${sec('hwH', 'How it works with you', `<div class="settings">
+      ${SET('You approve', 'The phases that wait for your OK before the team builds on them.', `<fieldset class="checks"><legend class="sr-only">Phases you approve</legend>${['Brief', 'Spec', 'Design', 'Contracts'].map((p, i) => `<label class="check"><input type="checkbox" ${i !== 3 ? 'checked' : ''}>${p}</label>`).join('')}</fieldset>`)}
+      ${SET('What you read', 'Plain sentences, or the technical words too.', sel('What you read', ['Plain', 'Technical']))}
+      ${SET('Gating', 'Standard: you OK the plan, design and contracts; tasks start on their own.', sel('Gating', ['Standard', 'Strict', 'Loose']))}
+      ${SET('Reporting', 'What reaches your Inbox besides decisions.', sel('Reporting', ['Everything', 'Daily digest', 'Exceptions only']))}
+      ${SET('Shipping', 'Where finished work goes.', sel('Shipping', ['Draft pull requests', 'Straight to main', 'Local branches only']))}
+      </div>
+      <div class="callout is-done">${I('check', 'icon-lg')}<span class="callout-title">The team has earned looser gating</span><p class="callout-body">Its last 12 plans went through without a change from you. Loose would let tasks start without the lead’s plan review.</p><div class="callout-actions"><button class="btn btn-secondary">Switch to loose</button></div></div>`, '', 'is-ruled')}
+    ${sec('teamH', 'Team', `<div class="rows">${team.map(([r, o, m]) => `<div class="lrow"><span class="lrow-title">${r}</span><span class="lrow-side">${m}</span><span class="lrow-meta">${o}</span></div>`).join('')}</div>`, '6 roles', 'is-ruled')}
+    ${sec('leadH', 'Lead', `<p class="muted">${X.lead ? 'On since Monday 09:12. Talk to it in the Claude app as “replay lead”.' : 'Off since yesterday 17:50.'}</p><div class="lrow-actions" style="margin:0">${X.lead ? `<button class="btn btn-secondary" data-dialog="restart">${I('refresh')}Restart fresh</button><button class="btn btn-danger" data-dialog="stop">Stop the lead…</button>` : '<button class="btn btn-primary" data-act="start">Start the lead</button>'}</div>`, '', 'is-ruled')}
+    ${sec('numH', 'Numbers', `<dl class="props"><dt>Your approvals</dt><dd>38</dd><dt>Your overrules</dt><dd>4</dd><dt>Audit findings that were real</dt><dd>9 of 11</dd><dt>Full test command</dt><dd><code>npm test</code></dd><dt>Folder</dt><dd><code>Documents/replay</code></dd></dl>`, '', 'is-ruled')}</div>`;
+}
+
+function pageHead() {
+  return `<header class="page-head"><nav class="crumbs" aria-label="Breadcrumb"><a href="projects.html">${I('chevron-left', 'crumb-phone')}Projects</a><span class="sep crumb-wide">/</span><span aria-current="page" class="crumb-wide">${name}</span></nav>
+    <button class="btn btn-ghost btn-icon" style="margin-left:auto" aria-label="More project actions" aria-haspopup="menu" aria-expanded="${P.has('menu')}" data-menu>${I('more')}</button></header>`;
+}
+function draw() {
+  const main = document.getElementById('main');
+  if (view === 'loading') {
+    main.innerHTML = pageHead() + `<div class="page" aria-busy="true"><div class="d-head">${sk('30%')}${sk('35%', 30)}</div>${sk('100%', 36)}
+      <div class="detail is-overview"><div class="sec">${sk('20%')}${sk('80%', 16)}${sk('100%', 56)}${sk('100%', 56)}</div><div class="d-props">${sk('100%', 120)}${sk('100%', 90)}</div><div class="sec">${sk('25%')}${sk('100%', 48)}${sk('100%', 48)}</div></div></div>`;
+    return;
+  }
+  if (view === 'error') {
+    main.innerHTML = pageHead() + `<div class="page"><div class="banner" role="alert">${I('alert')}<span>${name} didn’t load. Trying again in 15 s.</span><span class="spacer"></span><button class="btn btn-secondary">Try now</button></div><p class="lede">The team keeps working while the page is away; nothing is lost.</p></div>`;
+    return;
+  }
+  const body = { overview, tasks, outcomes, audits, docs, activity, settings }[tab] || overview;
+  main.innerHTML = pageHead() + `<div class="page">${head()}${ptabs()}${body()}</div>`;
+  document.title = `${name} · Atelier`;
+  if (P.has('menu')) menu();
+}
+function menu() {
+  const b = document.querySelector('[data-menu]'), r = b.getBoundingClientRect();
+  const m = document.createElement('div');
+  m.className = 'menu'; m.setAttribute('role', 'menu'); m.style.cssText = `position:fixed;z-index:40;top:${r.bottom + 4}px;right:${innerWidth - r.right}px`;
+  m.innerHTML = `${X.lead ? `<button class="menu-item" role="menuitem" data-dialog="restart">${I('refresh')}Restart lead</button>` : `<button class="menu-item" role="menuitem" data-act="start">${I('play')}Start the lead</button>`}
+    <button class="menu-item" role="menuitem">${I('external')}Open on GitHub</button><button class="menu-item" role="menuitem">${I('folder')}Copy the folder path</button>
+    <div class="menu-sep" role="separator"></div>${X.lead ? `<button class="menu-item is-danger" role="menuitem" data-dialog="stop">${I('stop')}Stop the lead…</button>` : ''}`;
+  document.body.append(m); m.querySelector('.menu-item').focus();
+}
+draw();
+
+function dialog(kind) {
+  document.querySelector('.menu')?.remove();
+  const k = kind === 'stop' ? ['Stop the lead?', `Nothing new starts in ${name}. Agents finish the step they’re on, then stop. You can start it again any time.`, 'Keep it on', 'Stop the lead', 'btn-danger']
+    : ['Restart the lead?', 'It starts a fresh session with the plan, ledger and charter. Agents keep working; nothing is lost.', 'Cancel', 'Restart lead', 'btn-primary'];
+  document.getElementById('dlg').innerHTML = `<div class="scrim" data-close><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgT"><h2 id="dlgT">${k[0]}</h2><p>${k[1]}</p><div class="dialog-actions"><button class="btn btn-secondary" data-close>${k[2]}</button><button class="btn ${k[4]}" data-act="confirm-${kind}">${k[3]}</button></div></div></div>`;
+  document.querySelector('.dialog [data-close]').focus();
+}
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-dialog]'), c = e.target.closest('[data-close]'), a = e.target.closest('[data-act]'), mb = e.target.closest('[data-menu]');
+  if (mb) { const open = document.querySelector('.menu'); open ? open.remove() : menu(); return; }
+  if (!e.target.closest('.menu')) document.querySelector('.menu')?.remove();
+  if (d) { dialog(d.dataset.dialog); return; }
+  if (c && (e.target === c || c.tagName === 'BUTTON')) { document.getElementById('dlg').innerHTML = ''; return; }
+  if (!a) return;
+  document.getElementById('dlg').innerHTML = '';
+  const msg = { 'confirm-stop': 'Lead stopped. Agents finish their step first.', 'confirm-restart': 'Lead restarted with the plan and ledger.', start: 'Lead started. It reads the plan first.', approve: 'Outcome approved. The team checks against it now.', audit: 'Audit started. It takes about 20 min.' }[a.dataset.act];
+  if (msg) toast(msg);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { document.getElementById('dlg').innerHTML = ''; document.querySelector('.menu')?.remove(); } });
+if (P.get('dialog')) dialog(P.get('dialog'));
+if (P.has('toast')) toast('Lead restarted with the plan and ledger.');
+mock([[null, 'Overview'], ['calm', 'Calm'], ['empty', 'New, no tasks'], ['nogithub', 'Not on GitHub'], ['loading', 'Loading'], ['error', "Didn't load"]]);
+document.getElementById('mock').insertAdjacentHTML('beforeend', ['replay', 'dodge', 'atelier-ui'].map(p => `<a href="${go({ p: p === 'replay' ? null : p })}">${p}</a>`).join('') + ['tasks', 'outcomes', 'audits', 'docs', 'activity', 'settings'].map(t => `<a href="${go({ tab: t })}">${t}</a>`).join(''));
+</script>
+</body>
+</html>
