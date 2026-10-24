@@ -347,6 +347,16 @@ Before: `review/round-6/before-390-light-toast-over-next.png`, `before-1280-toas
 - **Settings had no way in below 1280 px.** The sidebar holds the only Settings link, and the tablet and phone top bars had none, so Settings (R22) was unreachable on the phone. Fix: a labelled icon button ("Settings", `.shell-settings`, 36 px, 44 on the phone) at the right end of the top bar on every screen, the Inbox included (`screens/inbox.html`, one line). Nothing else on the Inbox changed. The toast-up hit test is re-run on the Inbox with the final evidence.
 - **The Projects list had no desktop link.** The sidebar's "Projects" label is now a link to the list (`a.nav-label`); it looks the same at rest.
 
+### D3 task page, round 1 (design-critique + accessibility-review)
+
+Rendered 390/768/1440, light and dark, 9 states (`runs/w9ew/evidence/d3-task-r1`, 48 shots, no console errors, no sideways scroll), measured with `tools/a11y.mjs` at 390 in working, stuck, needs and done with history open.
+- **Found (a11y, measured)**: the page-head "More task actions" button was 36×36 on the phone; About › Project was a 38×19 inline link; the four Technical-details links were 17 px tall inline text. **Changed**: `.page-head > .btn-icon` is 44 px below 768 (shared rule, every page head); the Project row is plain text, because the breadcrumb already links to the project (one way back, not two); the details links use the `.links` component (icon + label, 44 px on the phone). **Result**: 0 targets under 44 px in all four states.
+- **Found (a11y, Tab order)**: actions sit top right at 1440, but came after the proof in the DOM, so Tab went title → images → actions. **Changed**: DOM order is head → actions → progress → proof → properties → history. On the phone the main action ("Restart this round" under the stuck box) is now on the first screen, without scrolling. **Result**: Tab order matches reading order at every width.
+- **Found (critique)**: History and Technical details showed the trim editor's events in every state, so the stuck task's history said "Check passed" and "Review: changes asked", which contradicted its own stuck box. **Changed**: each task has its own history and summary line: stuck shows three identical failed checks (the evidence behind "looks stuck"), needs shows "Asked you", failed ends in "Stopped · three failed checks in a row", paused starts with "Paused · replay reached today's $40 limit", done ends in "Review passed". **Why**: the history is the proof behind the state word; it has to agree with it.
+- **Kept**: the stuck box stays in `--needs` and above Progress (it answers "why is this red?" before the steps do); the display serif title; one spend figure (T1) with its note.
+
+Before: `review/d3-task-r0/`. After: `review/d3-task-r1/`.
+
 ## Open questions
 
 These are for the lead. They touch what the server sends, or they add scope.

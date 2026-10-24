@@ -648,7 +648,8 @@ a.nav-label:is(:hover, .is-hover), a.nav-label[aria-current="page"] { color: var
 /* ── Page layouts (D3) ─────────────────────────────────────────────── */
 /* .page: the content of a list or detail page inside .shell-main. .detail: main column + properties column
    (Linear's issue page). Children are placed explicitly, so the DOM order is the phone's reading order:
-   head, progress, proof, actions, properties, history. */
+   head, actions, progress, proof, properties, history. Actions come straight after the head so the Tab order
+   matches the desktop layout (actions top right) and the phone reaches them without scrolling (D3 critique r1). */
 .page { width: 100%; max-width: calc(var(--size-page-max) + 2 * var(--space-12)); margin: 0 auto; padding: var(--space-8) var(--space-12) var(--space-16); display: grid; gap: var(--space-8); align-content: start; }
 .page.is-narrow { max-width: calc(var(--size-focus-max) + 2 * var(--space-12)); }
 .page-title { font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: var(--weight-semibold); }
@@ -680,6 +681,7 @@ a.nav-label:is(:hover, .is-hover), a.nav-label[aria-current="page"] { color: var
   .ptabs { gap: var(--space-4); margin: 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4); }
   .ptabs .tab { min-height: var(--size-control-lg); }
   .crumbs a { min-height: var(--size-control-lg); }
+  .page-head > .btn-icon { width: var(--size-control-lg); height: var(--size-control-lg); }
   .crumbs .crumb-wide { display: none; }
   .crumbs .crumb-phone { display: block; }
   .setting { grid-template-columns: minmax(0, 1fr); }
