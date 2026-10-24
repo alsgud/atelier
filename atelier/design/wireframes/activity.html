@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe · Activity</title><link rel="stylesheet" href="wf.css"></head>
+<body>
+<header class="wf-head"><h1>Activity · wireframe</h1>
+<p>Job: "what happened while I was away?" A day-grouped feed (Today, Yesterday, date), one plain sentence per event with who and where, age at the right. Colour only on outcomes: green for passed/done, red for failed/needs you. A quiet filter by project (plain dropdown). Same row is reused in the project page's Activity tab.</p></header>
+<div class="wf-frames">
+  <section class="wf-frame desk"><div class="cap">Desktop 1440</div>
+    <div class="main col">
+      <div class="line"><span class="h">Activity</span><span class="btn">All projects ▾</span></div>
+      <span class="lbl">Today</span>
+      <div class="line"><span>✓ Reviewer passed "Clip feed" · replay</span><small>40m</small></div>
+      <div class="line"><span>■ Auditor found a problem: clips may need a paid add-on · replay</span><small>25m</small></div>
+      <div class="line"><span>● Frontend started "Building the trim editor", round 3 · replay</span><small>1h</small></div>
+      <div class="line"><span>■ Replay used today's $40; new work paused · replay</span><small>1h</small></div>
+      <div class="line"><span>You approved the look of Dodge · dodge</span><small>6h</small></div>
+      <span class="lbl">Yesterday</span>
+      <div class="line"><span>✗ Check failed: "Thumbnail indexing" (2 tests) · replay</span><small>1d</small></div>
+      <small>Showing the last 3 days · up to 120 events</small>
+    </div></section>
+  <section class="wf-frame phone"><div class="cap">Phone 390</div>
+    <div class="main col"><div class="line"><span class="h">Activity</span><span class="btn">All ▾</span></div><span class="lbl">Today</span>
+      <div class="box col"><span>✓ Reviewer passed "Clip feed"</span><small>replay · 40m</small></div>
+      <div class="box col"><span>■ Auditor found a problem: clips may need a paid add-on</span><small>replay · 25m</small></div>
+    </div><div class="tabbar"><span>Inbox 7</span><span>Office</span><span>Projects</span><b>Activity</b></div></section>
+</div>
+<ul class="wf-notes"><li>Each row links to the task or project. Technical event names ("iteration-end") only in the row's Details. Empty: "Nothing happened in the last 3 days." No counts or money here (none needed, so none to disagree).</li></ul>
+</body></html>

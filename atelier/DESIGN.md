@@ -41,6 +41,21 @@ Mobbin needs a paid plan, which would spend money (see Open questions), so refer
 | **Devin** (`devin-session.png`, `devin-home.png`) | Session list, ask, session view | A left list of recent sessions with a title and a relative time, nothing else. A calm, centred empty prompt: the tone of our inbox zero | "Thinking process (21 tools used)" style logs as primary content |
 | **Superhuman** (`superhuman.png`) | Split inbox | Text tabs with counts, no pills ("Important 12 · Calendar 13"), and the promise of zero as the goal | The marketing gradient and glass; any decoration behind content |
 
+### D3 references: the other screens
+
+Studied before any D3 wireframe (ruling R-2: no paid Mobbin). Captured headless with `runs/w9ew/tools/refs.mjs` from public pages, then the product screenshots those pages embed fetched whole (`runs/w9ew/tools/fetch.mjs`). **Mobbin's free sweep**: the public explore pages load (`mobbin-free-explore.png`), and category pages ("settings", "activity feed", "dashboard") show one free screen each; those were off-category (a Waze dialog, a Figma library toggle list) and only the toggle-list's row anatomy (`mobbin-free-toggle-list.webp`) was worth keeping. Everything else below comes from the products' own pages.
+
+| Product | Screen | Take | Avoid | Used on |
+|---|---|---|---|---|
+| **Linear** project page (`linear-project-page.png`) | Project header, properties, resources, latest update | A short header block: name, one line, then a single "Properties" line (state, lead, dates) before any content. The **Latest update** card with a state word ("On track") and age: our **Now** panel | Rows of coloured label chips and avatars ("Labels", "Resources" as chips); too many pills for R4 | Project page |
+| **Linear** project update (`linear-project-update.png`) | Initiative overview with "Latest update" | Large title, quiet meta, one block that tells you how it's going in sentences. Tabs as plain text at the top (Overview · Projects) | Avatar + username on every line | Project page, Office floors |
+| **Linear** preferences (`linear-settings.png`) | Settings | **Setting row**: label 14/500 + one plain help line on the left, a plain dropdown right-aligned; rows grouped under a section heading in one bordered group. Exactly R22's "plain labels and plain dropdowns" | Toggle switches in accent colour (ours are checkboxes: lilac means working); the gradient frame | Settings, New project |
+| **Devin** session progress (`devin-progress-steps.png`, plus `devin-session.png` from D2) | Agent's plan with step counter | **Named plan steps with a counter**: "3 / 7 Add React Router…", done steps ticked, the current one marked. That is "progress that means something" (R17), replacing "iteration 0 of 6". "Devin is awaiting instructions" as a plain state line | The raw shell and command history as primary content: in our Details only | Task page, Office desks |
+| **Cursor** agents (`cursor-agents-list.png`, plus `cursor-agent-review.png` from D2) | Agent list + one agent's summary with recording | Left list of agents grouped by project, each one line with a small state mark; in the agent pane: the request, the latest steps as quiet lines, the **processed screen recording** with a play button, then a plain **Summary**. Proof first, diff second | The diff as the default view; three panes at once | Task page (shown working), Office |
+| **Vercel** deployments (`vercel-deploy-status.png`, plus `vercel-geist-status.png` from D2) | Deployment list and status filter | **Status as dot + word** (Ready / Error / Building / Queued / Canceled), and a status filter as a plain dropdown with a check per option. List rows: one line, age right-aligned | Vercel's five status colours: ours are three (lilac, red, green) and neutral | Projects list, Activity, task rows |
+
+**What D3 takes overall**: header → one "how it's going" block → tabs, as Linear does; named steps, as Devin does; proof as pictures before text, as Cursor does; dot + word status, as Vercel does; setting rows, as Linear's preferences. All on D2's tokens.
+
 ## Flows
 
 1. **Glance (desktop)**: open → sidebar shows Inbox `7` in red (some need you now) → page head says "7 waiting · 2 need you now" → the top item is already open. If the count is grey, nothing is urgent; if it is absent, inbox zero.
@@ -136,7 +151,27 @@ Every component is on `design/components.html` in every state, light and dark. C
   - Focus column, top to bottom with `--space-6` between blocks: eyebrow 13 ("● Needs you now" in red when so · glyph + kind 500 · project · age); title in display serif; one `.lede` sentence; the thing itself (hero frames, quote, facts, choices, meter); Details (closed) for anything technical; links (Open all screens, Read the design notes, Run log); the dock.
   - Queue column: Needs you now, When you have a minute, Working now. On inbox zero: You decided today (spend stays in the sidebar or top bar, never twice).
   - Item kinds and their docks (all from `inventory.md`): finding (Yes, fix it / No, it's fine + optional note); budget (Raise today to $60 / Budget settings; "Or do nothing: work resumes at midnight"); design gate (your words required / Approve design / Skip this phase); question (suggested answers + own answer / Send answer / Open the task); owner judgement with proof (Accept / Reject, note required to reject); outcome (Approve / Retire it); task plan (Approve plan / Read the brief). Charter, screen-use, push-failure and earned-trust items use the same parts: eyebrow, title, one sentence, the thing, the dock.
-- **Office, Projects, Project page, Task page, New project, Settings, Activity**: come in the next task, built from these tokens and components.
+- **Office, Projects, Project page, Task page, New project, Settings, Activity** (D3, in progress): wireframes first, in `design/wireframes/` (one file per screen, structure only, rendered in `review/d3-wireframes/`). Hi-fi screens follow in `design/screens/`, on D2's tokens and components only.
+
+### Summary figures (AC-11)
+
+Every count and money figure on every screen is one of these, taken as is from the R2 server summary; no screen adds anything up. The mockups use one consistent data set (the Inbox's), so the same figure reads identically everywhere. Codes match the superscripts in the wireframes.
+
+| Code | Figure | Mockup value | Reads as | Where it appears |
+|---|---|---|---|---|
+| F1 | Items waiting on you | 7 | "7 waiting" | Inbox head, sidebar Inbox count, tab bar badge, browser title, Projects list total |
+| F2 | Of those, need you now | 2 | "2 need you now" | Inbox head, Inbox link label, Office totals |
+| F3 | Agents working now | 3 | "3 working" | Sidebar Office count, Office totals, Inbox "Working now", Projects list total |
+| F4 | Atelier's spend today, all projects | $52.60 | "Spent today $52.60" | Sidebar foot, top bar "Today", Office totals, Projects list total |
+| F5 | Claude plan, 5-hour window used + reset | 41%, 2 h 10 min | "41% used · resets in 2 h 10 min" | Sidebar foot, top bar "Plan", project Money panel, Settings › Your Claude plan |
+| F6 | Claude plan, this week used | 23% | "23% used" | Project Money panel, Settings › Your Claude plan |
+| P1 | Waiting on you, per project | replay 4, dodge 2, atelier-ui 1 (sum = F1) | "4" | Sidebar project rows, Projects list, project page Now |
+| P2 | Working, per project | replay 2, atelier-ui 1, dodge 0 (sum = F3) | "2 working" | Office floor heads, project page Now, Projects list |
+| P3 | Spent today of the daily budget, per project | replay $40.00 of $40, atelier-ui $9.80 of $40, dodge $2.80 of $20 (sum = F4) | "$40.00 of $40" | Inbox budget item, Office floor heads, Projects list, project Money panel, project Settings › Budgets |
+| P4 | Project total, all days (lead and audits included) | replay $212.40 | "$212.40" | Project Money panel |
+| T1 | Task spend of its budget | Trim editor $18.40 of $25 | "$18.40 of $25" | Task page, Inbox budget breakdown ($18.40), project Tasks row |
+
+Rules: money always `$0.00` with two decimals for spend and whole dollars for limits ("$40.00 of $40"); plan always "N% used" (never "left", so it can't read as a different number); counts always digits.
 
 ## States
 

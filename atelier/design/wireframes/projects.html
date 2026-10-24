@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe · Projects list</title><link rel="stylesheet" href="wf.css"></head>
+<body>
+<header class="wf-head"><h1>Projects list · wireframe</h1>
+<p>Job: "which project needs me, which is moving?" One row per project, ordered: needs you first, then working, then quiet. Row = name, lead state word, phase, one plain sentence (what's happening), counts that match the sidebar, today's spend against its budget. New project at the top right.</p></header>
+<div class="wf-frames">
+  <section class="wf-frame desk"><div class="cap">Desktop 1440 (sidebar not drawn)</div>
+    <div class="main col">
+      <div class="line"><span class="h">Projects</span><span class="btn p">New project</span></div>
+      <div class="line"><span class="lbl">Project</span><span class="lbl">Happening</span><span class="lbl">Waiting on you</span><span class="lbl">Today</span></div>
+      <div class="line"><span><b>replay</b> · ● Lead on · Build</span><span>2 working · 1 queued · 4 done</span><span class="fig" data-f="P1">4 (2 now)</span><span class="fig" data-f="P3">$40.00 of $40</span></div>
+      <div class="line"><span><b>dodge</b> · ○ Lead off · Build</span><span>nobody working · 7 done</span><span class="fig" data-f="P1">2</span><span class="fig" data-f="P3">$2.80 of $20</span></div>
+      <div class="line"><span><b>atelier-ui</b> · ● Lead on · Design</span><span>1 working · 3 done</span><span class="fig" data-f="P1">1</span><span class="fig" data-f="P3">$9.80 of $40</span></div>
+      <div class="line"><span>Total</span><span class="fig" data-f="F3">3 working</span><span class="fig" data-f="F1">7</span><span class="fig" data-f="F4">$52.60</span></div>
+    </div></section>
+  <section class="wf-frame phone"><div class="cap">Phone 390</div>
+    <div class="main col">
+      <div class="line"><span class="h">Projects</span><span class="btn p">New</span></div>
+      <div class="box col"><b>replay</b><small>● Lead on · Build · 2 working</small><small>■ 4 wait on you, 2 now · today $40.00 of $40</small></div>
+      <div class="box col"><b>dodge</b><small>○ Lead off · Build · nobody working</small><small>2 wait on you · today $2.80 of $20</small></div>
+      <div class="box col"><b>atelier-ui</b><small>● Lead on · Design · 1 working</small><small>1 waits on you · today $9.80 of $40</small></div>
+    </div><div class="tabbar"><span>Inbox 7</span><span>Office</span><b>Projects</b><span>Activity</span></div></section>
+</div>
+<ul class="wf-notes"><li>Empty: "No projects yet. Start one: name it and the lead writes the brief with you." + New project. Loading: 3 skeleton rows, counts hidden.</li>
+<li>Inventory: lead on/off, phase, task summary (working, need you, queued, done), waiting count, New button, empty state.</li></ul>
+</body></html>

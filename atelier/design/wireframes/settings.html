@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe · Settings</title><link rel="stylesheet" href="wf.css"></head>
+<body>
+<header class="wf-head"><h1>Settings · wireframe</h1>
+<p>Job: change a dial without reading a manual. Linear-style setting rows: label + one plain line on the left, a plain dropdown or number on the right; grouped into sections. Two scopes: <b>Your Claude plan</b> (all projects, from the sidebar's Settings link) and <b>this project's</b> settings (the project's Settings tab). Each change saves on its own with a toast; no Save button.</p></header>
+<div class="wf-frames">
+  <section class="wf-frame desk"><div class="cap">Desktop 1440 · project Settings tab (replay), column 720</div>
+    <div class="main col">
+      <span class="h2">Budgets</span>
+      <div class="line"><span>Spend per day<br><small>New work pauses when it's reached. Today <span class="fig" data-f="P3">$40.00 of $40</span></small></span><span class="box">$40</span></div>
+      <div class="line"><span>Spend per task<br><small>A task stops and asks you when it's reached.</small></span><span class="box">$25</span></div>
+      <span class="h2">What you approve</span>
+      <div class="line"><span>Phases you approve yourself</span><span>☑ Brief ☑ Spec ☑ Design ☐ Contracts</span></div>
+      <div class="line"><span>Gating<br><small>Strict: you OK every task plan.</small></span><span class="box">Standard ▾</span></div>
+      <div class="box soft">Earned: the team can move to Loose (12 tasks in a row passed review). <span class="btn">Loosen</span></div>
+      <span class="h2">Reporting</span>
+      <div class="line"><span>What you read</span><span class="box">Plain ▾</span></div>
+      <div class="line"><span>How often</span><span class="box">Daily digest ▾</span></div>
+      <div class="line"><span>Shipping</span><span class="box">Draft pull requests ▾</span></div>
+      <span class="h2">Team</span>
+      <div class="line"><span>Lead · plans and decides</span><small>atelier/** · Opus</small></div>
+      <div class="line"><span>Designer</span><small>atelier/DESIGN.md, atelier/design/** · Opus</small></div>
+      <div class="line"><span>Frontend</span><small>dashboard/** · Sonnet</small></div>
+      <span class="h2">Lead</span>
+      <div class="line"><span>● On since 9:40 · named "replay lead" in the Claude app</span><span><span class="btn">Restart fresh</span> <span class="btn">Stop the lead</span></span></div>
+      <span class="h2">Numbers</span>
+      <div class="line"><small>34 approvals · 2 overrules · audit hit rate 4 of 5 · suite: npm test · C:\Users\…\replay</small></div>
+    </div></section>
+  <section class="wf-frame desk" style="width:720px"><div class="cap">Desktop · Your Claude plan (all projects)</div>
+    <div class="main col">
+      <span class="h">Settings</span>
+      <span class="h2">Your Claude plan</span>
+      <div class="line"><span>5-hour window</span><span class="fig" data-f="F5">41% used · resets in 2 h 10 min</span></div>
+      <div class="line"><span>This week</span><span class="fig" data-f="F6">23% used · resets Thu 9:00</span></div>
+      <div class="line"><span>Pause Atelier at<br><small>of the 5-hour window, so the rest is yours</small></span><span class="box">80% ▾</span></div>
+      <div class="line"><span>Pause Atelier at<br><small>of the week</small></span><span class="box">70% ▾</span></div>
+      <div class="line"><span>Spread evenly over the week</span><span>☑</span></div>
+      <div class="box soft">Holding now: no. (When holding: "Atelier is paused until 14:10 to leave you room.")</div>
+      <span class="h2">Projects</span>
+      <div class="line"><span>replay · atelier-ui · dodge</span><small>each opens its Settings tab ›</small></div>
+    </div></section>
+  <section class="wf-frame phone"><div class="cap">Phone 390: rows stack, control under the label, full width</div>
+    <div class="main col"><span class="h2">Budgets</span><span>Spend per day</span><div class="box">$40</div><span>Spend per task</span><div class="box">$25</div><span class="h2">What you approve</span><span>Gating</span><div class="box">Standard ▾</div></div></section>
+</div>
+<ul class="wf-notes"><li>Stop the lead is the only danger button, behind a confirm dialog ("Stop replay's lead? Running tasks finish their step; nothing new starts.").</li>
+<li>States per row: saving (spinner beside the control), saved (toast "Daily budget set to $50."), failed (inline "Couldn't save. It's still $40." + control reverts).</li></ul>
+</body></html>

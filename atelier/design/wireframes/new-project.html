@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe · New project</title><link rel="stylesheet" href="wf.css"></head>
+<body>
+<header class="wf-head"><h1>New project · wireframe</h1>
+<p>Job: start a project in under a minute. One column, the same fields as today with fewer words: name, one line (optional), team (plain dropdown with a one-line description of the chosen option), shipping (dropdown), private GitHub repo (checkbox), start the lead now (checkbox, on). Create / Cancel. On success, go to the new project's page with a toast.</p></header>
+<div class="wf-frames">
+  <section class="wf-frame desk" style="width:720px"><div class="cap">Desktop 1440, centred column 560 (sidebar not drawn)</div>
+    <div class="main col">
+      <span class="h">New project</span><small>The lead writes the brief with you next.</small>
+      <div class="box col"><span class="lbl">Name</span><div class="box">replay-2</div><small>Lowercase, used for the folder and the repo.</small></div>
+      <div class="box col"><span class="lbl">In one line (optional)</span><div class="box">A desktop app to watch and trim my Medal clips</div></div>
+      <div class="box col"><span class="lbl">Team</span><div class="box">Team: lead, designer, builders, reviewer ▾</div><small>Pair · Team · Game</small></div>
+      <div class="box col"><span class="lbl">Shipping</span><div class="box">Draft pull requests ▾</div></div>
+      <div class="box">☑ Private GitHub repo &nbsp; ☑ Start the lead now</div>
+      <div class="row"><span class="btn p">Create project</span><span class="btn">Cancel</span></div>
+    </div></section>
+  <section class="wf-frame phone"><div class="cap">Phone 390: same column, buttons full width at the end</div>
+    <div class="main col"><span class="h">New project</span><div class="box">Name</div><div class="box">In one line</div><div class="box">Team ▾</div><div class="box">Shipping ▾</div><div class="box">☑ Private repo<br>☑ Start the lead now</div><span class="btn p">Create project</span><span class="btn">Cancel</span></div></section>
+</div>
+<ul class="wf-notes"><li>States: name empty → "Give it a name."; name taken → "There's already a project called replay."; creating → "Creating…" (disabled fields); failed → banner "Couldn't create it. Nothing was made." + Try again, fields kept.</li></ul>
+</body></html>

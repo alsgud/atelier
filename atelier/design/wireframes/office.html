@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe · Office</title><link rel="stylesheet" href="wf.css"></head>
+<body>
+<header class="wf-head"><h1>Office · wireframe</h1>
+<p>Job: "who is working, on what, and is anyone stuck?" in one glance, with the office's playfulness kept. Hierarchy: totals line → one floor per project, busiest first → one desk per agent (scene, role, plain phrase, state word, progress) → quiet projects folded. Superscripts (F1…) are R2 summary figures, see the figures table in DESIGN.md.</p></header>
+<div class="wf-frames">
+  <section class="wf-frame desk"><div class="cap">Desktop 1440 (sidebar as on the Inbox)</div>
+    <div class="row">
+      <aside class="side"><b>Atelier</b>Inbox <span class="fig" data-f="F1">7</span><br><u>Office <span class="fig" data-f="F3">3 working</span></u><br>Activity<b>Projects</b>replay ● <span class="fig" data-f="P1">4</span><br>atelier-ui ● <span class="fig" data-f="P1">1</span><br>dodge ○ <span class="fig" data-f="P1">2</span><br>+ New project<b>&nbsp;</b>Claude plan <span class="fig" data-f="F5">41%</span><br>Spent today <span class="fig" data-f="F4">$52.60</span><br>Settings</aside>
+      <div class="main grow col">
+        <div class="line"><span class="h">Office</span><span><span class="fig" data-f="F3">3 working</span> · <span class="fig" data-f="F2">2 need you now</span> · 6 on duty · spent today <span class="fig" data-f="F4">$52.60</span></span></div>
+        <div class="box col"><div class="line"><span class="h2">replay</span><span><span class="fig" data-f="P2">2 working</span> · today <span class="fig" data-f="P3">$40.00 of $40</span></span></div>
+          <div class="row">
+            <div class="box grow col"><div class="img" style="min-height:70px">scene: desk, typing</div><b>Frontend</b><span>Building the trim editor</span><span class="lbl">● Working · last step 1 min ago</span><div class="bar"><i style="width:62%"></i></div><small>step 4 of 6 · Snap cuts to frames</small></div>
+            <div class="box grow col"><div class="img" style="min-height:70px">scene: desk, typing</div><b>Backend</b><span>Indexing clip thumbnails</span><span class="lbl">● Working · 1 min ago</span><div class="bar"><i style="width:69%"></i></div><small>1,240 of 1,800 clips</small></div>
+            <div class="box grow col"><div class="img" style="min-height:70px">scene: hand up</div><b>Lead</b><span>Waiting on you: today's budget</span><span class="lbl">■ Needs you · 1 h</span><small>Open in Inbox →</small></div>
+            <div class="box grow col"><div class="img" style="min-height:70px">scene: coffee</div><b>Reviewer</b><span>On duty, nothing to review</span><span class="lbl">○ On duty</span></div>
+          </div></div>
+        <div class="box col"><div class="line"><span class="h2">atelier-ui</span><span><span class="fig" data-f="P2">1 working</span> · today <span class="fig" data-f="P3">$9.80 of $40</span></span></div>
+          <div class="row">
+            <div class="box grow col"><div class="img" style="min-height:70px">scene: drawing board</div><b>Designer</b><span>Drawing the other screens</span><span class="lbl">● Working · just now</span><div class="bar"><i style="width:30%"></i></div><small>critique round 1 of 2</small></div>
+            <div class="box grow col"><div class="img" style="min-height:70px">scene: desk, idle</div><b>Lead</b><span>On duty</span><span class="lbl">○ On duty</span></div>
+            <div class="box grow col soft"><b>Stuck example</b><span>Frontend · "Wiring the summary endpoint"</span><span class="note">■ Looks stuck · nothing for 42 min</span><small>Open the task →</small></div>
+          </div></div>
+        <div class="box soft line"><span>dodge · lead off · nobody working · 2 wait on you</span><span>today <span class="fig" data-f="P3">$2.80</span> · Open ›</span></div>
+      </div>
+    </div></section>
+  <section class="wf-frame phone"><div class="cap">Phone 390</div>
+    <div class="main col">
+      <div class="line"><span class="h">Office</span><span class="fig" data-f="F3">3 working</span></div>
+      <small><span class="fig" data-f="F2">2 need you now</span> · spent today <span class="fig" data-f="F4">$52.60</span></small>
+      <div class="h2">replay · <span class="fig" data-f="P2">2 working</span></div>
+      <div class="box row"><div class="img" style="min-height:48px;width:56px">scene</div><div class="col grow"><b>Frontend · Working</b><span>Building the trim editor</span><div class="bar"><i style="width:62%"></i></div><small>step 4 of 6 · 1 min ago</small></div></div>
+      <div class="box row"><div class="img" style="min-height:48px;width:56px">scene</div><div class="col grow"><b>Backend · Working</b><span>Indexing clip thumbnails</span><div class="bar"><i style="width:69%"></i></div><small>1,240 of 1,800 · 1 min ago</small></div></div>
+      <div class="box row"><div class="img" style="min-height:48px;width:56px">scene</div><div class="col grow"><b>Lead · Needs you</b><span>Waiting on you: today's budget</span></div></div>
+      <small>+ Reviewer on duty</small>
+      <div class="h2">atelier-ui · <span class="fig" data-f="P2">1 working</span></div>
+      <div class="box row"><div class="img" style="min-height:48px;width:56px">scene</div><div class="col grow"><b>Designer · Working</b><span>Drawing the other screens</span></div></div>
+      <div class="box soft">dodge · lead off · 2 wait on you ›</div>
+    </div><div class="tabbar"><span>Inbox 7</span><b>Office</b><span>Projects</span><span>Activity</span></div></section>
+</div>
+<ul class="wf-notes">
+  <li>Desk = scene (playful, a small drawing per state) + role (bold) + one plain phrase + state word + time since last step + progress figure. State is a word, not only a colour: Working (lilac), Needs you (red), Looks stuck (red), On duty / Idle / Off (neutral).</li>
+  <li>Phone: desks become rows (scene thumbnail left). Idle roles fold to one line per floor ("+ Reviewer on duty").</li>
+  <li>Empty: "No projects yet" + New project. Loading: skeleton floors; counts hidden. Error: banner as on the Inbox.</li>
+  <li>Inventory: totals, floors, quiet floors folded, desks with links, scenes for every state, empty state.</li>
+</ul>
+</body></html>

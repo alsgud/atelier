@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe · Task page</title><link rel="stylesheet" href="wf.css"></head>
+<body>
+<header class="wf-head"><h1>Task page · wireframe (phone-first)</h1>
+<p>Job: "is this agent really working, what is it doing, and show me." Order: status sentence (state word + latest step in plain words + time since last activity) → stuck signal when it applies → progress that means something (named plan steps, "step 4 of 6: Snap cuts to frames", plus the real unit when there is one) → shown working (real pictures, recording, run log) → actions → history (collapsed) → details.</p></header>
+<div class="wf-frames">
+  <section class="wf-frame phone"><div class="cap">Phone 390 · working</div>
+    <div class="main col">
+      <small>‹ replay</small>
+      <span class="lbl">● Working · Frontend · last step 1 min ago</span>
+      <span class="h">Building the trim editor</span>
+      <span>Now: making a drag on the cut handles snap to the nearest frame.</span>
+      <div class="box col"><span class="lbl">Progress · step 4 of 6</span><div class="bar"><i style="width:62%"></i></div>
+        <small>✓ Load a clip into the editor<br>✓ Timeline with thumbnails<br>✓ Cut handles<br>● Snap cuts to frames (now, 18 min)<br>○ Export the cut clip<br>○ Show it working</small></div>
+      <div class="line"><span>Spent</span><span class="fig" data-f="T1">$18.40 of $25</span></div>
+      <div class="h2">Shown working</div>
+      <div class="img" style="min-height:150px">real image: replay-trim.png</div>
+      <div class="row"><div class="img grow">replay-player.png</div><div class="img grow">recording 0:38</div></div>
+      <small>Run log · 6 checks passed ›</small>
+      <div class="box col"><span class="lbl">Actions</span><span class="btn">Stop</span><span class="btn">Give it more rounds</span></div>
+      <div class="box soft">History · 3 rounds, 2 checks, 1 review ▸ (collapsed)</div>
+      <div class="box soft">Details: ID, files it owns, done-check, PR, criteria ▸</div>
+    </div><div class="tabbar"><span>Inbox 7</span><span>Office</span><b>Projects</b><span>Activity</span></div></section>
+  <section class="wf-frame phone"><div class="cap">Phone 390 · looks stuck</div>
+    <div class="main col">
+      <small>‹ atelier-ui</small>
+      <span class="lbl note">■ Looks stuck · Frontend · nothing for 42 min</span>
+      <span class="h">Wiring the summary endpoint</span>
+      <div class="box col"><b>No new step for 42 minutes.</b><small>Its steps usually take under 10. The last thing it did: ran the server's tests (2 failed).</small><span class="btn p">Restart this round</span><span class="btn">Stop it</span></div>
+      <div class="box col"><span class="lbl">Progress · step 2 of 5</span><div class="bar"><i style="width:30%"></i></div></div>
+      <div class="box soft">Shown working: nothing yet. It shows its work when the check passes.</div>
+    </div></section>
+  <section class="wf-frame desk"><div class="cap">Desktop 1440 (sidebar not drawn): content left, quiet facts column right</div>
+    <div class="main row">
+      <div class="col grow" style="flex:2">
+        <small>replay › Tasks</small>
+        <span class="lbl">● Working · Frontend · last step 1 min ago</span><span class="h">Building the trim editor</span>
+        <span>Now: making a drag on the cut handles snap to the nearest frame.</span>
+        <div class="box col"><span class="lbl">Progress · step 4 of 6</span><div class="bar"><i style="width:62%"></i></div><small>steps as on the phone, in two columns</small></div>
+        <div class="h2">Shown working</div>
+        <div class="row"><div class="img grow" style="min-height:220px;flex:2">replay-trim.png (hero)</div><div class="col grow"><div class="img">replay-player.png</div><div class="img">recording 0:38</div></div></div>
+        <div class="box soft">History ▸</div>
+        <div class="box soft">Brief · Progress notes · Decisions made without you · Last check output ▸</div>
+      </div>
+      <aside class="col grow">
+        <div class="box col"><span class="btn">Stop</span><span class="btn">Give it more rounds</span><small>(Approve plan / Answer / Resume / Retry / Cancel appear by state)</small></div>
+        <div class="box col"><div class="line"><span>Spent</span><span class="fig" data-f="T1">$18.40 of $25</span></div><div class="line"><span>Round</span><span>3 of up to 6</span></div><div class="line"><span>Role</span><span>Frontend</span></div><div class="line"><span>Outcomes</span><span>AC-31 ✓ AC-32 ●</span></div><div class="line"><span>Pull request</span><span>#41 ↗</span></div></div>
+        <div class="box soft">Technical: ID w2kq, files it owns, done-check, "changed existing tests" flag</div>
+      </aside>
+    </div></section>
+</div>
+<ul class="wf-notes">
+  <li>Progress comes from the agent's own plan steps (names + which is current). Where the task has a real unit (clips, screens, rounds of critique) it is shown under the bar. Rounds ("iterations") move to the facts column as "round 3 of up to 6": a budget, not progress.</li>
+  <li>Stuck signal: server-computed (no event for N × its usual step time, or the same check failing 3 times). Shown as a red state word and a box with the reason and the two ways out.</li>
+  <li>Every state's actions: queued (Stop, Cancel), waiting for your OK (Approve plan, Read the brief), needs you (the question + answer box at the top, Send answer), working (Stop, Give it more rounds), paused/stalled (Resume, Retry, Cancel), failed (Retry, Cancel), done (none, Open PR).</li>
+  <li>Empty proof: "Nothing yet. It shows its work when the check passes." Loading: skeleton. Picture fails: the D2 broken-frame well.</li>
+</ul>
+</body></html>

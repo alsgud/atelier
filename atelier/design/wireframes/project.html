@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe · Project page</title><link rel="stylesheet" href="wf.css"></head>
+<body>
+<header class="wf-head"><h1>Project page · wireframe (phone-first)</h1>
+<p>Job: "is this project OK, and what does it need from me?" Order: header (name, lead on/off, GitHub) → Now (what needs you here; what's happening; milestone progress) → Money (one spend figure against the budget, project total, plan headroom) → tabs: Overview · Tasks · Outcomes · Audits · Documents · Activity · Settings. Lead start/stop/restart lives in the header menu and in Settings.</p></header>
+<div class="wf-frames">
+  <section class="wf-frame phone"><div class="cap">Phone 390 · Overview</div>
+    <div class="main col">
+      <small>‹ Projects</small>
+      <div class="line"><span class="h">replay</span><span class="btn">⋯</span></div>
+      <small>● Lead on · on GitHub</small>
+      <div class="box col"><span class="lbl">Now</span>
+        <b>2 things need you here</b>
+        <div class="line"><span>Today's $40 is used up</span><span>›</span></div>
+        <div class="line"><span>Clips may need a paid add-on</span><span>›</span></div>
+        <small>+ 2 when you have a minute ›</small>
+        <span><span class="fig" data-f="P2">2 working</span>: trim editor (step 4 of 6), thumbnails (1,240 of 1,800)</span>
+      </div>
+      <div class="box col"><span class="lbl">Milestone · First version you can use</span>
+        <div class="bar"><i style="width:55%"></i></div><small>11 of 20 outcomes met · design ✓ build ● </small></div>
+      <div class="box col"><span class="lbl">Money</span>
+        <div class="line"><span>Spent today</span><span class="fig" data-f="P3">$40.00 of $40</span></div>
+        <div class="bar"><i style="width:100%;background:#a33"></i></div>
+        <div class="line"><span>So far, all days</span><span class="fig" data-f="P4">$212.40</span></div>
+        <div class="line"><span>Claude plan, 5-hour window</span><span class="fig" data-f="F5">41% used · resets in 2 h 10 min</span></div></div>
+      <div class="tabs" style="overflow:auto"><span class="on">Overview</span><span>Tasks 6</span><span>Outcomes</span><span>Audits 1</span><span>…</span></div>
+      <div class="h2">Tasks in progress</div>
+      <div class="line"><span>● Building the trim editor</span><small>4/6</small></div>
+      <div class="line"><span>● Indexing clip thumbnails</span><small>69%</small></div>
+      <div class="line"><span>○ Throwbacks row on Home · queued</span><small></small></div>
+      <div class="h2">Recent</div>
+      <div class="line"><small>Reviewer passed "Clip feed" · 40m</small></div>
+      <div class="line"><small>Auditor found 1 thing · 25m</small></div>
+    </div><div class="tabbar"><span>Inbox 7</span><span>Office</span><b>Projects</b><span>Activity</span></div></section>
+  <section class="wf-frame desk"><div class="cap">Desktop 1440 · Overview (sidebar as on the Inbox, not drawn)</div>
+    <div class="main col">
+      <div class="line"><span><span class="h">replay</span> &nbsp;● Lead on · on GitHub</span><span><span class="btn">Restart lead</span> <span class="btn">⋯</span></span></div>
+      <div class="tabs"><span class="on">Overview</span><span>Tasks 6</span><span>Outcomes 11/20</span><span>Audits 1</span><span>Documents</span><span>Activity</span><span>Settings</span></div>
+      <div class="row">
+        <div class="col grow" style="flex:2">
+          <div class="box col"><span class="lbl">Now</span><b>Raise today's budget, or work waits until midnight.</b><span class="btn p" style="align-self:start">Review it in the Inbox</span>
+            <div class="line"><span>■ Today's $40 is used up · budget</span><span>1h</span></div>
+            <div class="line"><span>■ Clips may need a paid add-on · auditor</span><span>25m</span></div>
+            <div class="line"><span>Approve the look of Replay · design</span><span>2h</span></div>
+            <div class="line"><span>Hidden clips in Throwbacks? · question</span><span>2h</span></div></div>
+          <div class="box col"><span class="lbl">Working now · <span class="fig" data-f="P2">2</span></span>
+            <div class="line"><span>● Frontend · Building the trim editor · 1 min ago</span><span>step 4 of 6</span></div>
+            <div class="line"><span>● Backend · Indexing clip thumbnails · 1 min ago</span><span>1,240 of 1,800 clips</span></div></div>
+          <div class="box col"><span class="lbl">Tasks in progress</span><div class="line"><span>○ Throwbacks row on Home · queued</span></div><div class="line"><span>◐ Clip feed · in review</span></div></div>
+          <div class="box col"><span class="lbl">Recent</span><small>8 events…</small></div>
+        </div>
+        <div class="col grow">
+          <div class="box col"><span class="lbl">Milestone</span><b>First version you can use</b><div class="bar"><i style="width:55%"></i></div><small>11 of 20 outcomes met</small><small>brief ✓ spec ✓ design ✓ contracts ✓ build ●</small></div>
+          <div class="box col"><span class="lbl">Money</span><div class="line"><span>Spent today</span><span class="fig" data-f="P3">$40.00 of $40</span></div><div class="bar"><i style="width:100%;background:#a33"></i></div><div class="line"><span>All days</span><span class="fig" data-f="P4">$212.40</span></div><small>API-equivalent, not a bill</small></div>
+          <div class="box col"><span class="lbl">Your Claude plan</span><div class="line"><span>5-hour window</span><span class="fig" data-f="F5">41% used</span></div><div class="line"><span>This week</span><span class="fig" data-f="F6">23% used</span></div><small>resets in 2 h 10 min · Atelier pauses at 80%</small></div>
+        </div>
+      </div>
+    </div></section>
+</div>
+<ul class="wf-notes">
+  <li>Tabs (each its own wireframe block in the hi-fi): <b>Tasks</b> grouped by status with counts, rows = one plain sentence + state word + meaningful progress (no iteration dots up front; dots move into the task page history). <b>Outcomes</b>: yours (approve in place) then team checks folded "N of M passing". <b>Audits</b>: running progress, Run audit now, last ran, findings grouped (your call / being fixed / settled). <b>Documents</b>: charter (edit, approve), rulings (add), brief, spec, plan, ledger, design + contracts (open screens), team messages. <b>Activity</b>: last 100 events. <b>Settings</b>: this project's dials, team, lead control, numbers.</li>
+  <li>Lead control: header shows "● Lead on" / "○ Lead off". Off → primary "Start the lead" in Now. On → Restart in the header; Stop (danger, confirm) in Settings and the ⋯ menu.</li>
+  <li>Calm (R8): with nothing waiting, Now reads "Nothing needs you here. 2 agents working." and nothing is red. Budget meter red only at the limit.</li>
+  <li>States: loading skeleton (figures hidden); didn't load banner; project with no tasks ("No tasks yet: the lead plans them after the brief"); GitHub problem shows red "Not on GitHub" + reason.</li>
+</ul>
+</body></html>

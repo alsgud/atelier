@@ -1,0 +1,32 @@
+/* Low-fi wireframes: structure and hierarchy only. No D2 tokens on purpose (greys, one font). */
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #222; background: #fafafa; }
+.wf-head { padding: 16px 24px; border-bottom: 1px solid #ccc; background: #fff; }
+.wf-head h1 { margin: 0 0 4px; font-size: 18px; }
+.wf-head p { margin: 0; color: #666; max-width: 90ch; }
+.wf-frames { display: flex; gap: 32px; padding: 24px; align-items: flex-start; flex-wrap: wrap; }
+.wf-frame { background: #fff; border: 2px solid #999; border-radius: 6px; overflow: hidden; }
+.wf-frame > .cap { font-size: 12px; color: #666; padding: 4px 8px; background: #eee; border-bottom: 1px solid #ccc; }
+.desk { width: 1120px; } .phone { width: 360px; }
+.row { display: flex; gap: 12px; } .col { display: flex; flex-direction: column; gap: 10px; }
+.grow { flex: 1; min-width: 0; }
+.side { width: 180px; padding: 12px; border-right: 1px dashed #bbb; background: #f3f3f3; font-size: 12px; }
+.side b { display: block; margin: 8px 0 4px; }
+.main { padding: 16px 20px; }
+.box { border: 1px solid #bbb; border-radius: 4px; padding: 10px; }
+.box.soft { border-style: dashed; color: #555; }
+.lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #777; }
+.h { font-size: 20px; font-weight: 600; } .h2 { font-size: 15px; font-weight: 600; }
+.line { border-bottom: 1px solid #ddd; padding: 6px 0; display: flex; gap: 8px; justify-content: space-between; }
+.btn { display: inline-block; border: 1px solid #666; border-radius: 4px; padding: 4px 10px; font-size: 12px; }
+.btn.p { background: #333; color: #fff; }
+.img { background: repeating-linear-gradient(45deg, #ddd 0 6px, #eee 6px 12px); border: 1px solid #bbb; border-radius: 4px; min-height: 90px; display: grid; place-items: center; font-size: 11px; color: #555; }
+.fig { font-variant-numeric: tabular-nums; font-weight: 600; }
+.fig::after { content: attr(data-f); font-size: 10px; font-weight: 400; color: #a33; margin-left: 4px; vertical-align: super; }
+.note { font-size: 12px; color: #a33; }
+.tabs { display: flex; gap: 14px; border-bottom: 1px solid #ccc; font-size: 13px; padding-bottom: 4px; }
+.tabs .on { font-weight: 600; border-bottom: 2px solid #333; }
+.bar { height: 4px; background: #ddd; border-radius: 2px; } .bar i { display: block; height: 100%; background: #777; border-radius: 2px; }
+.tabbar { display: flex; justify-content: space-around; border-top: 1px solid #bbb; padding: 8px; font-size: 11px; background: #f3f3f3; }
+.wf-notes { padding: 0 24px 32px; max-width: 1120px; }
+.wf-notes li { margin: 4px 0; }
