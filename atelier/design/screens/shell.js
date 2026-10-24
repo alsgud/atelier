@@ -42,7 +42,7 @@ function chrome(current, opts = {}) {
     </nav>
     <div class="sidebar-foot">
       <div class="meter"><div class="meter-head"><span>Claude plan</span><b>${FIG.F5}</b></div><div class="meter-track" role="img" aria-label="${FIG.F5} of the 5-hour window used"><i style="--value:${FIG.F5}"></i></div><span class="meter-foot">5-hour window · resets in ${FIG.F5reset}</span></div>
-      <div class="meter"><div class="meter-head"><span>Spent today</span><b>${FIG.F4}</b></div><span class="meter-foot">replay is at its $40 limit</span></div>
+      <div class="meter"><div class="meter-head"><span>Spent today</span><b>${FIG.F4}</b></div>${FIG.projects.replay?.P3full ? `<span class="meter-foot">replay is at its $40 limit</span>` : ""}</div>
       <a class="nav-item" ${cur('settings')} href="settings.html" style="margin:0 calc(-1 * var(--space-2))">${I('settings')}Settings</a>
     </div>`;
   const tabCur = k => (k === 'projects' ? ['projects', 'new', ...Object.keys(FIG.projects)].includes(current) : current === k) ? 'aria-current="page"' : '';

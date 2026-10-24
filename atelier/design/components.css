@@ -540,6 +540,12 @@ a.desk:is(:hover, .is-hover) { border-color: var(--border-strong); box-shadow: v
 .desk.is-row { grid-template-columns: 72px minmax(0, 1fr); grid-template-rows: none; column-gap: var(--space-3); row-gap: var(--space-0-5); padding: var(--space-2); }
 .desk.is-row .desk-scene { grid-column: 1; grid-row: 1 / span 4; margin: 0; align-self: start; }
 .desk.is-row > :not(.desk-scene) { padding: 0; grid-column: 2; }
+/* Quiet desks (on duty, idle, waiting, off) sit under a floor's busy desks as rows, wider than a desk so the row's
+   text has room: 3 across at 1440, 2 at 768 (D3 Office critique r1: 6 full desks left an orphan and gave idle
+   agents as much weight as working ones). Their row look is the phone's .is-row. */
+.desks.is-quiet { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.desks.is-quiet .desk { border-color: transparent; background: var(--surface-sunken); }
+.desks.is-quiet a.desk:is(:hover, .is-hover) { border-color: var(--border-strong); background: var(--surface); }
 .quiet-floor { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-height: var(--size-control-lg); padding: var(--space-2) var(--space-3); margin: 0 calc(-1 * var(--space-3)); border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); transition: background-color var(--dur-fast); }
 .quiet-floor b { color: var(--text); font-weight: var(--weight-semibold); font-size: var(--text-base); }
 .quiet-floor .end { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-1); font-variant-numeric: tabular-nums; }
@@ -711,4 +717,6 @@ a.nav-label:is(:hover, .is-hover), a.nav-label[aria-current="page"] { color: var
   .dialog-actions .btn { flex: 1; height: var(--size-control-lg); }
   .callout-actions .btn { height: var(--size-control-lg); }
   .desks { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .floor-head h2 a { display: inline-block; padding: 8px 0; margin: -8px 0; min-width: var(--size-control-lg); }
+  .empty .btn, .banner .btn { height: var(--size-control-lg); }
 }

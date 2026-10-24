@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Office · Atelier</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<style>
+  /* Mockup-only controls (not part of the product): the state switcher in the corner. */
+  .mock { position: fixed; right: 12px; bottom: 72px; z-index: 99; display: flex; gap: 4px; flex-wrap: wrap; max-width: 460px; justify-content: flex-end; }
+  .mock a { font: 500 11px/1 var(--font-sans); padding: 6px 8px; border-radius: 4px; background: var(--surface-inverse); color: var(--text-inverse); opacity: .85; }
+  .is-shot .mock { display: none; }
+</style>
+</head>
+<body>
+<a class="btn btn-primary skip" href="#ttl">Skip to the Office</a>
+<div class="shell" id="shell">
+  <aside class="sidebar shell-side" id="side" aria-label="Atelier"></aside>
+  <header class="topbar shell-top" id="top"></header>
+  <main class="shell-main" id="main"></main>
+  <nav class="tabbar shell-tabs" id="tabs" aria-label="Main"></nav>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="mock" id="mock"></div>
+
+<script src="../icons.js"></script>
+<script src="../scenes.js"></script>
+<script src="shell.js"></script>
+<script>
+/* Office (SPEC R12). Query: state=calm|empty|loading|error · theme · shot.
+   One floor per project, busiest first; one desk per agent: scene, role, state word, one plain phrase, time since the
+   last step, progress that means something. Quiet projects fold to one line. Desks that need you or look stuck come
+   first on their floor. Every count and money figure is a summary figure (F2-F4, P1-P3); nothing is added up here. */
+const view = P.get('state') || '';
+/* Calm: the same moment as the project page's calm frame (replay's 4 items decided), so F1, F2 and P1 drop with it. */
+if (view === 'calm') { FIG.projects.replay.P1 = 0; FIG.F1 = 3; FIG.F2 = 0; }
+if (view === 'empty') { FIG.projects = {}; FIG.F1 = 0; FIG.F2 = 0; FIG.F3 = 0; FIG.F4 = '$0.00'; }
+const phone = matchMedia('(max-width: 767px)');
+
+/* Desks per project. [role, scene, state word, state class, what, meta, progress label, progress value, href] */
+const DESKS = {
+  replay: [
+    ['Lead', 'needs', 'Needs you', 'is-needs', 'Waiting on you: today’s $40 is used', 'for 1 h · answer it in the Inbox', '', '', 'inbox.html?open=budget'],
+    ['Frontend', 'working', 'Working', 'is-active', 'Building the trim editor', 'finishing its step · last step 1 min ago', 'step 4 of 6 · Snap cuts to frames', '62%', 'task.html'],
+    ['Backend', 'working', 'Working', 'is-active', 'Indexing clip thumbnails', 'last step 1 min ago', '1,240 of 1,800 clips', '69%', 'task.html'],
+    ['Reviewer', 'idle', 'Waiting', '', 'Clip feed is next, after today’s budget', 'starts at midnight or when you raise it', '', '', 'project.html?tab=tasks'],
+    ['Auditor', 'duty', 'On duty', '', 'Found 1 thing for you at 13:30', 'next audit after 2 more merges', '', '', 'project.html?tab=audits'],
+    ['Product designer', 'idle', 'Idle', '', 'The look of Replay is with you for an OK', 'back to work when you answer', '', '', 'inbox.html?open=design'],
+  ],
+  'atelier-ui': [
+    ['Backend', 'stuck', 'Looks stuck', 'is-needs', 'Wiring the summary endpoint', 'nothing for 42 min · its steps take under 10', '', '', 'task.html?state=stuck'],
+    ['Product designer', 'working', 'Working', 'is-active', 'Drawing the Inbox in direction B', 'last step just now', 'critique round 2 of 2', '80%', 'task.html'],
+    ['Lead', 'duty', 'On duty', '', 'An outcome waits for your OK', 'when you have a minute · in the Inbox', '', '', 'inbox.html?open=outcome'],
+    ['Reviewer', 'idle', 'Idle', '', 'Nothing to review', 'last review 12:20', '', '', ''],
+  ],
+  dodge: [],
+};
+if (view === 'calm') {
+  DESKS.replay[0] = ['Lead', 'duty', 'On duty', '', 'Nothing for you right now', 'budget stays at $40 · work resumes at midnight', '', '', 'project.html'];
+  DESKS['atelier-ui'][0] = ['Backend', 'idle', 'Idle', '', 'Restarted the summary endpoint’s round', 'starts its next step in a moment', '', '', 'task.html'];
+}
+
+chrome('office', { loading: view === 'loading' || view === 'empty' });
+
+const NEEDS = new Set(['is-needs']);
+function desk([who, sc, word, cls, what, meta, prog, value, href], row) {
+  const tag = href ? `a href="${href}"` : 'div';
+  const label = `${who}, ${word}: ${what}. ${meta}${prog ? '. ' + prog : ''}`;
+  return `<${tag} class="desk ${row ? 'is-row' : ''} ${NEEDS.has(cls) ? 'is-needs' : ''}" ${href ? `aria-label="${esc(label)}"` : ''}>
+    <span class="desk-scene">${scene(sc)}</span>
+    <span class="desk-who"><b>${who}</b>${state(cls, word)}</span>
+    <span class="desk-what">${esc(what)}</span>
+    <span class="desk-meta">${esc(meta)}</span>
+    ${prog ? `<span class="agent-progress"><span class="track"><i style="--value:${value}"></i></span>${prog}</span>` : ''}
+  </${href ? 'a' : 'div'}>`;
+}
+function floor(name) {
+  const X = FIG.projects[name], D = DESKS[name];
+  const href = `project.html${name === 'replay' ? '' : '?p=' + name}`;
+  const waits = X.P1 ? `${X.P1} waiting on you` : '';
+  if (!X.P2 && !D.length) {
+    /* Quiet floor: lead off or nobody working, one 44 px line. */
+    return `<a class="quiet-floor" href="${href}" aria-label="${name}: ${X.lead ? 'lead on, nobody working' : 'lead off, nobody working'}${waits ? ', ' + waits : ''}, spent today ${X.P3}"><b>${name}</b><span>${X.lead ? 'lead on' : 'lead off'} · nobody working${waits ? ' · ' + waits : ''}</span><span class="end">${X.P3}${I('chevron-right')}</span></a>`;
+  }
+  const order = [...D].sort((a, b) => rank(a) - rank(b));
+  const row = phone.matches;
+  /* Desks that are working, stuck or need you are full desks; the rest are quiet rows under them (desktop and
+     tablet) or fold into one closed details (phone). Hierarchy follows what needs an eye, not the team list. */
+  const shown = order.filter(d => d[3]);
+  const rest = order.filter(d => !d[3]);
+  const quiet = rest.length ? (row
+    ? `<details class="details"><summary>${I('chevron-down')}${rest.map(d => d[0]).join(', ')} · not working</summary><div class="details-body"><div class="desks">${rest.map(d => desk(d, true)).join('')}</div></div></details>`
+    : `<div class="desks is-quiet">${rest.map(d => desk(d, true)).join('')}</div>`) : '';
+  return `<section class="floor" aria-labelledby="fl-${name}">
+    <div class="floor-head"><h2 id="fl-${name}"><a href="${href}">${name}</a></h2>
+      <span class="figs"><span class="${X.P2 ? 'is-active' : ''}">${X.P2} working</span>${waits ? `<span class="is-needs">${waits}</span>` : ''}<span class="${X.P3full ? 'is-needs' : ''}">Today ${X.P3}</span></span></div>
+    ${shown.length ? `<div class="desks">${shown.map(d => desk(d, row)).join('')}</div>` : ''}
+    ${quiet}
+  </section>`;
+}
+/* Order inside a floor: needs you / looks stuck, then working, then everyone else. */
+function rank(d) { return d[3] === 'is-needs' ? 0 : d[3] === 'is-active' ? 1 : 2; }
+
+function head(summary) { return `<header class="page-head"><h1 id="ttl" tabindex="-1">Office</h1><span class="summary">${summary}</span></header>`; }
+function draw() {
+  const main = document.getElementById('main');
+  if (view === 'loading') {
+    const skDesk = `<div class="desk is-skeleton" aria-hidden="true"><span class="desk-scene"><span class="skeleton" style="height:96px;border-radius:0"></span></span>${sk('50%')}${sk('85%', 12, 'margin-top:6px')}</div>`;
+    main.innerHTML = head('Loading…') + `<div class="page" aria-busy="true">${sk('60%', 16)}${[3, 2].map(n => `<div class="floor">${sk('22%', 20)}<div class="desks">${skDesk.repeat(n)}</div></div>`).join('')}</div>`;
+    return;
+  }
+  if (view === 'error') {
+    main.innerHTML = head('') + `<div class="page"><div class="banner" role="alert">${I('alert')}<span>The Office didn’t load. Trying again in 15 s.</span><span class="spacer"></span><button class="btn btn-secondary">Try now</button></div><p class="lede">The team keeps working while the page is away; nothing is lost.</p></div>`;
+    return;
+  }
+  if (view === 'empty') {
+    main.innerHTML = head('Nobody here yet') + `<div class="page"><div class="empty"><h2 class="empty-title">The Office is empty.</h2><p>Each project gets a floor here once its lead starts, with a desk for every agent: what it’s doing, and whether it’s working, waiting or stuck.</p><div><a class="btn btn-primary" href="new-project.html">${I('plus')}New project</a></div></div>
+      <div class="desks" aria-hidden="true" style="max-width:240px;opacity:.7">${['off'].map(s => `<div class="desk is-off"><span class="desk-scene">${scene(s)}</span></div>`).join('')}</div></div>`;
+    return;
+  }
+  const calm = view === 'calm';
+  const summary = `<span>${FIG.F3} working</span>${FIG.F2 ? ` · <span class="is-needs">${FIG.F2} need you now</span>` : ''} · Spent today ${FIG.F4}`;
+  const lede = calm ? `<p class="lede">Nobody needs you. <b>${FIG.F3} working</b>, and replay’s new work waits for midnight.</p>`
+    : `<p class="lede"><b>Backend on atelier-ui looks stuck:</b> nothing for 42 min. replay is at today’s budget, so its new work waits for you.</p>`;
+  const names = Object.keys(FIG.projects).sort((a, b) => FIG.projects[b].P2 - FIG.projects[a].P2);
+  main.innerHTML = head(summary) + `<div class="page">${lede}${names.map(floor).join('')}</div>`;
+}
+draw();
+phone.addEventListener('change', draw);
+mock([[null, 'Office'], ['calm', 'Calm'], ['empty', 'No projects'], ['loading', 'Loading'], ['error', "Didn't load"]]);
+</script>
+</body>
+</html>

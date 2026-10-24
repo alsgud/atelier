@@ -152,7 +152,7 @@ Added to `components.css` (section "D3 components") and shown in every state on 
 |---|---|---|---|
 | State word | `.state` + `.is-active` / `.is-needs` / `.is-done` / `.is-off`, `.ago` | 8 px dot + 13/500 word, gap 6; optional "· 1 min ago" in `--text-3` | Every desk, task and project needs a status; writing it one way everywhere (Vercel's dot + word) keeps colour a signal and never colour alone (AC-13) |
 | Desk + scene | `.desk`, `.desk-scene`, `.desk-who`, `.desk-what`, `.desk-meta`, `.desk.is-needs` / `.is-off` / `.is-row` / `.is-skeleton`, `.scene` (drawn by `design/scenes.js`) | Card radius 10, hairline, padding 8 8 12; scene 160:76 on `--surface-sunken`, radius 6; grid min 208 per desk. Phone `.is-row`: 72 px scene left. States: working, reviewing, auditing, needs, stuck, duty, idle, off; hover `--shadow-2` | R12 asks to keep the Office playful. The scene is the old Office's drawing redrawn on tokens: a neutral figure, lilac shirt and screen only when working, a red sign only when it needs you or looks stuck. Typing and the bubble's float stop under reduced motion |
-| Floor | `.floor`, `.floor-head`, `.figs`, `.desks`, `.quiet-floor` | Head 20/600 project name + 13 figures (P2 lilac, P1 red when > 0, P3); quiet floor one 44 px row | One floor per project, busiest first; quiet projects fold to one line (inventory: Office) |
+| Floor | `.floor`, `.floor-head`, `.figs`, `.desks`, `.desks.is-quiet`, `.quiet-floor` | Head 20/600 project name + 13 figures (P2 lilac, P1 red when > 0, P3 red only at its limit); quiet floor one 44 px row. `.desks.is-quiet`: grid min 280, `.desk.is-row` on `--surface-sunken` with no border, hover border `--border-strong` on `--surface` | One floor per project, busiest first; quiet projects fold to one line (inventory: Office). `.is-quiet` added in the Office's critique r1: agents on duty, idle or waiting are rows under the busy desks, so working, stuck and needs-you desks carry the weight |
 | Plan steps | `.steps`, `.steps-head`, `.steps-track` (+ `.is-stuck`, `.is-complete`), `.steplist`, `.step.is-done` / `.is-now` / `.is-stuck`, `.when`, `.sub` | Segmented 4 px track, 3 px gaps, one segment per step, current segment filled to `--value`; list rows 20 px marker + 14/20 text + 12 time | R17: progress that means something. The agent's own named steps (Devin) replace "iteration 0 of 6"; rounds move to the facts as a budget |
 | Callout | `.callout` (+ `.is-needs`, `.is-done`), `.callout-title`, `.callout-body`, `.callout-actions` | Radius 10, padding 16, icon 20 at left; red wash only when it needs you | The stuck signal (R17) needs its reason and the two ways out in one place; also "lead is off" (sunken) and "finished" (green) |
 | List row | `.rows`, `.lrow`, `.lrow-title`, `.lrow-side`, `.lrow-meta`, `.lrow-bar`, `.lrow-actions`, `.lrow.is-quiet` / `.is-event` / `.is-skeleton`, `.ev`, `.day-head` | Padding 12, hairline between rows, hover `--surface-hover`; title 14/500, side 13 tabular, meta 13 `--text-2`; 3 px lilac bar max 320; activity rows 52 px time column | Tasks, projects, outcomes and activity are lists, not card grids (AC-7 calm). Activity colours the event word, not the row |
@@ -190,7 +190,14 @@ Layout modifiers added with the project page (no new visual parts, only placemen
   - Progress: `.steps` with the agent's named steps, "Step 4 of 6 · Snap cuts to frames · about 25 min left". Rounds are a budget in About ("3 of up to 6"), never progress.
   - Shown working: real pictures from the view port in the D2 hero frame layout, recording pill, run log link with its result. Empty: "Nothing yet. It shows its work when its check passes."
   - Actions by state (R20): working Give it more rounds · Stop…; stuck Restart this round · Stop…; needs Send answer (+ Stop…); plan Approve plan · Read the brief · Cancel the task…; queued Cancel the task…; paused Resume · Cancel…; failed Retry · Cancel…; done Open the pull request · See it in the Inbox. Stop and Cancel confirm in a dialog.
-- **Office, Projects, Project page, New project, Settings, Activity** (D3, in progress): wireframes first, in `design/wireframes/` (one file per screen, structure only, rendered in `review/d3-wireframes/`). Hi-fi screens follow in `design/screens/`, on D2's tokens and components only.
+- **Office** (D3): `design/screens/office.html`, states `?state=calm|empty|loading|error`.
+  - Page head (52): "Office" + summary "3 working · **2 need you now** · Spent today $52.60" (F3, F2 red, F4). Under it one `.lede` sentence naming what needs an eye: the stuck agent first, then a project at its budget. Calm: "Nobody needs you. **3 working**, …".
+  - One `.floor` per project, ordered by P2 (busiest first). Floor head: project name (link to the project page) + "2 working" (P2, lilac) · "4 waiting on you" (P1, red when > 0) · "Today $40.00 of $40" (P3, red only at its limit).
+  - Desks in a floor: needs you and looks stuck first, then working, as full `.desk` cards (scene, role + state word, plain phrase, time since the last step, progress that means something). On duty, idle and waiting agents follow as `.desks.is-quiet` rows. A project with nobody working and no desks to show is one `.quiet-floor` line (dodge: "lead off · nobody working · 2 waiting on you · $2.80 of $20 ›").
+  - Desk targets: needs you → the Inbox item; working / stuck → the task page; auditor → project Audits; waiting reviewer → project Tasks; an idle desk with nothing to open is a `div`, not a link.
+  - Phone (< 768): full desks become `.is-row` (72 px scene); the quiet desks fold into one closed `.details` "Reviewer, Auditor, Product designer · not working". Tablet: 3 desks across, quiet rows 2 across. Desktop: up to 5 desks across.
+  - Empty: `.empty` "The Office is empty." + one sentence + New project, and one dashed empty desk (240 px) as the picture. Loading: skeleton floors and desks, chrome counts hidden. Error: the Inbox's banner + "The team keeps working while the page is away".
+- **Projects, New project, Settings, Activity** (D3, in progress): wireframes first, in `design/wireframes/` (one file per screen, structure only, rendered in `review/d3-wireframes/`). Hi-fi screens follow in `design/screens/`, on D2's tokens and components only.
 
 ### Summary figures (AC-11)
 
@@ -204,7 +211,7 @@ Every count and money figure on every screen is one of these, taken as is from t
 | F4 | Atelier's spend today, all projects | $52.60 | "Spent today $52.60" | Sidebar foot, top bar "Today", Office totals, Projects list total |
 | F5 | Claude plan, 5-hour window used + reset | 41%, 2 h 10 min | "41% used · resets in 2 h 10 min" | Sidebar foot, top bar "Plan", project Money panel, Settings › Your Claude plan |
 | F6 | Claude plan, this week used | 23% | "23% used" | Project Money panel, Settings › Your Claude plan |
-| P1 | Waiting on you, per project | replay 4, dodge 2, atelier-ui 1 (sum = F1) | "4" | Sidebar project rows, Projects list, project page Now |
+| P1 | Waiting on you, per project | replay 4, dodge 2, atelier-ui 1 (sum = F1) | "4" · "4 waiting on you" | Sidebar project rows, Office floor heads and quiet floors, Projects list, project page Now |
 | P2 | Working, per project | replay 2, atelier-ui 1, dodge 0 (sum = F3) | "2 working" | Office floor heads, project page Now, Projects list |
 | P3 | Spent today of the daily budget, per project | replay $40.00 of $40, atelier-ui $9.80 of $40, dodge $2.80 of $20 (sum = F4) | "$40.00 of $40" | Inbox budget item, Office floor heads, Projects list, project Money panel, project Settings › Budgets |
 | P4 | Project total, all days (lead and audits included) | replay $212.40, atelier-ui $86.15, dodge $64.90 | "$212.40" | Project Money panel |
@@ -378,6 +385,18 @@ Before: `review/d3-task-r0/`. After: `review/d3-task-r1/`.
 - Toast: with no dock on this page it sits above the tab bar (`project-real-390-light-toast-1.png`); the full toast-up hit test runs with the final evidence.
 
 Before: `review/d3-project-r0/`. After: `review/d3-project-r1/`.
+
+### D3 Office, round 1 (design-critique + accessibility-review)
+
+`screens/office.html`: default, calm, no projects, loading, didn't load; 30 shots at 390/768/1440 light and dark (`runs/w9ew/evidence/d3-office`), no console errors, no sideways scroll; `tools/a11y.mjs` at 390 in every state; `tools/contrast.mjs` 0 text pairs under 4.5:1 (the quiet rows' `--text-2` on `--surface-sunken`: 7.5 dark, passes light).
+- **Found (critique, hierarchy)**: the first render drew all six replay agents as full desks, five across at 1440, leaving the Product designer alone on a second row; idle agents weighed as much as working ones and the eye had to hunt for the two red desks. **Changed**: desks that are working, stuck or need you stay full and come first; the rest are `.desks.is-quiet` rows under them (new modifier, logged in Components). **Result**: replay reads as one row of three busy desks + one row of three quiet ones; the red desks lead each floor. The first-render frame was overwritten before it was copied, so there is no r0 image for this one; the description above is the before.
+- **Found (a11y, measured)**: floor-name links 55×27 and 79×27 on the phone; the empty state's "New project" and the error banner's "Try now" 36 px. **Changed**: `.floor-head h2 a` gets an 8 px hit-area pad (44 tall); `.empty .btn` and `.banner .btn` 44 px below 768. `.banner .btn` is shared with the Inbox's error state (same fix it needed). **Result**: 0 targets under 44 at 390 in every state.
+- **Tried and dropped**: making "Backend on atelier-ui looks stuck" in the lede a link. It measured 21 px tall inline, and the stuck desk right below is already the 44 px target; one way in, not two.
+- **Found (critique, empty)**: two full-width empty desks under the empty message filled the phone's whole first screen. **Changed**: one desk, 240 px max.
+- **Found (consistency)**: the Clip feed task said "reviewer reading it · 10 min" on the project page, but replay is at its budget and its reviewer can't start. **Changed** in `project.html`: "review waits for today's budget"; the Office's reviewer desk says the same. The sidebar's "replay is at its $40 limit" line now shows only when that is true (`shell.js`).
+- **Kept**: the scenes at full size on busy desks (R12 playful); "critique round 2 of 2" as the designer's progress, as on the Inbox and project page (for a designer a critique round is a named plan step, not a retry); no total of agents on duty (not an R2 figure, AC-11).
+
+After: `review/d3-office-r1/`.
 
 ## Open questions
 
