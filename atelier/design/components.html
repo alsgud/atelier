@@ -9,7 +9,7 @@
 <style>
   /* Sheet layout only (not product CSS). */
   body { padding: var(--space-10) var(--space-8) var(--space-16); }
-  .sheet { max-width: 1180px; margin: 0 auto; display: grid; gap: var(--space-12); }
+  .sheet { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); }
   .sheet-head { display: flex; align-items: flex-end; gap: var(--space-6); border-bottom: var(--border-width) solid var(--border); padding-bottom: var(--space-6); }
   .sheet-head h1 { font-family: var(--font-display); font-weight: var(--weight-regular); font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: var(--tracking-display); }
   .sheet-head p { color: var(--text-2); max-width: 60ch; margin-top: var(--space-2); }
@@ -17,8 +17,8 @@
   section > h2 { font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: var(--weight-semibold); }
   section > p.why { color: var(--text-2); margin-top: var(--space-1); max-width: 72ch; }
   .row { display: flex; flex-wrap: wrap; gap: var(--space-6) var(--space-5); margin-top: var(--space-5); align-items: flex-start; }
-  .cell { display: grid; gap: var(--space-2); justify-items: start; }
-  .cell > .field, .cell > .choices, .cell > .details, .cell > .dl { width: 100%; }
+  .cell { display: grid; gap: var(--space-2); justify-items: start; max-width: 100%; min-width: 0; }
+  .cell > .field, .cell > .choices, .cell > .details, .cell > .dl, .cell > .desk, .cell > .rows, .cell > .settings, .cell > .steps, .cell > .callout { width: 100%; }
   .cell > .lbl { font-size: var(--text-xs); color: var(--text-3); font-family: var(--font-mono); }
   .panel { background: var(--surface); border: var(--border-width) solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
   .panel.sunk { background: var(--surface-sunken); }
@@ -35,7 +35,7 @@
   .spacing i { display: block; background: var(--active-track); border: 1px solid var(--active); }
   .elev { display: flex; gap: var(--space-6); margin-top: var(--space-5); flex-wrap: wrap; }
   .elev div { width: 160px; height: 96px; border-radius: var(--radius-md); background: var(--surface); display: grid; place-items: center; font-size: var(--text-xs); color: var(--text-2); font-family: var(--font-mono); border: var(--border-width) solid var(--border); }
-  .w-320 { width: 320px; } .w-344 { width: var(--size-queue); } .w-480 { width: 480px; } .w-640 { width: 640px; }
+  .w-240 { width: 240px; } .w-320 { width: 320px; } .w-344 { width: var(--size-queue); } .w-480 { width: 480px; } .w-640 { width: 640px; }
   .toast-static { position: static; transform: none; width: 420px; }
   .demo-phone { width: 390px; border: var(--border-width) solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
   @media (max-width: 720px) { body { padding: var(--space-6) var(--space-4); } .sheet-head { flex-wrap: wrap; } .sheet-head nav { margin-left: 0; } .w-480, .w-640, .toast-static, .demo-phone { width: 100%; } .typespec { grid-template-columns: 1fr; } }
@@ -175,9 +175,64 @@
       <div class="cell w-480"><span class="lbl">facts</span><dl class="facts"><dt>You asked for</dt><dd>Medal and Outplayed clips, free components only</dd><dt>The auditor found</dt><dd>HEVC clips play only with Microsoft's $0.99 add-on</dd></dl></div>
     </div>
   </section>
+
+  <header class="sheet-head" id="d3">
+    <div><h1 style="font-size:var(--text-xl);line-height:var(--leading-xl)">D3 additions</h1>
+      <p>What the other screens needed that the Inbox didn't. Same tokens; each one is logged with its reason in DESIGN.md › Components.</p></div>
+  </header>
+
+  <section>
+    <h2>State word</h2>
+    <p class="why">The one way a status is written: a dot and a word, never colour alone (Vercel's deploy status). Lilac working, red needs you or looks stuck, green done, neutral for everything at rest.</p>
+    <div class="row" id="states"></div>
+  </section>
+
+  <section>
+    <h2>Office desk and scene</h2>
+    <p class="why">Keeps the old Office's little drawings (SPEC R12), redrawn on the tokens: a neutral figure, colour only where it means something. The desk adds what the drawing can't: role, the plain phrase, the state word with time since the last step, and progress that means something.</p>
+    <div class="row" id="scenes"></div>
+    <div class="row" id="desks"></div>
+  </section>
+
+  <section>
+    <h2>Plan steps</h2>
+    <p class="why">Progress is the agent's own named steps (Devin's plan view), not “iteration 0 of 6”. A segmented track for the glance, the list for the detail. The current step is lilac; a stuck one is red with how long it has sat.</p>
+    <div class="row" id="steps"></div>
+  </section>
+
+  <section>
+    <h2>Callout</h2>
+    <p class="why">A block that asks for something, with the reason and the ways out. Red only when it needs you (looks stuck); sunken when it's information (lead is off); green when a thing finished.</p>
+    <div class="row" id="callouts"></div>
+  </section>
+
+  <section>
+    <h2>List rows</h2>
+    <p class="why">Tasks, projects, outcomes and activity are lists, not card grids: one sentence, a state word and one figure, separated by hairlines (calm, AC-7). Activity colours the event word, not the row.</p>
+    <div class="row" id="lrows"></div>
+  </section>
+
+  <section>
+    <h2>Section, properties, phases, page tabs, breadcrumb</h2>
+    <p class="why">Linear's project page: a header, one “how it's going” block, tabs. Properties are label · value, right-aligned figures, so money and plan read like the sidebar.</p>
+    <div class="row" id="parts"></div>
+  </section>
+
+  <section>
+    <h2>Setting row, dropdown, money field, checkbox</h2>
+    <p class="why">SPEC R22: plain labels and plain dropdowns. Native selects (the phone's own picker), each row saves on its own. Checkboxes, not switches: a lilac switch would read as “working”.</p>
+    <div class="row" id="settingsDemo"></div>
+  </section>
+
+  <section>
+    <h2>Menu and confirm dialog</h2>
+    <p class="why">The ⋯ menu holds the rare actions. Anything hard to undo (stop the lead, cancel a task) asks once, in plain words, with what will happen.</p>
+    <div class="row" id="menus"></div>
+  </section>
 </main>
 
 <script src="icons.js"></script>
+<script src="scenes.js"></script>
 <script>
 const P = new URLSearchParams(location.search);
 const theme = P.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -268,6 +323,86 @@ document.getElementById('docks').innerHTML =
 // Ledger
 document.getElementById('ledger').innerHTML = [['Approved the look of Dodge', 'dodge', '40m'], ['Asked the team to fix the paid add-on problem', 'replay', '1h'], ['Answered: keep hidden clips out of Throwbacks', 'replay', '2h']]
   .map(([w, p, a]) => `<a href="#" class="ledger-row">${I('check')}<span class="what">${w}</span><span class="qitem-age">${a}</span><span class="meta">${p}</span></a>`).join('');
+
+// ── D3 ──
+const cell = (lbl, html, w = '') => `<div class="cell ${w}"><span class="lbl">${lbl}</span>${html}</div>`;
+const S = (cls, word, ago = '') => `<span class="state ${cls}"><span class="dot"></span>${word}${ago ? ` <span class="ago">· ${ago}</span>` : ''}</span>`;
+document.getElementById('states').innerHTML = [
+  ['working', S('is-active', 'Working', '1 min ago')], ['reviewing', S('is-active', 'Reviewing')], ['needs you', S('is-needs', 'Needs you', '1 h')],
+  ['looks stuck', S('is-needs', 'Looks stuck', 'nothing for 42 min')], ['done', S('is-done', 'Done')], ['queued', S('', 'Queued')], ['on duty', S('', 'On duty')],
+  ['off', S('is-off', 'Off')], ['lead on / off', S('is-active', 'Lead on') + ' ' + S('is-off', 'Lead off')]].map(([l, h]) => cell(l, h)).join('');
+
+const SC = ['working', 'reviewing', 'auditing', 'needs', 'stuck', 'duty', 'idle', 'off'];
+document.getElementById('scenes').innerHTML = SC.map(s => cell('scene · ' + s, `<div class="desk-scene" style="width:160px">${scene(s)}</div>`)).join('');
+const DK = (o) => `<${o.href === false ? 'div' : 'a href="#"'} class="desk ${o.cls || ''}" ${o.href === false ? '' : `aria-label="${o.who}, ${o.word}: ${o.what}"`}>
+  <span class="desk-scene">${scene(o.scene)}</span>
+  <span class="desk-who"><b>${o.who}</b>${S(o.scls || '', o.word)}</span>
+  <span class="desk-what">${o.what}</span>
+  ${o.meta ? `<span class="desk-meta">${o.meta}</span>` : ''}
+  ${o.prog ? `<span class="agent-progress"><span class="track"><i style="--value:${o.value}"></i></span>${o.prog}</span>` : ''}
+</${o.href === false ? 'div' : 'a'}>`;
+document.getElementById('desks').innerHTML =
+  cell('working', DK({ who: 'Frontend', word: 'Working', scls: 'is-active', scene: 'working', what: 'Building the trim editor', meta: 'last step 1 min ago', prog: 'step 4 of 6 · Snap cuts to frames', value: '58%' }), 'w-240')
+  + cell('hover', DK({ cls: 'is-hover', who: 'Backend', word: 'Working', scls: 'is-active', scene: 'working', what: 'Indexing clip thumbnails', meta: 'last step 1 min ago', prog: '1,240 of 1,800 clips', value: '69%' }), 'w-240')
+  + cell('focus', DK({ cls: 'is-focus', who: 'Reviewer', word: 'Reviewing', scls: 'is-active', scene: 'reviewing', what: 'Checking the clip feed', meta: 'started 6 min ago' }), 'w-240')
+  + cell('needs you', DK({ cls: 'is-needs', who: 'Lead', word: 'Needs you', scls: 'is-needs', scene: 'needs', what: "Waiting on you: today's budget is used up", meta: 'for 1 h · open it in the Inbox' }), 'w-240')
+  + cell('looks stuck', DK({ cls: 'is-needs', who: 'Frontend', word: 'Looks stuck', scls: 'is-needs', scene: 'stuck', what: 'Wiring the summary endpoint', meta: 'nothing for 42 min · its steps take under 10' }), 'w-240')
+  + cell('on duty', DK({ who: 'Auditor', word: 'On duty', scene: 'duty', what: 'Nothing to audit right now', meta: 'last audit 2 h ago' }), 'w-240')
+  + cell('off (not a link)', DK({ href: false, cls: 'is-off', who: 'Lead', word: 'Off', scls: 'is-off', scene: 'off', what: 'Lead is off', meta: 'start it from the project' }), 'w-240')
+  + cell('loading', `<div class="desk is-skeleton"><span class="desk-scene"><span class="skeleton" style="height:96px;border-radius:0"></span></span><span class="skeleton" style="height:12px;width:50%"></span><span class="skeleton" style="height:12px;width:85%;margin-top:6px"></span></div>`, 'w-240')
+  + cell('phone row', `<div class="demo-phone" style="padding:var(--space-3);display:grid;gap:var(--space-2)">${DK({ cls: 'is-row', who: 'Frontend', word: 'Working', scls: 'is-active', scene: 'working', what: 'Building the trim editor', prog: 'step 4 of 6 · 1 min ago', value: '58%' })}${DK({ cls: 'is-row is-needs', who: 'Lead', word: 'Needs you', scls: 'is-needs', scene: 'needs', what: "Waiting on you: today's budget" })}<a href="#" class="quiet-floor"><b>dodge</b><span>lead off · nobody working · 2 wait on you</span><span class="end">$2.80 ${I('chevron-right')}</span></a></div>`);
+
+const STEPS = [['Load a clip into the editor', '12 min'], ['Timeline with thumbnails', '31 min'], ['Cut handles you can drag', '24 min'], ['Snap cuts to frames', ''], ['Export the cut clip', ''], ['Show it working', '']];
+const steplist = (now, stuck) => `<ol class="steplist">${STEPS.map(([w, t], i) => {
+  const st = i < now ? 'is-done' : i === now ? (stuck ? 'is-stuck' : 'is-now') : '';
+  const when = i < now ? t : i === now ? (stuck ? '42 min, no change' : 'now · 18 min') : '';
+  return `<li class="step ${st}"><span class="mk">${I('check')}</span><span class="what">${w}</span><span class="when">${when}</span>${i === now && !stuck ? '<span class="sub">Making a drag on the cut handles snap to the nearest frame.</span>' : ''}</li>`; }).join('')}</ol>`;
+const track = (now, cls = '', v = '45%') => `<div class="steps-track ${cls}" style="--n:6" aria-hidden="true">${STEPS.map((_, i) => `<i class="${i < now ? 'is-done' : i === now ? 'is-now' : ''}" style="--value:${v}"></i>`).join('')}</div>`;
+document.getElementById('steps').innerHTML =
+  cell('working · step 4 of 6', `<div class="steps"><div class="steps-head"><b>Step 4 of 6</b><span>Snap cuts to frames</span><span class="aside">about 25 min left</span></div>${track(3)}${steplist(3)}</div>`, 'w-480')
+  + cell('looks stuck', `<div class="steps"><div class="steps-head"><b>Step 4 of 6</b><span>Snap cuts to frames</span><span class="aside" style="color:var(--needs)">no change for 42 min</span></div>${track(3, 'is-stuck')}${steplist(3, true)}</div>`, 'w-480')
+  + cell('just started · no plan yet', `<div class="steps"><div class="steps-head"><b>Planning its steps</b><span class="aside">started 2 min ago</span></div><div class="steps-track" style="--n:1"><i class="is-now" style="--value:8%"></i></div></div>`, 'w-320')
+  + cell('done', `<div class="steps"><div class="steps-head"><b>All 6 steps done</b><span class="aside">2 h 14 min</span></div><div class="steps-track is-complete" style="--n:6">${'<i></i>'.repeat(6)}</div></div>`, 'w-320')
+  + cell('loading', `<div class="steps" style="width:320px"><span class="skeleton" style="height:12px;width:40%"></span><span class="skeleton" style="height:4px"></span><span class="skeleton" style="height:12px;width:70%"></span><span class="skeleton" style="height:12px;width:60%"></span></div>`);
+
+const CO = (cls, ic, title, body, acts = '') => `<div class="callout ${cls}" ${cls === 'is-needs' ? 'role="status"' : ''}>${I(ic, 'icon-lg')}<span class="callout-title">${title}</span><p class="callout-body">${body}</p>${acts ? `<div class="callout-actions">${acts}</div>` : ''}</div>`;
+document.getElementById('callouts').innerHTML =
+  cell('needs you · looks stuck', CO('is-needs', 'clock', 'No new step for 42 minutes', 'Its steps usually take under 10. The last thing it did was run the server tests, and 2 failed.', B('btn-primary', 'Restart this round') + B('btn-secondary', 'Stop it')), 'w-480')
+  + cell('information · lead is off', CO('', 'stop', 'The lead is off', 'Nothing new starts in dodge until it is on. Work already running finishes its step.', B('btn-primary', 'Start the lead')), 'w-480')
+  + cell('done', CO('is-done', 'check', 'Finished and passed review', 'Pull request #41 is open as a draft.', `<a class="link" href="#">Open the pull request</a>`), 'w-480')
+  + cell('action busy', CO('is-needs', 'clock', 'No new step for 42 minutes', 'Its steps usually take under 10.', B('btn-primary', 'Restarting…', 'aria-busy="true"') + B('btn-secondary', 'Stop it', 'disabled')), 'w-480');
+
+const LR = (o) => `<${o.a === false ? 'div' : 'a href="#"'} class="lrow ${o.cls || ''}"><span class="lrow-title">${o.t}</span><span class="lrow-side">${o.side || ''}</span>${o.meta ? `<span class="lrow-meta">${o.meta}</span>` : ''}${o.bar ? `<span class="lrow-bar"><i style="--value:${o.bar}"></i></span>` : ''}${o.acts ? `<span class="lrow-actions">${o.acts}</span>` : ''}</${o.a === false ? 'div' : 'a'}>`;
+const sep = '<span class="sep">·</span>';
+const EV = (when, cls, word, what, meta, extra = '') => `<a href="#" class="lrow is-event ${extra}"><span class="when">${when}</span><span class="lrow-title"><span class="ev ${cls}">${word}</span> ${what}</span><span class="lrow-meta">${meta}</span></a>`;
+document.getElementById('lrows').innerHTML =
+  cell('task rows · default, hover, focus, quiet', `<div class="rows">${LR({ t: 'Building the trim editor', side: 'step 4 of 6', meta: `${S('is-active', 'Working')}${sep}Frontend${sep}$18.40 of $25`, bar: '58%' })}${LR({ cls: 'is-hover', t: 'Indexing clip thumbnails', side: '1,240 of 1,800', meta: `${S('is-active', 'Working')}${sep}Backend` })}${LR({ cls: 'is-focus', t: 'Clip feed', side: 'in review', meta: `${S('is-active', 'Reviewing')}${sep}Reviewer` })}${LR({ cls: 'is-quiet', t: 'Throwbacks row on Home', side: '', meta: `${S('', 'Queued')}${sep}Frontend${sep}waits for the trim editor` })}</div>`, 'w-480')
+  + cell('outcome rows · yours, with inline approve', `<div class="rows">${LR({ a: false, t: 'Hidden clips never show in Throwbacks', side: S('is-needs', 'Needs you'), meta: 'Yours to approve · drafted by the lead', acts: B('btn-secondary', 'Approve') + B('btn-ghost', 'Retire it') })}${LR({ a: false, t: 'Clips play with no paid add-on', side: S('is-done', 'Met'), meta: 'Checked by the auditor 25 min ago' })}${LR({ a: false, t: 'The feed loads in under a second', side: S('', 'Not yet'), meta: 'Team check' })}</div>`, 'w-480')
+  + cell('activity rows · good, bad, plain, hover', `<div class="rows"><div class="day-head">Today</div>${EV('14:02', 'is-done', 'Passed review', 'Clip feed', 'replay · Reviewer: “Matches the spec; two nits left as comments.”')}${EV('13:37', 'is-needs', 'Check failed', 'Wiring the summary endpoint', 'atelier-ui · 2 of 14 server tests failed')}${EV('13:10', '', 'Started', 'Building the trim editor', 'replay · Frontend, round 3', 'is-hover')}</div>`, 'w-480')
+  + cell('loading', `<div class="rows" style="width:320px">${[1, 2, 3].map(() => `<div class="lrow is-skeleton"><span class="skeleton" style="height:12px;width:70%"></span><span></span><span class="lrow-meta"><span class="skeleton" style="height:10px;width:45%"></span></span></div>`).join('')}</div>`)
+  + cell('empty', `<div class="empty-sm" style="width:320px"><b>No tasks yet</b><span>The lead plans them once you approve the brief.</span>${B('btn-secondary', 'Read the brief')}</div>`);
+
+document.getElementById('parts').innerHTML =
+  cell('section + properties (money)', `<div class="sec" style="width:320px"><div class="sec-head"><h3>Money</h3><span class="aside"><a href="#" class="link">Budgets</a></span></div><dl class="props"><dt>Spent today</dt><dd class="is-needs">$40.00 of $40</dd><dd class="wide"><span class="meter-track is-full" style="display:block"><i style="--value:100%"></i></span></dd><dt>So far, all days</dt><dd>$212.40</dd><span class="note">API-equivalent, not a bill</span></dl></div>`)
+  + cell('section + properties (plan)', `<div class="sec is-ruled" style="width:320px"><div class="sec-head"><h3>Your Claude plan</h3></div><dl class="props"><dt>5-hour window</dt><dd>41% used</dd><dd class="wide"><span class="meter-track" style="display:block"><i style="--value:41%"></i></span></dd><span class="note">Resets in 2 h 10 min · Atelier pauses at 80%</span><dt>This week</dt><dd>23% used</dd></dl></div>`)
+  + cell('phases · build is current', `<div class="sec" style="width:360px"><div class="sec-head"><h3>First version you can use</h3><span class="aside">11 of 20 outcomes met</span></div><ol class="phases"><li class="is-done">Brief</li><li class="is-done">Spec</li><li class="is-done">Design</li><li class="is-done">Contracts</li><li class="is-now">Build</li></ol></div>`)
+  + cell('page tabs · current, hover, focus, counts', `<nav class="ptabs" aria-label="Project" style="width:100%"><a class="tab" aria-current="page" href="#">Overview</a><a class="tab is-hover" href="#">Tasks <span class="count">6</span></a><a class="tab" href="#">Outcomes <span class="count">11 of 20</span></a><a class="tab is-focus" href="#">Audits <span class="count is-needs">1</span></a><a class="tab" href="#">Documents</a><a class="tab" href="#">Activity</a><a class="tab" href="#">Settings</a></nav>`, 'w-640')
+  + cell('breadcrumb · hover', `<nav class="crumbs" aria-label="Breadcrumb"><a href="#">Projects</a><span class="sep">/</span><a href="#" class="is-hover">replay</a><span class="sep">/</span><span aria-current="page">Building the trim editor</span></nav>`)
+  + cell('back link (phone)', `<nav class="crumbs" aria-label="Breadcrumb"><a href="#">${I('chevron-left')}replay</a></nav>`);
+
+const SET = (label, help, control, msg = '') => `<div class="setting"><span class="setting-label">${label}</span><span class="setting-help">${help}</span><span class="setting-control">${control}</span>${msg}</div>`;
+const sel = (id, opts, extra = '', cls = '') => `<select class="select ${cls}" id="${id}" aria-label="${id}" ${extra}>${opts.map(o => `<option>${o}</option>`).join('')}</select>`;
+const money = (v, label, extra = '') => `<span class="money"><span aria-hidden="true">$</span><input class="input" inputmode="decimal" value="${v}" aria-label="${label}" ${extra}></span>`;
+document.getElementById('settingsDemo').innerHTML =
+  cell('rows · default, hover, focus', `<div class="settings">${SET('Spend per day', "New work pauses when it's reached. Today: $40.00 of $40.", money('40', 'Spend per day'))}${SET('Gating', 'Standard: you OK the plan, design and contracts; tasks start on their own.', sel('Gating', ['Standard', 'Strict', 'Loose'], '', 'is-hover'))}${SET('What you read', 'Plain words, with technical details folded away.', sel('Reading', ['Plain', 'Technical'], '', 'is-focus'))}</div>`, 'w-640')
+  + cell('saving · saved · couldn\'t save · disabled', `<div class="settings">${SET('Spend per task', 'A task stops and asks you when it reaches this.', money('30', 'Spend per task', 'disabled'), '<span class="setting-msg is-saving">Saving…</span>')}${SET('Spend per day', "New work pauses when it's reached.", money('50', 'Spend per day', 'aria-invalid="true"'), `<span class="setting-msg is-error">${I('alert')}Couldn't save. It's still $40.</span>`)}${SET('How often', 'When Atelier sends you a summary.', sel('How often', ['Daily digest'], 'disabled'), '<span class="setting-msg faint">Set by your account: change it in Settings › Reporting.</span>')}</div>`, 'w-640')
+  + cell('checkboxes · on, off, hover, focus, disabled', `<fieldset class="checks"><legend class="sr-only">Phases you approve</legend><label class="check"><input type="checkbox" checked>Brief</label><label class="check is-hover"><input type="checkbox" checked>Spec</label><label class="check"><input type="checkbox" checked class="is-focus">Design</label><label class="check"><input type="checkbox">Contracts</label><label class="check"><input type="checkbox" checked disabled>Build (always yours)</label></fieldset>`, 'w-640');
+
+document.getElementById('menus').innerHTML =
+  cell('project ⋯ menu · hover, disabled, danger', `<div class="menu" role="menu" aria-label="replay"><button class="menu-item" role="menuitem">${I('refresh')}Restart the lead</button><button class="menu-item is-hover" role="menuitem">${I('external')}Open on GitHub</button><button class="menu-item" role="menuitem" disabled>${I('finding')}Run an audit now <span class="faint" style="margin-left:auto;font-size:var(--text-xs)">running</span></button><div class="menu-sep" role="separator"></div><button class="menu-item is-danger" role="menuitem">${I('stop')}Stop the lead…</button></div>`)
+  + cell('confirm dialog', `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg1"><h2 id="dlg1">Stop replay's lead?</h2><p>Running tasks finish the step they're on; nothing new starts. You can start it again any time.</p><div class="dialog-actions">${B('btn-secondary', 'Keep it running')}${B('btn-danger', 'Stop the lead')}</div></div>`, 'w-480')
+  + cell('confirm dialog · stopping', `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg2"><h2 id="dlg2">Stop replay's lead?</h2><p>Running tasks finish the step they're on; nothing new starts.</p><div class="dialog-actions">${B('btn-secondary', 'Keep it running', 'disabled')}${B('btn-danger', 'Stopping…', 'aria-busy="true"')}</div></div>`, 'w-480')
+  + cell('confirm dialog · failed', `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg3"><h2 id="dlg3">Stop replay's lead?</h2><p>Running tasks finish the step they're on; nothing new starts.</p><span class="field-error">${I('alert')}Couldn't reach Atelier. The lead is still on.</span><div class="dialog-actions">${B('btn-secondary', 'Keep it running')}${B('btn-danger', 'Try again')}</div></div>`, 'w-480');
 </script>
 </body>
 </html>

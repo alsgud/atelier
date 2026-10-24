@@ -144,6 +144,32 @@ Every component is on `design/components.html` in every state, light and dark. C
 | Empty | `.empty`, `.empty-title`, `.empty-mark`, `.ledger`, `.ledger-row` | Serif line + one sentence; ledger of today's decisions with green ticks |
 | Shell | `.shell`, `.shell-side`, `.shell-top`, `.shell-main`, `.shell-tabs`, `.page-head`, `.inbox`, `.focus`, `.queue`, `.skip` | See Responsive |
 
+### D3 additions
+
+Added to `components.css` (section "D3 components") and shown in every state on `components.html#d3`, light and dark, before any D3 hi-fi screen. Each exists because a D3 screen needed something the Inbox didn't; none changes a D2 component, so the Inbox is untouched.
+
+| Component | Classes | Spec | Why it was added |
+|---|---|---|---|
+| State word | `.state` + `.is-active` / `.is-needs` / `.is-done` / `.is-off`, `.ago` | 8 px dot + 13/500 word, gap 6; optional "· 1 min ago" in `--text-3` | Every desk, task and project needs a status; writing it one way everywhere (Vercel's dot + word) keeps colour a signal and never colour alone (AC-13) |
+| Desk + scene | `.desk`, `.desk-scene`, `.desk-who`, `.desk-what`, `.desk-meta`, `.desk.is-needs` / `.is-off` / `.is-row` / `.is-skeleton`, `.scene` (drawn by `design/scenes.js`) | Card radius 10, hairline, padding 8 8 12; scene 160:76 on `--surface-sunken`, radius 6; grid min 208 per desk. Phone `.is-row`: 72 px scene left. States: working, reviewing, auditing, needs, stuck, duty, idle, off; hover `--shadow-2` | R12 asks to keep the Office playful. The scene is the old Office's drawing redrawn on tokens: a neutral figure, lilac shirt and screen only when working, a red sign only when it needs you or looks stuck. Typing and the bubble's float stop under reduced motion |
+| Floor | `.floor`, `.floor-head`, `.figs`, `.desks`, `.quiet-floor` | Head 20/600 project name + 13 figures (P2 lilac, P1 red when > 0, P3); quiet floor one 44 px row | One floor per project, busiest first; quiet projects fold to one line (inventory: Office) |
+| Plan steps | `.steps`, `.steps-head`, `.steps-track` (+ `.is-stuck`, `.is-complete`), `.steplist`, `.step.is-done` / `.is-now` / `.is-stuck`, `.when`, `.sub` | Segmented 4 px track, 3 px gaps, one segment per step, current segment filled to `--value`; list rows 20 px marker + 14/20 text + 12 time | R17: progress that means something. The agent's own named steps (Devin) replace "iteration 0 of 6"; rounds move to the facts as a budget |
+| Callout | `.callout` (+ `.is-needs`, `.is-done`), `.callout-title`, `.callout-body`, `.callout-actions` | Radius 10, padding 16, icon 20 at left; red wash only when it needs you | The stuck signal (R17) needs its reason and the two ways out in one place; also "lead is off" (sunken) and "finished" (green) |
+| List row | `.rows`, `.lrow`, `.lrow-title`, `.lrow-side`, `.lrow-meta`, `.lrow-bar`, `.lrow-actions`, `.lrow.is-quiet` / `.is-event` / `.is-skeleton`, `.ev`, `.day-head` | Padding 12, hairline between rows, hover `--surface-hover`; title 14/500, side 13 tabular, meta 13 `--text-2`; 3 px lilac bar max 320; activity rows 52 px time column | Tasks, projects, outcomes and activity are lists, not card grids (AC-7 calm). Activity colours the event word, not the row |
+| Section + properties | `.sec`, `.sec-head`, `.aside`, `.sec.is-ruled`, `.props`, `.props .note`, `.props dd.is-needs` | Head 14/600; props label `--text-2` left, value right tabular, row gap 10; note 12 `--text-3` | Linear's project sidebar: money and plan as label · value so they read like the sidebar foot (AC-4) |
+| Phases | `.phases li.is-done` / `.is-now` | 5 equal 4 px bars, label 12 under each; current lilac | Inventory: project phase steps (brief → build) |
+| Page tabs | `.ptabs` (+ D2 `.tab`, `.count`) | Underline tabs, gap 20, 36 tall (44 phone), scroll sideways inside the strip on the phone, never the page | Project sections (R15); reuses D2's tab so the underline is the same |
+| Breadcrumb / back | `.crumbs`, `.sep`, `[aria-current]` | 13, links `--text-2`, current `--text` 500; 44 tall on the phone | Task → project → Projects; phone shows only "‹ replay" |
+| Setting row | `.settings`, `.setting`, `.setting-label`, `.setting-help`, `.setting-control`, `.setting-msg.is-saving` / `.is-error` | Label 14/500 + help 13 `--text-2` left, control right; 16 px padding, hairline between; phone stacks, control full width | R22, Linear preferences. Each row saves on its own (no Save button); failure says what it still is |
+| Dropdown | `.select` | Native select, 36 tall (44 phone), min 160, border `--border-field`, chevron 16 | R22 "plain dropdowns"; native keeps the phone's own picker. Chevron is an inline SVG at `#807a71`, a mid grey readable on both themes (the only colour outside tokens.css; data URLs can't read a variable) |
+| Money field | `.money` | "$" inside at 12 px, number right-aligned tabular, 120 wide | Budgets are typed, and "$" in the box stops "40" reading as a count |
+| Checkbox | `.check`, `.checks` | 18 px square, ink when on (not lilac), 1.5 px `--border-field` | Settings use checkboxes, not switches: a lilac switch would read as working (DECISIONS) |
+| Menu | `.menu`, `.menu-item` (+ `.is-danger`, `:disabled`), `.menu-sep` | Min 220, padding 4, radius 10, `--shadow-3`; items 32 (44 phone) | The ⋯ menu on a project or task holds rare actions (restart, GitHub, run audit, stop) |
+| Confirm dialog | `.scrim`, `.dialog`, `.dialog-actions` | Max 440, padding 24 (20 phone), radius 14, `--shadow-3`; title 20/600, one sentence on what happens; safe button left, danger right; phone buttons 44 and full width | Anything hard to undo (stop the lead, cancel a task) asks once. States: open, working ("Stopping…"), failed ("Couldn't reach Atelier. The lead is still on.") |
+| Small empty | `.empty-sm` | 14/600 line + one sentence + one button | Empty sections inside a page ("No tasks yet"), quieter than inbox zero |
+
+New icons in `icons.js`: `more`, `stop`, `clock`, `branch`, `folder`, `doc` (same 24 grid, 1.6 stroke).
+
 ## Screens
 
 - **Inbox**: `design/screens/inbox.html`. Specified here and below.

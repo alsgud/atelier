@@ -389,3 +389,266 @@ textarea.input { min-height: 64px; display: block; }
 }
 /* Full-page screenshots (?shot): bars that stick would land mid-image, so they sit in flow. */
 .is-full .shell-top, .is-full .shell-tabs, .is-full .focus .dock, .is-full .page-head, .is-full .queue { position: relative; top: auto; bottom: auto; }
+
+/* ══ D3 components: the other screens ═══════════════════════════════
+   Added for Office, Projects, Project, Task, Activity, New project and Settings. Same tokens, same rules:
+   colour only where it means something; every state is on components.html (section "D3"). Why each one
+   exists is logged in DESIGN.md › Components › D3 additions. */
+
+/* ── State word: dot + word, the one way a status is written (Vercel's pattern) ── */
+.state { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--text-2); white-space: nowrap; }
+.state .dot { background: var(--text-3); }
+.state.is-active { color: var(--active); }
+.state.is-active .dot { background: var(--active); }
+.state.is-needs { color: var(--needs); }
+.state.is-needs .dot { background: var(--needs); }
+.state.is-done { color: var(--done); }
+.state.is-done .dot { background: var(--done); }
+.state.is-off .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.state .ago { color: var(--text-3); font-weight: var(--weight-regular); }
+
+/* ── Back link and breadcrumb ──────────────────────────────────────── */
+.crumbs { display: flex; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); }
+.crumbs a { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--size-control-sm); padding: 0 var(--space-1); margin: 0 calc(-1 * var(--space-1)); border-radius: var(--radius-xs); color: var(--text-2); transition: color var(--dur-fast); }
+.crumbs a:is(:hover, .is-hover) { color: var(--text); }
+.crumbs .sep { color: var(--text-3); }
+.crumbs [aria-current="page"] { color: var(--text); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Page tabs: the project's sections (underline, as the tablet bar) ── */
+.ptabs { display: flex; gap: var(--space-5); border-bottom: var(--border-width) solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.ptabs::-webkit-scrollbar { display: none; }
+.ptabs .tab { min-height: var(--size-control); white-space: nowrap; font-size: var(--text-base); }
+.ptabs .tab[aria-current="page"]::after { bottom: 0; }
+
+/* ── Section: a heading, optional figure at the right, content. Hairlines, not boxes ── */
+.sec { display: grid; gap: var(--space-3); align-content: start; }
+.sec-head { display: flex; align-items: baseline; gap: var(--space-3); }
+.sec-head h2, .sec-head h3 { font-size: var(--text-base); line-height: var(--leading-base); font-weight: var(--weight-semibold); }
+.sec-head .aside { margin-left: auto; font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sec-head .aside a { color: var(--text-2); }
+.sec-head .aside a:is(:hover, .is-hover) { color: var(--text); }
+.sec.is-ruled { border-top: var(--border-width) solid var(--border); padding-top: var(--space-5); }
+
+/* ── Props: Linear's properties column (label · value), for money, plan and task facts ── */
+.props { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2-5) var(--space-4); margin: 0; font-size: var(--text-base); line-height: var(--leading-base); }
+.props dt { color: var(--text-2); }
+.props dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.props dd.is-needs { color: var(--needs); font-weight: var(--weight-medium); }
+.props .wide { grid-column: 1 / -1; }
+.props .note { grid-column: 1 / -1; margin-top: calc(-1 * var(--space-1-5)); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-3); text-align: left; }
+
+/* ── Callout: a block that asks for something (stuck, lead off, couldn't save) ── */
+.callout { display: grid; grid-template-columns: var(--size-icon-lg) minmax(0, 1fr); gap: var(--space-1) var(--space-3); padding: var(--space-4); border-radius: var(--radius-md); background: var(--surface-sunken); }
+.callout > .icon { color: var(--text-2); margin-top: 2px; }
+.callout-title { font-weight: var(--weight-semibold); }
+.callout-body { grid-column: 2; color: var(--text-2); max-width: var(--measure); }
+.callout-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.callout.is-needs { background: var(--needs-soft); }
+.callout.is-needs > .icon { color: var(--needs); }
+.callout.is-needs .callout-body { color: var(--text); }
+.callout.is-done { background: var(--done-soft); }
+.callout.is-done > .icon { color: var(--done); }
+
+/* ── Steps: the agent's own plan, so progress means something (Devin's pattern) ── */
+.steps { display: grid; gap: var(--space-3); }
+.steps-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.steps-head b { color: var(--text); font-weight: var(--weight-medium); }
+.steps-head .aside { margin-left: auto; color: var(--text-3); }
+.steps-track { display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 3px; }
+.steps-track i { height: 4px; border-radius: var(--radius-full); background: var(--active-track); }
+.steps-track i.is-done { background: var(--active); }
+.steps-track i.is-now { background: linear-gradient(90deg, var(--active) var(--value, 40%), var(--active-track) var(--value, 40%)); }
+.steps-track.is-stuck i { background: var(--surface-selected); }
+.steps-track.is-stuck i.is-done { background: var(--text-3); }
+.steps-track.is-stuck i.is-now { background: var(--needs); }
+.steps-track.is-complete i { background: var(--done); }
+.steplist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0-5); }
+.step { display: grid; grid-template-columns: var(--size-icon-lg) minmax(0, 1fr) auto; column-gap: var(--space-3); align-items: start; padding: var(--space-1-5) 0; font-size: var(--text-base); line-height: var(--leading-base); color: var(--text-2); }
+.step .mk { width: var(--size-icon-lg); height: var(--leading-base); display: grid; place-items: center; }
+.step .mk::before { content: ""; width: 10px; height: 10px; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1.5px var(--border-field); }
+.step .mk .icon { display: none; }
+.step.is-done .mk::before { content: none; }
+.step.is-done .mk .icon { display: block; color: var(--text-3); }
+.step.is-done .what { color: var(--text-3); }
+.step.is-now { color: var(--text); font-weight: var(--weight-medium); }
+.step.is-now .mk::before { background: var(--active); box-shadow: 0 0 0 3px var(--active-soft); }
+.step.is-stuck { color: var(--text); font-weight: var(--weight-medium); }
+.step.is-stuck .mk::before { background: var(--needs); box-shadow: 0 0 0 3px var(--needs-soft); border-radius: 2px; }
+.step .when { font-size: var(--text-xs); line-height: var(--leading-base); color: var(--text-3); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.step.is-now .when { color: var(--active); }
+.step.is-stuck .when { color: var(--needs); }
+.step .sub { grid-column: 2 / -1; font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); font-weight: var(--weight-regular); }
+
+/* ── List row: tasks, projects, outcomes, activity. One sentence, a state word, a figure ── */
+.rows { display: grid; }
+.lrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-4); row-gap: var(--space-0-5); align-items: baseline; padding: var(--space-3); margin: 0 calc(-1 * var(--space-3)); border-radius: var(--radius-sm); color: var(--text); transition: background-color var(--dur-fast); }
+.rows > .lrow + .lrow { box-shadow: 0 calc(-1 * var(--border-width)) 0 var(--border); }
+a.lrow:is(:hover, .is-hover) { background: var(--surface-hover); }
+.rows > a.lrow:is(:hover, .is-hover), .rows > a.lrow:is(:hover, .is-hover) + .lrow { box-shadow: none; }
+.lrow-title { font-weight: var(--weight-medium); min-width: 0; overflow-wrap: anywhere; }
+.lrow-side { display: flex; align-items: baseline; gap: var(--space-3); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lrow-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); }
+.lrow-meta .sep { color: var(--text-3); }
+.lrow-bar { grid-column: 1 / -1; height: 3px; margin-top: var(--space-1-5); border-radius: var(--radius-full); background: var(--active-track); overflow: hidden; max-width: 320px; }
+.lrow-bar i { display: block; height: 100%; width: var(--value); background: var(--active); border-radius: inherit; }
+.lrow-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.lrow.is-quiet .lrow-title { color: var(--text-2); font-weight: var(--weight-regular); }
+.lrow.is-skeleton { pointer-events: none; }
+/* Activity rows: time | what happened. The event word carries the colour (failed red, passed green), not the row. */
+.lrow.is-event { grid-template-columns: 52px minmax(0, 1fr); align-items: start; }
+.lrow.is-event .when { font-size: var(--text-xs); line-height: var(--leading-base); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.lrow.is-event .lrow-meta { grid-column: 2; }
+.ev { font-weight: var(--weight-medium); }
+.ev.is-needs { color: var(--needs); }
+.ev.is-done { color: var(--done); }
+.day-head { padding: var(--space-5) 0 var(--space-1); font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-medium); color: var(--text-2); }
+
+/* ── Phases: brief → spec → design → contracts → build, current one named ── */
+.phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-1); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-3); }
+.phases li { display: grid; gap: var(--space-1-5); }
+.phases li::before { content: ""; height: 4px; border-radius: var(--radius-full); background: var(--surface-selected); }
+.phases li.is-done { color: var(--text-2); }
+.phases li.is-done::before { background: var(--text-2); }
+.phases li.is-now { color: var(--text); font-weight: var(--weight-medium); }
+.phases li.is-now::before { background: var(--active); }
+
+/* ── Office: floors and desks ──────────────────────────────────────── */
+.floor { display: grid; gap: var(--space-3); }
+.floor-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.floor-head h2 { font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: var(--weight-semibold); letter-spacing: -0.005em; }
+.floor-head h2 a { border-radius: var(--radius-xs); }
+.floor-head h2 a:is(:hover, .is-hover) { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
+.floor-head .figs { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.floor-head .figs .is-needs { color: var(--needs); font-weight: var(--weight-medium); }
+.floor-head .figs .is-active { color: var(--active); font-weight: var(--weight-medium); }
+.desks { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: var(--space-3); }
+.desk { display: grid; grid-template-rows: auto auto auto 1fr; align-content: start; gap: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-3); border-radius: var(--radius-md); border: var(--border-width) solid var(--border); background: var(--surface); color: var(--text); transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
+a.desk:is(:hover, .is-hover) { border-color: var(--border-strong); box-shadow: var(--shadow-2); }
+.desk-scene { border-radius: var(--radius-sm); background: var(--surface-sunken); margin-bottom: var(--space-2); overflow: hidden; }
+.desk > :not(.desk-scene) { padding: 0 var(--space-1); }
+.desk-who { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.desk-who b { font-weight: var(--weight-semibold); }
+.desk-what { color: var(--text); text-wrap: pretty; }
+.desk-meta { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); }
+.desk .agent-progress { grid-column: auto; margin-top: var(--space-1-5); }
+.desk.is-needs { border-color: color-mix(in srgb, var(--needs) 45%, var(--border)); }
+.desk.is-off { background: transparent; border-style: dashed; }
+.desk.is-off .desk-scene { background: transparent; }
+.desk.is-skeleton { pointer-events: none; }
+/* Phone: a desk becomes a row, the scene a 72 px thumbnail at the left. */
+.desk.is-row { grid-template-columns: 72px minmax(0, 1fr); grid-template-rows: none; column-gap: var(--space-3); row-gap: var(--space-0-5); padding: var(--space-2); }
+.desk.is-row .desk-scene { grid-column: 1; grid-row: 1 / span 4; margin: 0; align-self: start; }
+.desk.is-row > :not(.desk-scene) { padding: 0; grid-column: 2; }
+.quiet-floor { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-height: var(--size-control-lg); padding: var(--space-2) var(--space-3); margin: 0 calc(-1 * var(--space-3)); border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); transition: background-color var(--dur-fast); }
+.quiet-floor b { color: var(--text); font-weight: var(--weight-semibold); font-size: var(--text-base); }
+.quiet-floor .end { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.quiet-floor:is(:hover, .is-hover) { background: var(--surface-hover); color: var(--text); }
+
+/* Scene: a small drawing of the desk (scenes.js). Neutral figure; colour only on what means something:
+   lilac shirt and screen when working, red sign when it needs you or looks stuck. Motion stops with reduced motion. */
+.scene { display: block; width: 100%; height: auto; aspect-ratio: 160 / 76; }
+.scene .s-floor { fill: var(--border); }
+.scene .s-desk { fill: var(--border-strong); }
+.scene .s-mon { fill: var(--text-2); }
+.scene .s-scr { fill: var(--surface); }
+.scene .s-scr.on { fill: var(--active-soft); }
+.scene .s-line { fill: var(--active); opacity: .6; }
+.scene .s-chair { fill: var(--surface-selected); }
+.scene .s-body { fill: var(--text-3); }
+.scene .s-body.on { fill: var(--active); }
+.scene .s-head { fill: var(--text-2); }
+.scene .s-arm { fill: var(--text-3); }
+.scene .s-arm.on { fill: var(--active); }
+.scene .s-bub { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1; }
+.scene .s-ink { fill: var(--active); }
+.scene .s-stroke { fill: none; stroke: var(--active); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.scene .s-red { fill: var(--needs); }
+.scene .s-on-red { fill: var(--surface); }
+.scene .s-mute { fill: var(--text-3); }
+.scene .s-mug { fill: var(--surface); stroke: var(--text-3); stroke-width: 1.4; }
+.scene .s-steam { fill: none; stroke: var(--text-3); stroke-width: 1.2; stroke-linecap: round; opacity: .7; }
+.scene .s-plant { fill: var(--text-3); opacity: .5; }
+.scene .typing .s-arm { animation: s-type 520ms ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+.scene .typing .s-arm.r { animation-delay: 260ms; }
+.scene .typing .s-line { animation: s-code var(--dur-pulse) steps(4) infinite; transform-box: fill-box; transform-origin: left center; }
+.scene .s-float { animation: s-float 2600ms ease-in-out infinite; }
+.scene .s-steam { animation: s-steam 2600ms ease-in-out infinite; }
+@keyframes s-type { to { transform: translateY(-1.5px); } }
+@keyframes s-code { 0% { transform: scaleX(.3); } 100% { transform: scaleX(1); } }
+@keyframes s-float { 50% { transform: translateY(-2px); } }
+@keyframes s-steam { 50% { opacity: .2; transform: translateY(-1.5px); } }
+@media (prefers-reduced-motion: reduce) { .scene * { animation: none !important; } }
+[data-motion="reduce"] .scene * { animation: none !important; }
+
+/* ── Setting row (Linear preferences): label + one plain line left, control right ── */
+.settings { display: grid; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-6); align-items: center; padding: var(--space-4) 0; border-top: var(--border-width) solid var(--border); }
+.settings > .setting:first-child { border-top: 0; }
+.setting-label { font-weight: var(--weight-medium); }
+.setting-help { grid-column: 1; font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); max-width: 52ch; }
+.setting-control { grid-column: 2; grid-row: 1 / span 2; justify-self: end; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2) var(--space-4); }
+.setting-msg { grid-column: 1 / -1; font-size: var(--text-sm); line-height: var(--leading-sm); }
+.setting-msg.is-error { display: flex; gap: var(--space-1); align-items: center; color: var(--needs); }
+.setting-msg.is-saving { color: var(--text-3); }
+/* Plain dropdown: the native select, styled. Native keeps the phone's own picker. */
+.select { appearance: none; min-width: 160px; height: var(--size-control); padding: 0 calc(var(--space-3) + var(--size-icon) + var(--space-2)) 0 var(--space-3); border: var(--border-width) solid var(--border-field); border-radius: var(--radius-sm); background: var(--surface) no-repeat right var(--space-3) center / var(--size-icon) var(--size-icon); color: var(--text); cursor: pointer; transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23807a71' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E"); }
+.select:is(:hover, .is-hover) { border-color: var(--text-3); }
+.select:is(:focus-visible, .is-focus) { outline: none; border-color: var(--focus-ring); box-shadow: 0 0 0 var(--focus-width) color-mix(in srgb, var(--focus-ring) 35%, transparent); }
+.select:disabled { background-color: var(--surface-sunken); color: var(--text-3); border-color: var(--border); cursor: not-allowed; }
+.select[aria-invalid="true"] { border-color: var(--needs); }
+/* Money field: "$" sits inside the box, the number is right-aligned and tabular. */
+.money { position: relative; display: inline-flex; align-items: center; }
+.money > span { position: absolute; left: var(--space-3); color: var(--text-3); pointer-events: none; }
+.money .input { width: 120px; padding-left: calc(var(--space-3) + 10px); text-align: right; font-variant-numeric: tabular-nums; }
+/* Checkbox: a square, ink when on (not lilac: lilac means working). */
+.check { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--size-control); cursor: pointer; border-radius: var(--radius-sm); }
+.check input { appearance: none; width: 18px; height: 18px; margin: 0; flex: none; border: 1.5px solid var(--border-field); border-radius: var(--radius-xs); background: var(--surface) center / 14px 14px no-repeat; transition: background-color var(--dur-fast), border-color var(--dur-fast); cursor: pointer; }
+.check:is(:hover, .is-hover) input { border-color: var(--text-2); }
+.check input:checked { background-color: var(--ink); border-color: var(--ink); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+[data-theme="dark"] .check input:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141412' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+.check input:is(:focus-visible, .is-focus) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
+.check input:disabled { background-color: var(--surface-sunken); border-color: var(--border); cursor: not-allowed; }
+.check input:disabled:checked { background-color: var(--text-3); border-color: var(--text-3); }
+.check:has(input:disabled) { color: var(--text-3); cursor: not-allowed; }
+.checks { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); margin: 0; padding: 0; border: 0; }
+
+/* ── Menu: the ⋯ menu on a project or task. Danger items open a confirm ── */
+.menu { min-width: 220px; padding: var(--space-1); border-radius: var(--radius-md); background: var(--surface); border: var(--border-width) solid var(--border); box-shadow: var(--shadow-3); display: grid; gap: var(--space-0-5); }
+.menu-item { display: flex; align-items: center; gap: var(--space-2-5); width: 100%; height: 32px; padding: 0 var(--space-2-5); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); text-align: left; font-size: var(--text-base); }
+.menu-item .icon { color: var(--text-2); }
+.menu-item:is(:hover, .is-hover, :focus-visible, .is-focus) { background: var(--surface-hover); outline: none; }
+.menu-item.is-danger, .menu-item.is-danger .icon { color: var(--needs); }
+.menu-item:disabled { color: var(--text-3); cursor: not-allowed; background: transparent; }
+.menu-item:disabled .icon { color: var(--text-3); }
+.menu-sep { height: var(--border-width); background: var(--border); margin: var(--space-1) 0; }
+.menu-item .kbd { margin-left: auto; }
+
+/* ── Dialog: confirm before anything hard to undo (stop the lead, cancel a task) ── */
+.scrim { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: var(--space-4); background: var(--scrim); animation: fade-in var(--dur-base) var(--ease-out); }
+.dialog { width: min(440px, 100%); display: grid; gap: var(--space-3); padding: var(--space-6); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-3); animation: toast-in var(--dur-base) var(--ease-out); }
+.dialog h2 { font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: var(--weight-semibold); }
+.dialog p { color: var(--text-2); }
+.dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* ── Small empty state, inside a section ───────────────────────────── */
+.empty-sm { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-6) 0; color: var(--text-2); max-width: 52ch; }
+.empty-sm b { color: var(--text); font-weight: var(--weight-semibold); }
+
+@media (max-width: 767px) {
+  .ptabs { gap: var(--space-4); margin: 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4); }
+  .ptabs .tab { min-height: var(--size-control-lg); }
+  .crumbs a { min-height: var(--size-control-lg); }
+  .setting { grid-template-columns: minmax(0, 1fr); }
+  .setting-control { grid-column: 1; grid-row: auto; justify-self: stretch; justify-content: flex-start; margin-top: var(--space-2); }
+  .setting-control > .select, .setting-control > .money, .setting-control > .money .input { width: 100%; }
+  .select { height: var(--size-control-lg); }
+  .check { min-height: var(--size-control-lg); }
+  .menu-item { height: var(--size-control-lg); }
+  .lrow { min-height: var(--size-control-lg); }
+  .dialog { padding: var(--space-5); }
+  .dialog-actions .btn { flex: 1; height: var(--size-control-lg); }
+  .callout-actions .btn { height: var(--size-control-lg); }
+  .desks { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+}
