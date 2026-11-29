@@ -903,6 +903,18 @@ function asksCmd() {
 }
 
 async function dashboardCmd() {
+  // The background service starts the dashboard with no window and nowhere for its output to go, so a crash left no
+  // trace (29 Nov). Write down why it stopped; the scheduled task starts it again within 5 minutes.
+  const crashLog = path.join(HOME, 'dashboard-errors.log');
+  const died = (kind) => (err) => {
+    // Another copy already serves the port: the scheduled task's every-5-minute start, nothing wrong.
+    if (err?.code === 'EADDRINUSE') process.exit(0);
+    try { fs.appendFileSync(crashLog, `${new Date().toISOString()} pid ${process.pid} ${kind}: ${err?.stack || err}\n`); } catch { /* nowhere to write */ }
+    process.exit(1);
+  };
+  process.on('uncaughtException', died('crash'));
+  process.on('unhandledRejection', died('unhandled rejection'));
+  process.on('exit', code => { if (code) try { fs.appendFileSync(crashLog, `${new Date().toISOString()} pid ${process.pid} exited with code ${code}\n`); } catch { /* nowhere to write */ } });
   const { serve } = await import('../lib/dashboard.mjs');
   serve({ port: Number(flags.port) || 4747, lan: !!flags.lan, tailscale: !flags['no-tailscale'] });
 }
