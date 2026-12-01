@@ -23,6 +23,7 @@ import * as checklist from '../lib/checklist.mjs';
 import * as passcache from '../lib/passcache.mjs';
 import * as journal from '../lib/journal.mjs';
 import * as tidy from '../lib/tidy.mjs';
+import * as capacity from '../lib/capacity.mjs';
 import * as metrics from '../lib/metrics.mjs';
 
 const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for Claude Code
@@ -284,6 +285,8 @@ function digest() {
   if (running.length) out.push('', 'Working:', ...running.map(c => line(c.meta, ` — ${c.meta.iteration || 0}/${c.meta.iterations}, check ${c.meta.last_check || 'not run'}${c.meta.reason ? `, ${c.meta.reason}` : ''}`)));
   const broken = [...by('stalled'), ...by('failed')];
   if (broken.length) out.push('', 'Stopped:', ...broken.map(c => line(c.meta, ` — ${c.meta.status}: ${c.meta.reason}`)));
+  // Free slots and idle roles, per project, so the lead fills them on its check-in.
+  for (const a of project.list()) { try { const t = capacity.describe(a); if (t) out.push('', `${a}:`, t); } catch { /* next project */ } }
   out.push('', limits.describe());
   console.log(out.join('\n'));
 }
@@ -994,7 +997,10 @@ async function watchCmd() {
     }
     if (out.length) console.log(out.join('\n'));
     fs.writeFileSync(mark, String(offset));
-    if (once && out.length) { console.log(`Act on this, then start the watch again: atelier watch ${alias} --once (in the background).`); process.exit(0); }
+    if (once && out.length) {
+      const team = (() => { try { return capacity.describe(alias); } catch { return ''; } })();
+      if (team) console.log(team);
+      console.log(`Act on this, then start the watch again: atelier watch ${alias} --once (in the background).`); process.exit(0); }
   }
 }
 

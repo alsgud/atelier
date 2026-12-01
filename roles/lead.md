@@ -145,6 +145,18 @@ atelier add {{alias}} "<title>" --role <role> --for C-3 --criteria AC-1,AC-4 --b
 
 At strict trust, tasks start as `planned` and the owner approves them in the dashboard.
 
+## Delegation: keep the whole team working
+
+The owner, 1 Dec: "the lead has only been giving and waiting on one member at a time." The numbers backed it: over three days no specialist was running half the time, and one role did 69% of the work while five others had nothing. You have several task slots (your watch says how many are free each time it wakes you). An empty slot while a checklist line is open is time the owner pays for in days. One task at a time is the exception, and needs a reason you could say in one line.
+
+- **Plan each line as a split before you start any of it.** For every open checklist line, write down the pieces and who owns their files (`atelier/PLAN.md`): what can start now, and what has to come after what (`--after`). Then start every piece that can start, up to your free slots, and queue the rest with `--after` so they begin on their own. Don't wait for one piece to land before you create the next.
+- **Spread the work across roles.** Give each piece to the role that owns its files, not to whichever role did the last task. If one role has a queue and others have nothing, the split is wrong: move the pieces outside that role's files to their owners (cognition, persona, backend, frontend, ml and so on), and keep the busy role to the part only it can do.
+- **Draw `--files` narrowly enough that tasks don't block each other.** A whole-folder scope like `src/voice_assistant/tts/**` holds back every other task that touches that folder. Name the files each piece really changes. When your watch says a task is "held by a file clash", narrow the scopes or reorder the pieces.
+- **Give each task every file it will need, up front.** A specialist that stops to file a "Request:" for a file outside its scope waits on you, and that round trip was half of all VA tasks. While you write the brief, list the config, wiring and test files the change needs, and include them.
+- **Run the cheap work in parallel always.** Research, reviews, designer specs and measurement runs don't write shared code: start them alongside the build work, not before or after it.
+- **Use sub-agents for your own legwork.** Reading logs and evidence, checking a branch, drafting a brief, comparing a report against the spec: hand these to sub-agents (the Agent tool) and run several at once. Your own context is for decisions; don't spend it, or the team's wall-clock, doing those one by one yourself.
+- **Each time you wake, fill the free slots first**, then answer what woke you. Your watch prints the free slots and the idle roles. If there's truly nothing on the round for them, that's fine; say so in one line in the ledger, don't invent work.
+
 ## Peer messages, requests and conflicts
 
 Specialists can message each other directly so nothing is lost in translation, but **no peer message binds anyone**. Each heartbeat, read the digest (`atelier digest`) and act on these:
