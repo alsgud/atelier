@@ -421,11 +421,11 @@ function cloud(id) {
 
 // Lead and foreman are interactive sessions: without a real terminal (launched in the background,
 // or from another tool) claude answers its first prompt and exits. Reopen in a console window.
-function needsTerminal(args, title) {
+function needsTerminal(args, title, { show = false } = {}) {
   if (process.stdin.isTTY) return false;
   if (process.platform !== 'win32') throw new Error(`atelier ${args.join(' ')} needs an interactive terminal; run it in a terminal window`);
   if (!args.every(a => /^[\w-]+$/.test(a))) throw new Error('unexpected characters in arguments');
-  spawn('cmd.exe', ['/c', `start "${title}" /min cmd /k atelier ${args.join(' ')}`], {
+  spawn('cmd.exe', ['/c', `start "${title}" ${show ? '' : '/min '}cmd /k atelier ${args.join(' ')}`], {
     detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
   }).unref();
   console.log(`opened "${title}" in a new terminal window. Keep it open while you use it from the Claude app.`);
@@ -1168,10 +1168,31 @@ function listFiles(dir) {
   return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath ?? e.path, e.name));
 }
 
+// Claude asks "Do you trust the files in this folder?" the first time it runs in a folder, and a lead in a minimised
+// window waits on that question unseen. Realmillion's first lead (4 Dec) sat on it for 20 minutes and looked like it
+// had vanished. Whether to trust a folder is the owner's call, so Atelier never answers it; it only reads the answer.
+function folderTrusted(dir) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(process.env.USERPROFILE || process.env.HOME || '', '.claude.json'), 'utf8'));
+    const want = path.resolve(dir).replace(/\\/g, '/').toLowerCase();
+    return Object.entries(j.projects || {}).some(([k, v]) => k.replace(/\\/g, '/').toLowerCase() === want && v?.hasTrustDialogAccepted);
+  } catch { return true; } // can't tell: don't raise a false alarm
+}
+
 function lead(alias) {
   project.load(alias);
-  if (needsTerminal(['lead', alias], `${alias} lead`)) return;
+  const trusted = folderTrusted(resolveRepo(alias));
+  // Untrusted: the window opens normal-sized so the question can be seen, and the owner is told in the Inbox.
+  if (!trusted) {
+    const title = 'The lead is waiting for you to trust the project folder';
+    if (!asks.all(alias).some(a => a.title === title && a.status === 'unread')) {
+      asks.ask(alias, { kind: 'update', separate: true, title,
+        body: `The first time Claude works in a folder it asks whether you trust it, and the lead can't start until you answer. Find the window called "${alias} lead" on your taskbar and choose "Yes, proceed". You only do this once per project.` });
+    }
+  }
+  if (needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) return;
   const repoPath = resolveRepo(alias);
+  if (!trusted) console.log(`\nClaude is about to ask whether you trust ${repoPath}. Choose "Yes, proceed" so the ${alias} lead can start.\n`);
   const promptFile = path.join(project.PROJECTS, `${alias}.lead.md`);
   // Rewritten at every (re)launch, so a restart always picks up the latest lead instructions.
   const writePrompt = () => {
