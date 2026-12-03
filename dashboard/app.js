@@ -3495,8 +3495,11 @@ const New = (() => {
       <li><b>You approve the charter in the Inbox.</b><span>Nothing else to do until then.</span></li>`
       : '<li><b>The project waits with the lead off.</b><span>Start the lead from the project page when you’re ready.</span></li>'}
     </ol>`;
-  const nameError = s => (!s ? 'Give it a name.' : !/^[a-z0-9][a-z0-9-]*$/.test(s) ? 'Use lowercase letters, numbers and dashes.'
-    : (state?.projects || []).some(p => p.alias === s) ? `${esc(s)} already exists. Pick another name.` : '');
+  // The folder and repo name, made the way the server makes it: "Realmillion" becomes realmillion, "Tide Times"
+  // becomes tide-times. The owner types the name as they'd say it (4 Dec: "Realmillion" was refused for its capital).
+  const slug = s => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const nameError = s => (!s ? 'Give it a name.' : !slug(s) ? 'Use some letters or numbers.'
+    : (state?.projects || []).some(p => p.alias === slug(s)) ? `${esc(slug(s))} already exists. Pick another name.` : '');
 
   function show() {
     if ($('n-form')) return; // a refresh never wipes what the owner is typing
@@ -3506,7 +3509,7 @@ const New = (() => {
         <div class="field">
           <label class="field-label" for="n-name">Name</label>
           <input class="input n-name" id="n-name" name="name" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="n-name-help">
-          <span class="field-help" id="n-name-help">Lowercase letters, numbers and dashes. Used for the folder and the GitHub repo.</span>
+          <span class="field-help" id="n-name-help">Used, in lowercase with dashes, for the folder and the GitHub repo.</span>
         </div>
         <div class="field n-desc" data-desc>
           <label class="field-label" for="n-desc">What it is <span class="faint">(one line, or paste a whole brief)</span></label>
@@ -3549,8 +3552,8 @@ const New = (() => {
       if (k !== kind) el.replaceWith(Object.assign(document.createElement('span'), { innerHTML: hint(s) }));
       else if (b) el.innerHTML = hint(s);
       kind = k;
-      view.querySelector('[data-repo-name]').innerHTML = repoLine(nm.value.trim());
-      view.querySelector('[data-next]').innerHTML = next({ repo: f.github.checked, lead: f.lead.checked, name: nm.value.trim(), brief: b });
+      view.querySelector('[data-repo-name]').innerHTML = repoLine(slug(nm.value));
+      view.querySelector('[data-next]').innerHTML = next({ repo: f.github.checked, lead: f.lead.checked, name: slug(nm.value), brief: b });
     };
     f.addEventListener('input', sync); f.addEventListener('change', sync);
     const err = msg => {
@@ -3584,7 +3587,7 @@ const New = (() => {
       try {
         const r = await post({ action: 'project-create', name, description: ta.value.trim(), roster: f.roster.value, ship: f.ship.value, github: f.github.checked, startLead: f.lead.checked });
         await refresh().catch(() => {});
-        location.hash = `#/p/${encodeURIComponent(r?.alias || name)}/overview`;
+        location.hash = `#/p/${encodeURIComponent(r?.alias || slug(name))}/overview`;
         // The project is made even when GitHub said no: say so, the project page shows where its work goes.
         const gh = (r?.steps || []).find(s => /^couldn't create the GitHub repo/.test(s));
         if (gh) toast(`${cap1(gh)}. Work stays on local branches.`, { error: true });
