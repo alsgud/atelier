@@ -43,6 +43,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier project role add <alias> <role> [--owns "glob,glob"] | role remove <alias> <role>
   atelier project trust <alias> strict|standard|loose
   atelier project model <alias> [<model>|off] [--effort high] [--round-min 120]   one model for the whole team
+  atelier project parallel <alias> [<n>|off]   how many of its tasks run at once
   atelier project autonomy <alias> pr|merge|branch   pr (default): draft PRs · merge: push reviewed work to main
   atelier roles                        list role templates
   atelier gate <alias> <brief|spec|design|contracts> approve|skip|reopen --quote "<owner's words>" [--merge <task>]
@@ -556,6 +557,17 @@ function projectCmd() {
       project.save(p);
       events.emit(alias, 'model', p.model ? `whole team on ${p.model.id}` : 'each role on its default model');
       return console.log(p.model ? `${alias}: whole team on ${p.model.id}${p.model.effort ? ` at ${p.model.effort} effort` : ''}, rounds up to ${p.model.roundMin || config().iterationTimeoutMin} min. A running lead picks it up when it restarts.` : `${alias}: each role back on its default model`);
+    }
+    case 'parallel': {
+      // How many of this project's tasks may run at once. The owner's call: more slots spend the plan faster.
+      const p = project.load(alias);
+      if (!more[0]) return console.log(`${alias}: up to ${project.slots(p)} tasks at once${p.parallel ? '' : ' (the shared default)'}; ${config().maxParallel} across all projects`);
+      owner.assertOwner('set how many tasks a project runs at once');
+      if (more[0] === 'off') delete p.parallel;
+      else { const n = Number(more[0]); if (!(n >= 1 && n <= 12)) throw new Error('parallel must be 1 to 12, or off'); p.parallel = n; }
+      project.save(p);
+      events.emit(alias, 'parallel', `up to ${project.slots(p)} tasks at once`);
+      return console.log(`${alias}: up to ${project.slots(p)} tasks at once`);
     }
     case 'base': {
       owner.assertOwner('set the project base branch');
