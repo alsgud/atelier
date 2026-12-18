@@ -8,6 +8,9 @@
 // summary (overview.summary); screens never add lists up themselves.
 // Everything agents write is untrusted text: esc() it, or render it through md() (which escapes first).
 const $ = id => document.getElementById(id);
+// Agent-made pages are served on the port after the dashboard's. Over https (Tailscale serve: 4443 → 4747) that
+// is the https port after this one (4444 → 4748), since the plain port can't be reached from an https page.
+const vport = p => location.protocol === 'https:' ? Number(location.port || 443) + 1 : p;
 let state = null;          // the last /api/overview
 let loadedVersion = null;
 let failedAt = 0;          // the last refresh that failed (the page is stale until one succeeds)
@@ -125,7 +128,7 @@ const sounds = (list, src) => list.length ? `<div class="sounds">${list.map((f, 
 // What the lead attached to a message (lib/asks.mjs): pictures and recordings as frames, sound as players, pages,
 // PDFs and links as links. Everything opens on the view port, never the dashboard's own origin.
 function askMedia(a, { hero = true } = {}) {
-  const url = f => a.viewPort && f.url ? `${location.protocol}//${location.hostname}:${a.viewPort}${f.url}` : '';
+  const url = f => a.viewPort && f.url ? `${location.protocol}//${location.hostname}:${vport(a.viewPort)}${f.url}` : '';
   const files = (a.files || []).filter(f => url(f));
   const cap = f => a.captions?.[f.name] || f.name.replace(/\.\w+$/, '').replace(/^[a-z0-9]{4}-/, '').replace(/[-_]+/g, ' ');
   const pics = files.filter(f => f.image || f.video), heard = files.filter(f => f.audio), other = files.filter(f => !f.image && !f.video && !f.audio);
@@ -625,7 +628,7 @@ const Inbox = (() => {
   let ownHash = false;
 
   const nums = ['no', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
-  const viewUrl = (port, p) => port && p ? `${location.protocol}//${location.hostname}:${port}${p}` : '';
+  const viewUrl = (port, p) => port && p ? `${location.protocol}//${location.hostname}:${vport(port)}${p}` : '';
   const frame = (url, cap, cls = '', play = '') => url
     ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="frame ${cls}" aria-label="${esc(cap)}, opens full size in a new tab">
         <span class="frame-img"><img src="${esc(url)}" alt="" decoding="async" loading="lazy" onerror="this.closest('.frame').classList.add('is-broken');this.parentNode.innerHTML='Couldn’t load this picture. Open it instead'">${play ? `<span class="play">${I('play')}${esc(play)}</span>` : ''}</span>
@@ -2543,7 +2546,7 @@ const Settings = (() => {
 // =====================================================================================================
 const STAGES = ['Planning', 'Building', 'Checking', 'Review', 'Done'];
 // Mockups and evidence live on the dashboard's sibling port (their own origin), on whatever host this page uses.
-const viewUrl = r => `${location.protocol}//${location.hostname}:${r.viewPort}${r.open}`;
+const viewUrl = r => `${location.protocol}//${location.hostname}:${vport(r.viewPort)}${r.open}`;
 
 // A time in the page's short form: 14:05 today, "Mon" this week, "18 Oct" before that.
 const when = iso => {
@@ -3059,7 +3062,7 @@ const Task = (() => {
   let parts = new Map(), pageId = '', shots = [];
   const lazy = new Map(); // fold key → body, made when the fold opens (the brief and notes can be long)
   const dot = (k, word) => Office.dotOf(k, word);
-  const viewAt = (port, u) => port && u ? `${location.protocol}//${location.hostname}:${port}${u}` : '';
+  const viewAt = (port, u) => port && u ? `${location.protocol}//${location.hostname}:${vport(port)}${u}` : '';
   const plain = s => String(s || '').replace(/[`*_#>|]/g, '').replace(/\s+/g, ' ').trim();
   const clip = (s, n) => s.length <= n ? s : `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…`;
   const TRY = { f: 'failed the check', p: 'passed', n: 'now', x: 'ended without a check', '': 'not used' };
