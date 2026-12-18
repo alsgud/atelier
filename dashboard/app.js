@@ -72,13 +72,24 @@ const planWords = (plan, pace) => {
     const mid = !stop ? '' : x.used < stop ? `Atelier stops at ${stop}%, so at least ${100 - stop}% stays yours. ` : `Atelier has stopped at ${stop}%, so the rest is yours. `;
     // Claude reports no 5-hour window on this plan: Atelier measures it, and it rolls rather than resets.
     const rest = x.measured ? `${mid}Measured by Atelier: $${Math.round(x.spent)} of $${x.window} in the last 5 hours. It rolls, so room comes back as older work drops out.` : `${mid}Resets ${when(x.resetsAt)}.`;
-    return { used, rest, line: `${name}: ${used}. ${rest}`, brief: x.measured ? `${name} ${x.used}% · last 5 hours` : `${name} ${x.used}% · resets ${when(x.resetsAt)}` };
+    const p = weekPace(x), paceWords = !p ? '' : ` At an even pace you'd be at ${p.at}% by now${p.projected != null ? `; at this rate the week ends near ${p.projected}%` : ''}.`;
+    return { used, rest: rest + paceWords, line: `${name}: ${used}. ${rest}${paceWords}`, brief: x.measured ? `${name} ${x.used}% · last 5 hours` : `${name} ${x.used}%${p ? ` · pace ${p.at}%` : ''} · resets ${when(x.resetsAt)}` };
   };
-  const five = one('5‑hour', plan?.fiveHour, Number(pace?.fiveHour) || 0, resetSoon), week = one('Week', plan?.sevenDay, Number(pace?.sevenDay) || 0, resetAt);
-  // the top bar's short form says "used" once, so at 360 it stays one line: "Plan used: week 3%, 5‑hour 31%"
-  const short = [week && `week ${plan.sevenDay.used}%`, five && `5‑hour ${plan.fiveHour.used}%`].filter(Boolean);
-  return { five, week, short, lines: [week, five].filter(Boolean).map(x => x.line) };
+  // Only the week is shown (the owner's call, 19 Dec): the 5-hour pause still works, out of sight.
+  const five = null, week = one('Week', plan?.sevenDay, Number(pace?.sevenDay) || 0, resetAt);
+  const short = [week && `week ${plan.sevenDay.used}%${weekPace(plan.sevenDay) ? ` (pace ${weekPace(plan.sevenDay).at}%)` : ''}`].filter(Boolean);
+  return { five, week, short, lines: [week].filter(Boolean).map(x => x.line) };
 };
+// How far through the week we are, as a percentage: where usage would be if it were spread evenly. And where the
+// week ends up at the rate so far (only once a day of it has passed, so one busy hour doesn't read as a forecast).
+function weekPace(w) {
+  if (!w?.resetsAt) return null;
+  const left = w.resetsAt * 1000 - Date.now(), span = 7 * 86_400_000;
+  if (left <= 0 || left > span) return null;
+  const at = Math.round(100 * (1 - left / span));
+  return { at, projected: span - left >= 86_400_000 && at ? Math.round(w.used / (at / 100)) : null };
+}
+const paceTick = w => { const p = weekPace(w); return p ? `<b class="meter-pace" style="--at:${Math.min(100, p.at)}%" title="Even pace: ${p.at}% by now"></b>` : ''; };
 
 // ---------- icons (the design's set, atelier/design/icons.js, as one inline sprite) ----------
 const ICON = {
@@ -413,7 +424,7 @@ function renderChrome() {
   const pw = a => C?.projects[a]?.waiting || 0;
   // Next to each project: agents working there, the same figure as the Office's, so the rows add up to it.
   const pk = a => C?.projects[a]?.working || 0;
-  const plan = C?.plan?.fiveHour, pw4 = planWords(C?.plan, state?.pace);
+  const plan = C?.plan?.sevenDay, pw4 = planWords(C?.plan, state?.pace);
   const atLimit = C?.atLimit || [];
   const limitLine = !P.length ? 'No projects yet' : atLimit.length ? `${atLimit.join(', ')} ${atLimit.length === 1 ? 'is' : 'are'} at ${atLimit.length === 1 ? 'its' : 'their'} daily limit` : 'Every project within its budget';
   const spent = k ? money(C.spentToday) : '–';
@@ -431,7 +442,7 @@ function renderChrome() {
       <a class="nav-item" href="#/new"${aria('new')}>${I('plus')}New project</a>
     </nav>
     <div class="sidebar-foot">
-      <div class="meter" title="Your whole Claude plan: this includes your own chats and Claude Code sessions, not just Atelier."><div class="meter-head"><span>Claude plan</span></div>${k && pw4.lines.length ? [[pw4.five, C.plan.fiveHour, '5-hour window', state?.pace?.fiveHour], [pw4.week, C.plan.sevenDay, 'week', state?.pace?.sevenDay]].filter(([x]) => x).map(([x, w, name, stop]) => `<div class="meter-win"><span class="meter-foot" title="${esc(x.line)}">${esc(x.brief)}</span><div class="meter-track${w.used >= 100 ? ' is-full' : ''}" role="img" aria-label="${esc(`${w.used}% of the ${name} used`)}"><i style="--value:${Math.min(100, w.used)}%"></i>${Number(stop) ? `<b class="meter-stop" style="--at:${Number(stop)}%" title="Atelier stops here"></b>` : ''}</div></div>`).join('') : '<span class="meter-foot">Shows after the first run</span>'}</div>
+      <div class="meter" title="Your whole Claude plan: this includes your own chats and Claude Code sessions, not just Atelier."><div class="meter-head"><span>Claude plan</span></div>${k && pw4.lines.length ? [[pw4.week, C.plan.sevenDay, 'week', state?.pace?.sevenDay]].filter(([x]) => x).map(([x, w, name, stop]) => `<div class="meter-win"><span class="meter-foot" title="${esc(x.line)}">${esc(x.brief)}</span><div class="meter-track${w.used >= 100 ? ' is-full' : ''}" role="img" aria-label="${esc(`${w.used}% of the ${name} used`)}"><i style="--value:${Math.min(100, w.used)}%"></i>${paceTick(w)}${Number(stop) ? `<b class="meter-stop" style="--at:${Number(stop)}%" title="Atelier stops here"></b>` : ''}</div></div>`).join('') : '<span class="meter-foot">Shows after the first run</span>'}</div>
       <div class="meter"><div class="meter-head"><span>Spent today</span><b class="num">${spent}</b></div><span class="meter-foot">${esc(limitLine)}</span></div>
       <a class="nav-item" href="#/settings"${aria('settings')} style="margin:0 calc(-1 * var(--space-2))">${I('settings')}Settings</a>
     </div>`;
@@ -731,13 +742,13 @@ const Inbox = (() => {
       case 'budget': {
         const sp = q.split || {};
         const rows = [...(sp.tasks || []).map(t => [titleWords(t.title), t.spent]), ['The lead', sp.lead], ['Audits', sp.audits]].filter(([, v]) => v > 0);
-        const plan = state?.summary?.plan?.fiveHour;
+        const plan = state?.summary?.plan?.sevenDay;
         return { ...base, glyph: 'budget', kind: 'Budget', short: 'budget',
           title: `${a} used today’s ${money(q.limit)}, so new work is paused`,
           body: () => `<p class="lede">The work already running finishes its current try. Nothing new starts until you raise the limit, or until midnight.</p>
             <div class="meter" style="max-width:var(--measure)"><div class="meter-head"><span>Spent today on ${A}</span><b>${money(q.spent)} of ${money(q.limit)}</b></div><div class="meter-track is-full"><i style="--value:100%"></i></div></div>
             ${rows.length ? `<dl class="facts is-money">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd class="num">${money(v)}</dd>`).join('')}</dl>` : ''}
-            <p class="faint" style="margin:0;font-size:var(--text-sm)">API‑equivalent cost, not a bill.${plan ? ` Your Claude plan is ${plan.used} % used.` : ''}</p>`,
+            <p class="faint" style="margin:0;font-size:var(--text-sm)">API‑equivalent cost, not a bill.${plan ? ` Your Claude plan is ${plan.used}% used this week.` : ''}</p>`,
           dock: { primary: `Raise today to $${q.to}`, ghost: 'Budget settings', ghostHref: `${P}/settings`, hint: 'Or do nothing: work starts again at midnight',
             send: () => ({ action: 'dial', project: a, dial: 'budgetDay', value: q.to }),
             done: `Raised to $${q.to}. Work starts again.`, toast: `Raised ${a}’s limit to $${q.to} for today.`, log: `Raised ${a}’s limit to $${q.to} for today` } };
@@ -2368,7 +2379,7 @@ const Settings = (() => {
       <span class="field-help" id="s-${key}-h">${help}</span>
     </div>`;
   const sec = (key, title, body, why = '') => `<section class="f-sec s-sec" id="ss-${key}" aria-labelledby="ss-${key}-h" data-r="${key}"><h2 id="ss-${key}-h" tabindex="-1">${title}</h2>${why ? `<p class="f-why">${why}</p>` : ''}${body}</section>`;
-  const meter = (label, w, foot) => `<div class="meter"><div class="meter-head"><span>${label}</span><b>${w ? `${w.used}%` : '–'} <small>used</small></b></div><div class="meter-track${w && w.used >= 100 ? ' is-full' : ''}" role="img" aria-label="${w ? `${label}: ${w.used}% used` : `${label}: not known yet`}"><i style="--value:${w ? Math.min(100, w.used) : 0}%"></i></div><span class="meter-foot">${foot}</span></div>`;
+  const meter = (label, w, foot) => `<div class="meter"><div class="meter-head"><span>${label}</span><b>${w ? `${w.used}%` : '–'} <small>used</small></b></div><div class="meter-track${w && w.used >= 100 ? ' is-full' : ''}" role="img" aria-label="${w ? `${label}: ${w.used}% used${weekPace(w) ? `, even pace ${weekPace(w).at}%` : ''}` : `${label}: not known yet`}"><i style="--value:${w ? Math.min(100, w.used) : 0}%"></i>${w ? paceTick(w) : ''}</div><span class="meter-foot">${foot}</span></div>`;
   // The earned-trust reason in words (the server's why: "3/10 approvals and 3 overrule(s) (max 1) since the last change").
   const whyWords = s => {
     const m = String(s || '').match(/^(\d+)\/(\d+) approvals and (\d+) overrule\(s\) \(max (\d+)\) since the last change(?:, (\d+) open high-severity)?/);
@@ -2406,7 +2417,7 @@ const Settings = (() => {
     const rows = (state.projects || []).filter(p => !p.error).map(p => `<a class="p-row" href="#/settings?p=${encodeURIComponent(p.alias)}">${Office.dotOf(p.lead?.running ? 'active' : '', p.lead?.running ? 'Lead on' : 'Lead off')}<span class="t"><b>${esc(p.alias)}</b><span class="s">${TRUST[p.trust] || cap1(p.trust)} gating · ${money(p.budget?.day)} a day · ${SHIP[p.autonomy] || esc(p.autonomy)}</span></span><span class="m">${I('chevron-right')}</span></a>`).join('');
     return [
       ['plan', 'Claude plan', `
-        <div class="s-meters">${meter('5‑hour window', plan.fiveHour, pw.five ? `${esc(pw.five.rest)}${upd}` : 'Shows after the first run')}${meter('This week', plan.sevenDay, pw.week ? esc(pw.week.rest) : 'Shows after the first run')}</div>
+        <div class="s-meters">${meter('This week', plan.sevenDay, pw.week ? `${esc(pw.week.rest)}${upd}` : 'Shows after the first run')}</div>
         <p class="field-help s-spent">Atelier spent <b class="num">${money(C?.spentToday)}</b> today so far${C?.working ? `, including work still running; ${C.working} agent${C.working === 1 ? ' is' : 's are'} still working, so it will rise` : ''}. <span class="num">${tokens.toFixed(1)}</span> M tokens. API-equivalent cost, not a bill.</p>
         ${holding}
         ${amount('fiveHour', 'Pause Atelier at this much of the 5‑hour window', pace.fiveHour, '%', plan.fiveHour?.measured ? `New work waits until the last 5 hours drop back under it. Running tasks finish. 100% is $${plan.fiveHour.window} of work.` : 'New work waits until the window resets. Running tasks finish.')}
@@ -2800,7 +2811,7 @@ const Project = (() => {
   // ── Facts (R14): money, the plan, the team, how it runs ──
   function facts(p, S, C) {
     const a = esc(p.alias), plan = C.plan?.fiveHour, week = C.plan?.sevenDay, pw = planWords(C.plan, state.pace), sp = S.split || {};
-    const planMeter = (label, w, foot) => `<div class="meter"><div class="meter-head"><span>${label}</span><b class="num">${w ? `${w.used}%` : '–'} <small>used</small></b></div><div class="meter-track${w && w.used >= 100 ? ' is-full' : ''}" role="img" aria-label="${w ? `${label}: ${w.used}% used` : `${label}: not known yet`}"><i style="--value:${w ? Math.min(100, w.used) : 0}%"></i></div>
+    const planMeter = (label, w, foot) => `<div class="meter"><div class="meter-head"><span>${label}</span><b class="num">${w ? `${w.used}%` : '–'} <small>used</small></b></div><div class="meter-track${w && w.used >= 100 ? ' is-full' : ''}" role="img" aria-label="${w ? `${label}: ${w.used}% used${weekPace(w) ? `, even pace ${weekPace(w).at}%` : ''}` : `${label}: not known yet`}"><i style="--value:${w ? Math.min(100, w.used) : 0}%"></i>${w ? paceTick(w) : ''}</div>
             <span class="meter-foot">${esc(foot)}</span></div>`;
     const pct = S.dayLimit ? Math.min(100, Math.round(S.spentToday / S.dayLimit * 100)) : 0;
     const gh = p.autonomy === 'branch' || !p.github ? '' : p.github.problem ? `<span class="is-needs">Not on GitHub</span>: ${esc(p.github.problem)}` : 'On GitHub';
@@ -2817,8 +2828,7 @@ const Project = (() => {
             <dl class="p-dl num"><dt>Tasks</dt><dd>${money(sp.tasks)}</dd><dt>Lead</dt><dd>${money(sp.lead)}</dd><dt>Audits</dt><dd>${money(sp.audits)}</dd></dl>
             <span>API-equivalent cost, not a bill.</span></div></details></section>
         <section class="p-fact" aria-labelledby="f-plan"><h3 class="section-label" id="f-plan">Your Claude plan</h3>
-          ${planMeter('5‑hour window', plan, pw.five ? `${pw.five.rest} Shared by every project.` : 'Shows after the first run')}
-          ${planMeter('This week', week, pw.week ? pw.week.rest : 'Shows after the first run')}</section>
+          ${planMeter('This week', week, pw.week ? `${pw.week.rest} Shared by every project.` : 'Shows after the first run')}</section>
         <section class="p-fact" aria-labelledby="f-team"><h3 class="section-label" id="f-team">Team</h3>
           <ul class="p-team">${team.map(d => `<li>${dot(d.k === 'off' ? '' : d.k, d.word)}<b>${esc(d.role)}</b><span class="w${d.k && d.k !== 'off' ? ` is-${d.k}` : ''}">${esc(d.word)}</span></li>`).join('')}</ul>
           <a class="link p-more" href="#/office">Open the Office</a></section>
