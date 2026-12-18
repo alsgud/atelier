@@ -1,0 +1,42 @@
+/* Effectiveness: how well the system works, week by week. A reading column like Activity: groups of rows, each row a
+   plain name, eight small bars (one neutral ink, last week darker), last week's figure and the change in words.
+   Better is green and worse stays neutral: an arrow and the word carry the meaning, never colour alone. */
+.eff { display: grid; gap: var(--space-8); max-width: var(--size-focus-max); width: 100%; }
+.eff-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.eff-sec { display: grid; gap: var(--space-2); }
+.eff-sec h2 { margin: 0; font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-medium); color: var(--text-2); }
+.eff-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.eff-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 72px 150px; align-items: center; gap: var(--space-4); min-height: 44px; padding: var(--space-1) 0; }
+.eff-row + .eff-row { box-shadow: 0 calc(-1 * var(--border-width)) 0 var(--border); }
+.eff-l { text-wrap: pretty; }
+.eff-v { text-align: right; font-weight: var(--weight-medium); }
+.eff-tr { color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.eff-tr.is-better { color: var(--done); }
+.eff-spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 28px; }
+.eff-bar { width: 8px; height: var(--h); min-height: 0; border-radius: 2px 2px 0 0; background: var(--border-strong); }
+.eff-bar.is-last { background: var(--text-2); }
+.eff-bar.is-none { height: 2px; background: var(--border); }
+.eff-moves .eff-cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); }
+.eff-moves h3 { margin: 0 0 var(--space-2); display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-base); font-weight: var(--weight-medium); }
+.eff-moves ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.eff-moves li { display: grid; }
+.eff-moves li b { font-weight: var(--weight-regular); }
+.eff-moves li span, .eff-moves p { margin: 0; color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.eff-raw summary { min-height: 28px; width: fit-content; font-size: var(--text-xs); color: var(--text-3); cursor: pointer; }
+.eff-tw { overflow-x: auto; }
+.eff-t { border-collapse: collapse; width: 100%; font-size: var(--text-sm); line-height: var(--leading-sm); }
+.eff-t th, .eff-t td { padding: var(--space-1-5) var(--space-2); text-align: left; border-bottom: var(--border-width) solid var(--border); white-space: nowrap; }
+.eff-t thead th { color: var(--text-2); font-weight: var(--weight-medium); white-space: normal; vertical-align: bottom; }
+.eff-t tbody th { font-weight: var(--weight-regular); }
+.eff-t .num { text-align: right; }
+.eff-note { margin: 0; color: var(--text-3); font-size: var(--text-xs); line-height: var(--leading-xs); max-width: var(--measure); }
+.eff .skeleton { display: block; }
+.act-eff { margin-left: auto; }
+
+@media (max-width: 767px) {
+  .eff { gap: var(--space-6); }
+  .eff-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "l v" "s t"; row-gap: var(--space-1); padding: var(--space-2) 0; }
+  .eff-l { grid-area: l; } .eff-v { grid-area: v; } .eff-spark { grid-area: s; } .eff-tr { grid-area: t; text-align: right; }
+  .eff-moves .eff-cols { grid-template-columns: 1fr; }
+  .act-eff { margin-left: 0; }
+}

@@ -423,6 +423,7 @@ function renderChrome() {
       <a class="nav-item" href="#/inbox"${aria('inbox')} aria-label="${inboxLabel}">${I('inbox')}Inbox<span class="count${now.needs ? ' is-needs' : ''}" data-count="waiting">${n(now.waiting)}</span></a>
       <a class="nav-item" href="#/office"${aria('office')} aria-label="Office${n(now.working) && `, ${now.working} working`}">${I('office')}Office<span class="count is-active">${n(now.working) && `${now.working} working`}</span></a>
       <a class="nav-item" href="#/activity"${aria('activity')}>${I('activity')}Activity</a>
+      <a class="nav-item" href="#/effectiveness"${aria('effectiveness')}>${I('outcome')}Effectiveness</a>
     </nav>
     <nav class="nav" aria-label="Projects">
       <a class="nav-item" href="#/projects"${aria('projects')}>${I('projects')}Projects</a>
@@ -439,6 +440,7 @@ function renderChrome() {
     <a href="#/inbox" aria-label="${inboxLabel}"${aria('inbox')}>${I('inbox')}${n(now.waiting) && `<span class="rc${now.needs ? ' is-needs' : ''}">${now.waiting}</span>`}</a>
     <a href="#/office" aria-label="Office${k ? `, ${now.working} working` : ''}"${aria('office')}>${I('office')}${n(now.working) && `<span class="rc is-active">${now.working}</span>`}</a>
     <a href="#/activity" aria-label="Activity"${aria('activity')}>${I('activity')}</a>
+    <a href="#/effectiveness" aria-label="Effectiveness"${aria('effectiveness')}>${I('outcome')}</a>
     <hr>
     <a href="#/projects" aria-label="Projects"${aria('projects')}>${I('projects')}</a>
     ${P.map(p => `<a href="#/p/${esc(p.alias)}/overview" aria-label="${esc(p.alias)}${n(pw(p.alias)) && `, ${pw(p.alias)} waiting`}, lead ${p.lead?.running ? 'on' : 'off'}"${aria(p.alias)}><span class="ini">${esc(p.alias.slice(0, 2))}</span><span class="dot${p.lead?.running ? ' dot-active' : ''}"></span></a>`).join('')}
@@ -448,13 +450,13 @@ function renderChrome() {
     <a class="brand" href="#/inbox" aria-label="Atelier, Inbox">${lockup(20)}</a>
     <a class="spend" href="#/settings" aria-label="Spent today on all projects ${k ? spent : 'not known yet'}.${k && pw4.lines.length ? ` Claude plan: ${pw4.lines.join(' ')}` : ''} Plan settings"><span class="spend-l">Today, all projects<b class="num">${spent}</b></span>${k && pw4.short.length ? `<span class="spend-p num">Plan used: ${pw4.short.map(x => `<span class="nw">${esc(x)}</span>`).join(', ')}</span>` : ''}</a>
     <a class="gear" href="#/settings" aria-label="Settings">${I('settings')}</a>`;
-  const tabIs = t => ((t === 'projects' ? ['projects', 'new', 't', ...P.map(p => p.alias)] : [t]).includes(cur) ? ' aria-current="page"' : '');
+  const tabIs = t => ((t === 'projects' ? ['projects', 'new', 't', ...P.map(p => p.alias)] : t === 'activity' ? ['activity', 'effectiveness'] : [t]).includes(cur) ? ' aria-current="page"' : '');
   $('tabs').innerHTML = `
     <a href="#/inbox"${tabIs('inbox')} aria-label="${inboxLabel}">${I('inbox')}Inbox${n(now.waiting) && `<span class="badge-n${now.needs ? '' : ' is-quiet'}" aria-hidden="true">${now.waiting}</span>`}</a>
     <a href="#/office"${tabIs('office')}>${I('office')}Office</a>
     <a href="#/projects"${tabIs('projects')}>${I('projects')}Projects</a>
     <a href="#/activity"${tabIs('activity')}>${I('activity')}Activity</a>`;
-  const title = { inbox: 'Inbox', office: 'Office', activity: 'Activity', projects: 'Projects', new: 'New project', settings: 'Settings', t: 'Task' }[cur] || cur;
+  const title = { inbox: 'Inbox', office: 'Office', activity: 'Activity', effectiveness: 'Effectiveness', projects: 'Projects', new: 'New project', settings: 'Settings', t: 'Task' }[cur] || cur;
   document.title = `${k && now.waiting ? `(${now.waiting}) ` : ''}${title} · Atelier`; // the waiting count in the browser tab, as today
 }
 
@@ -470,7 +472,7 @@ setInterval(() => document.querySelectorAll('[data-live]').forEach(el => { el.te
 const loadError = what => `<div class="hf-notice" role="alert">${I('refresh')}<span class="t">${esc(what)} didn’t load. Trying again in 15 s.<small>Your agents keep working while this page is away.</small></span><button class="btn btn-secondary btn-sm" type="button" data-try>Try now</button></div>`;
 
 // ---------- routing ----------
-const TAB_ORDER = ['inbox', 'office', 'projects', 'activity', 'settings'];
+const TAB_ORDER = ['inbox', 'office', 'projects', 'activity', 'effectiveness', 'settings'];
 const tabOf = c => (TAB_ORDER.includes(c) ? c : c === 'new' || c === 't' || (state?.projects || []).some(p => p.alias === c) ? 'projects' : 'inbox');
 let shownTab = null;
 let vtSeq = 0; // the newest view transition owns ROOT's data-vt/data-dir
@@ -526,6 +528,7 @@ async function route({ refreshing = false, wait = false } = {}) {
       if (kind === 'new') return New.show();
       if (kind === 'projects') return Projects.show();
       if (kind === 'activity') return await Activity.show(refreshing, wait);
+      if (kind === 'effectiveness') return await Effect.show(refreshing, wait);
       if (kind === 'office') return Office.show();
       if (kind === 'settings') return Settings.show();
       return Inbox.show(null, { refreshing });
@@ -585,6 +588,7 @@ function renderLoading() {
   if (place() === 'office') return Office.loading();
   if (place() === 'projects') return Projects.loading();
   if (place() === 'activity') return Activity.loading();
+  if (place() === 'effectiveness') return Effect.loading();
   if (Settings.here()) return Settings.loading();
   // First load only: skeletons where the Inbox will be, counts hidden in the chrome (DESIGN §5).
   const sk = (w, h = 12) => `<span class="skeleton" style="width:${w};height:${h}px"></span>`;
@@ -2036,6 +2040,103 @@ const rawDetails = (s, cls = '') => s.raw ? `<details class="details p-raw${cls}
 // (the last 3 days) and /api/activity/<alias> (the project's, at least its last 100). A refresh adds new events at the
 // top of Today and leaves the rest alone, so scroll and focus stay (R7).
 // =====================================================================================================
+// ---------- Effectiveness: how well the system works, week by week (lib/effectiveness.mjs) ----------
+// Every figure is read from what Atelier already keeps; nothing here costs tokens. Bars are one neutral ink, last week
+// darker; better and worse are said in words and an arrow, never colour alone (and never red: nothing here needs the
+// owner now).
+const Effect = (() => {
+  const seen = new Map(); // project ('' = all) → report
+  let p = '';
+  const fromHash = () => { const q = new URLSearchParams(location.hash.split('?')[1] || ''); const a = q.get('p') || ''; return (state?.projects || []).some(x => x.alias === a) ? a : ''; };
+  const fmt = (v, unit) => v == null ? '–' : unit === '$' ? money(v) : unit === '%' ? `${Math.round(v)}%` : unit === 'h' ? `${v} h` : unit === 'min' ? `${v} min` : unit === 'x' ? String(v) : String(Math.round(v));
+  const wk = iso => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const frame = (h, body) => `<div class="scr effs"><header class="hf-head" data-eff-head>${h}</header><div class="hf-body">${body}</div></div>`;
+  const options = () => ['', ...(state?.projects || []).filter(x => !x.error).map(x => x.alias)].map(a => `<option value="${esc(a)}"${a === p ? ' selected' : ''}>${a ? esc(a) : 'All projects'}</option>`).join('');
+  const head = () => `<h1>Effectiveness</h1><span class="hf-sum">Last 7 days, and the 7 weeks before</span><span class="end">${liveLine()}</span>`;
+  const filters = () => `<div class="eff-filters"><label class="sr-only" for="e-proj">Project</label><span class="act-select"><select class="input" id="e-proj">${options()}</select>${I('chevron-down')}</span></div>`;
+
+  // Eight bars, oldest first; each says its week and value on hover and to a screen reader.
+  function spark(vals, starts, unit, label) {
+    const max = Math.max(0, ...vals.filter(v => v != null));
+    const bars = vals.map((v, i) => {
+      const h = v == null || !max ? 0 : Math.max(2, Math.round((v / max) * 28));
+      const t = `Week of ${wk(starts[i])}: ${fmt(v, unit)}`;
+      return `<span class="eff-bar${i === vals.length - 1 ? ' is-last' : ''}${v == null ? ' is-none' : ''}" style="--h:${h}px" title="${esc(t)}"></span>`;
+    }).join('');
+    return `<span class="eff-spark" role="img" aria-label="${esc(`${label}, week by week: ${vals.map((v, i) => `${wk(starts[i])} ${fmt(v, unit)}`).join(', ')}`)}">${bars}</span>`;
+  }
+  // Last week against the three before it, in words.
+  function trend(m, vals) {
+    const last = vals.at(-1), prev = vals.slice(-4, -1).filter(v => v != null);
+    if (last == null || !prev.length) return '<span class="eff-tr">–</span>';
+    const avg = prev.reduce((a, b) => a + b, 0) / prev.length;
+    if (!avg) return `<span class="eff-tr">${last ? 'new this week' : 'none'}</span>`;
+    const ch = (last - avg) / Math.abs(avg);
+    if (Math.abs(ch) < 0.1) return '<span class="eff-tr">about the same</span>';
+    const good = (ch > 0) === (m.better === 'up');
+    return `<span class="eff-tr ${good ? 'is-better' : 'is-worse'}">${ch > 0 ? '↑' : '↓'} ${Math.abs(Math.round(ch * 100))}% · ${good ? 'better' : 'worse'}</span>`;
+  }
+  const moveLi = m => `<li><b>${esc(m.label)}</b><span class="num">${esc(fmt(m.last, m.unit))} last week, against ${esc(fmt(m.prev, m.unit))} before (${m.change > 0 ? '+' : ''}${m.change}%)</span></li>`;
+  function splitTable(title, rows, first) {
+    if (!rows.length) return '';
+    return `<section class="eff-sec"><h2>${esc(title)}</h2><div class="eff-tw"><table class="eff-t"><thead><tr><th scope="col">${esc(first)}</th><th scope="col" class="num">Finished</th><th scope="col" class="num">Landed</th><th scope="col" class="num">No review changes</th><th scope="col" class="num">Cost per landed</th><th scope="col" class="num">Typical time to land</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><th scope="row">${esc(r.name)}</th><td class="num">${r.finished}</td><td class="num">${fmt(r.landRate, '%')}</td><td class="num">${fmt(r.firstPass, '%')}</td><td class="num">${fmt(r.perLanded, '$')}</td><td class="num">${fmt(r.hoursToLand, 'h')}</td></tr>`).join('')}</tbody></table></div></section>`;
+  }
+
+  function body(d) {
+    const groups = Object.entries(d.groups).map(([g, name]) => {
+      const ms = d.metrics.filter(m => m.group === g);
+      return `<section class="eff-sec"><h2>${esc(name)}</h2><ul class="eff-rows">${ms.map(m => {
+        const v = d.series[m.key];
+        return `<li class="eff-row"><span class="eff-l">${esc(m.label)}</span>${spark(v, d.starts, m.unit, m.label)}<b class="eff-v num">${esc(fmt(v.at(-1), m.unit))}</b>${trend(m, v)}</li>`;
+      }).join('')}</ul>
+      <details class="eff-raw"><summary>${esc(name)} as a table</summary><div class="eff-tw"><table class="eff-t"><thead><tr><th scope="col">Week of</th>${ms.map(m => `<th scope="col" class="num">${esc(m.label)}</th>`).join('')}</tr></thead><tbody>${d.starts.map((s, i) => `<tr><th scope="row">${wk(s)}</th>${ms.map(m => `<td class="num">${esc(fmt(d.series[m.key][i], m.unit))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details></section>`;
+    }).join('');
+    const moves = d.better.length || d.worse.length ? `<section class="eff-sec eff-moves"><h2>What moved most last week</h2><div class="eff-cols">
+      <div><h3>${I('check')}Better</h3>${d.better.length ? `<ul>${d.better.map(moveLi).join('')}</ul>` : '<p>Nothing moved much for the better.</p>'}</div>
+      <div><h3>${I('alert')}Worse</h3>${d.worse.length ? `<ul>${d.worse.map(moveLi).join('')}</ul>` : '<p>Nothing moved much for the worse.</p>'}</div></div></section>` : '';
+    return `<div class="eff">${filters()}${moves}${groups}${splitTable('By model, last 8 weeks', d.byModel, 'Model')}${splitTable('By role, last 8 weeks', d.byRole, 'Role')}
+      <p class="eff-note">Counts the team’s tasks, not the lead’s own bookkeeping. Costs are what the same work would cost on the API; your plan pays for it. A week is the 7 days up to now, then the 7 before, and so on. Advisor use isn’t counted yet.</p></div>`;
+  }
+
+  function draw() {
+    const d = seen.get(p);
+    if (!d) return loading();
+    $('view').innerHTML = frame(head(), body(d));
+  }
+  function loading() {
+    const sk = (w, h) => `<span class="skeleton" style="width:${w};height:${h}px"></span>`;
+    $('view').innerHTML = frame(head(), `<div class="eff" aria-busy="true" aria-label="Loading">${filters()}${[4, 4, 3].map(n => `<section class="eff-sec">${sk('120px', 16)}${Array.from({ length: n }, () => sk('100%', 40)).join('')}</section>`).join('')}</div>`);
+  }
+  async function load(wait) {
+    const want = p, d = await get(`/api/effectiveness${want ? `/${encodeURIComponent(want)}` : ''}${wait ? '?wait' : ''}`);
+    seen.set(want, d);
+    return want;
+  }
+  async function show(refreshing, wait) {
+    p = fromHash();
+    const hash = location.hash;
+    if (seen.has(p)) { if (!refreshing || !$('view').querySelector(':scope > .effs')) draw(); } else loading();
+    try { const k = await load(wait); if (location.hash !== hash || k !== p) return; }
+    catch (e) { if (e.message === 'signed out') throw e; if (!seen.has(p)) $('view').innerHTML = frame(head(), loadError('Effectiveness')); return; }
+    // A refresh keeps open tables and the scroll where they are: only redraw when the figures changed.
+    const view = $('view').querySelector(':scope > .effs');
+    const sig = JSON.stringify(seen.get(p).series);
+    if (view && view.dataset.sig === sig) return;
+    const open = [...document.querySelectorAll('.eff-raw[open] summary')].map(s => s.textContent);
+    draw();
+    const root = $('view').querySelector(':scope > .effs'); if (root) root.dataset.sig = sig;
+    for (const s of document.querySelectorAll('.eff-raw summary')) if (open.includes(s.textContent)) s.parentElement.open = true;
+  }
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'e-proj') return;
+    p = e.target.value;
+    history.replaceState(null, '', `#/effectiveness${p ? `?p=${encodeURIComponent(p)}` : ''}`);
+    show(false);
+  });
+  return { show, loading };
+})();
+
 const Activity = (() => {
   const PAGE = 150; // rows drawn at once; real data has hundreds of events in 3 days
   const seen = new Map(); // read key → { events, since }
@@ -2102,7 +2203,7 @@ const Activity = (() => {
   const filters = () => `<div class="act-filters" role="group" aria-label="Filter">
       <label class="sr-only" for="a-proj">Project</label>
       <span class="act-select"><select class="input" id="a-proj">${options()}</select>${I('chevron-down')}</span>
-      <button class="btn btn-secondary act-only" type="button" aria-pressed="${f.only}" data-act-only><span class="dot" aria-hidden="true"></span>Only problems</button></div>`;
+      <button class="btn btn-secondary act-only" type="button" aria-pressed="${f.only}" data-act-only><span class="dot" aria-hidden="true"></span>Only problems</button><a class="btn btn-ghost act-eff" href="#/effectiveness${f.p ? `?p=${encodeURIComponent(f.p)}` : ''}">${I('outcome')}How well it’s working</a></div>`;
   const head = d => `${f.p ? `<a class="back" href="#/p/${encodeURIComponent(f.p)}/overview">${I('chevron-left')}<span>${esc(f.p)}</span></a>` : ''}<h1>Activity</h1>${d ? `<span class="hf-sum num" data-act-sum aria-live="polite">${summary(d)}</span>` : ''}<span class="end">${liveLine()}</span>`;
   const frame = (h, body) => `<div class="scr acts"><header class="hf-head" data-act-head>${h}</header><div class="hf-body">${body}</div></div>`;
   const firstRun = () => `<div class="hf-empty"><h2>Nothing has happened yet.</h2><p>Once a project starts, everything its team does shows up here, newest first: steps, proof, checks, reviews and what you decided.</p><a class="btn btn-primary" href="#/new">${I('plus')}New project</a></div>`;
