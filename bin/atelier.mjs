@@ -1250,6 +1250,8 @@ function lead(alias) {
       Stop: [{ hooks: [{ type: 'command', command: `atelier lead-stop ${alias}` }] }],
     },
     statusLine: { type: 'command', command: 'atelier statusline' },
+    // A stronger model the lead can consult when it chooses (Claude Code's advisor). config.leadAdvisor: a model, or 'off'.
+    ...(config().leadAdvisor !== 'off' && { advisorModel: config().leadAdvisor || 'claude-fable-5-2' }),
     permissions: {
       allow: [
         'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'Skill', 'ToolSearch',
