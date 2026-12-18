@@ -1,0 +1,30 @@
+/* ── Toasts you can close and move ─────────────────────────────────
+   × closes it (with Undo, that ends the Undo window). Drag it anywhere and it stays there on this device;
+   flick it sideways to dismiss; double-click to put toasts back in their usual place. */
+.toast { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.toast.is-dragging { cursor: grabbing; box-shadow: var(--shadow-3), 0 0 0 2px color-mix(in srgb, var(--text-inverse) 25%, transparent); }
+.toast-close { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-left: calc(-1 * var(--space-1)); border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; opacity: .75; cursor: pointer; }
+.toast-close:hover { opacity: 1; background: color-mix(in srgb, var(--text-inverse) 10%, transparent); }
+.toast-close:focus-visible { outline: 2px solid var(--text-inverse); outline-offset: -2px; }
+.toast-close .icon { width: 18px; height: 18px; }
+@media (max-width: 767px) { .toast-close { width: var(--size-control-lg, 44px); height: var(--size-control-lg, 44px); } }
+
+/* ── The mic in every text box ─────────────────────────────────────
+   A small button in the box's bottom-right corner. While listening it turns into a stop button whose ring
+   grows with your voice, and the box is outlined so you can see where the words are going. */
+.mic-host { position: relative; }
+textarea.has-mic { padding-right: 40px; }
+.mic { position: absolute; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-full, 999px); background: transparent; color: var(--text-3); cursor: pointer; --lvl: 0; }
+.mic:hover { color: var(--text-1, inherit); background: color-mix(in srgb, currentColor 10%, transparent); }
+.mic:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 1px; }
+.mic .icon { width: 18px; height: 18px; }
+.mic .mic-off { display: none; }
+.mic.is-on { color: #fff; background: var(--needs, #c2372b); box-shadow: 0 0 0 calc(2px + var(--lvl) * 8px) color-mix(in srgb, var(--needs, #c2372b) 28%, transparent); transition: box-shadow 80ms linear; }
+.mic.is-on .mic-on { display: none; }
+.mic.is-on .mic-off { display: block; width: 14px; height: 14px; fill: currentColor; }
+.mic[data-state="warming"], .mic[data-state="finishing"] { animation: mic-wait 1s ease-in-out infinite alternate; }
+@keyframes mic-wait { to { opacity: .55; } }
+textarea.is-dictating { outline: 2px solid color-mix(in srgb, var(--needs, #c2372b) 55%, transparent); outline-offset: 1px; }
+textarea:disabled + .mic { display: none; }
+@media (max-width: 767px) { .mic { width: 36px; height: 36px; } textarea.has-mic { padding-right: 48px; } }
+[data-motion="reduce"] .mic { transition: none; animation: none !important; }

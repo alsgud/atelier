@@ -75,6 +75,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier dashboard [--lan] [--port N] run the dashboard server (also on Tailscale when connected; --lan: whole home Wi-Fi)
   atelier foreman                      start the foreman session with Remote Control
   atelier statusline                   (status line command; records plan limits)
+  atelier stt [setup]                  speech for the dashboard's mic buttons (Parakeet, on this PC)
   atelier run <id>                     (internal) run the Ralph loop in the foreground
 `;
 
@@ -157,6 +158,7 @@ async function main() {
       return console.log(`${r.alias}:\n  ${r.steps.join('\n  ')}\nnext: atelier open, then start the lead`);
     }
     case 'statusline': return statusline();
+    case 'stt': return sttCmd(args[0] || 'status');
     case undefined: case 'help': case '--help': case '-h': return console.log(HELP);
     default: throw new Error(`unknown command "${cmd}"\n\n${HELP}`);
   }
@@ -443,6 +445,26 @@ function foreman() {
 function installForeman() {
   const src = path.join(PKG, 'foreman');
   fs.cpSync(src, paths.foreman, { recursive: true });
+}
+
+// Speech for the dashboard's mic buttons: a small Python env in ~/.atelier/stt with onnx-asr. The Parakeet
+// weights come from the Hugging Face cache (the voice-assistant project already fetched them).
+async function sttCmd(sub) {
+  const stt = await import('../lib/stt.mjs');
+  if (sub === 'setup') {
+    const win = process.platform === 'win32';
+    if (!stt.python()) {
+      const r = spawnSync('uv', ['venv', '--python', '3.12', stt.VENV], { stdio: 'inherit', shell: win });
+      if (r.status !== 0) return console.error('Could not make the Python env. Is uv installed? https://docs.astral.sh/uv/');
+    }
+    const i = spawnSync('uv', ['pip', 'install', '--python', stt.python(), 'onnx-asr[cpu,hub]==0.12.0'], { stdio: 'inherit', shell: win });
+    if (i.status !== 0) return console.error('Installing onnx-asr failed.');
+    console.log('Checking Parakeet loads (about 15 s)…');
+    try { const w = await stt.warm(); console.log(`Ready: ${w.model}. The dashboard's mic buttons will use it.`); } catch (e) { console.error(e.message); }
+    stt.stop();
+    return;
+  }
+  console.log(JSON.stringify(stt.status()));
 }
 
 async function statusline() {

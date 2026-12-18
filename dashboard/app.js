@@ -111,6 +111,8 @@ const ICON = {
   dial: '<path d="M5 7h9M18 7h1M5 17h3M12 17h7"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
   back: '<path d="M14.5 6 8.5 12l6 6"/>',
+  mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
 };
 document.body.insertAdjacentHTML('afterbegin', `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${Object.entries(ICON).map(([k, v]) =>
   `<symbol id="i-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${v}</symbol>`).join('')}</svg>`);
@@ -1129,12 +1131,13 @@ const Inbox = (() => {
     t.className = `toast ${error ? 'toast-error' : 'toast-success'}`; t.setAttribute('role', 'status');
     t.innerHTML = `<span class="tick">${I(error ? 'alert' : 'check')}</span><span class="toast-text">${esc(text)}</span>${undo ? '<button class="toast-action" data-act="toast-undo">Undo<span class="kbd">Z</span></button>' : ''}${retry ? '<button class="toast-action" data-act="toast-retry">Try again</button>' : ''}<span class="toast-life" aria-hidden="true"></span>`;
     const box = $('toasts'); box.innerHTML = ''; box.append(t);
+    toastKit(t, () => closeToast());
     // The 6 s window waits while the pointer is on the toast or focus is in it (WCAG 2.2.1), then resumes.
     let left = 6000, started = Date.now();
     const life = t.querySelector('.toast-life');
     const run = () => { started = Date.now(); clearTimeout(toastTimer); toastTimer = setTimeout(() => closeToast(), left); if (life) life.style.animationPlayState = 'running'; };
     const hold = () => { clearTimeout(toastTimer); left = Math.max(1500, left - (Date.now() - started)); if (life) life.style.animationPlayState = 'paused'; };
-    t.addEventListener('pointerenter', hold); t.addEventListener('focusin', hold);
+    t.addEventListener('pointerenter', hold); t.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) hold(); });
     t.addEventListener('pointerleave', () => { if (!t.contains(document.activeElement)) run(); });
     t.addEventListener('focusout', e => { if (!t.contains(e.relatedTarget) && !t.matches(':hover')) run(); });
     run();
@@ -2418,10 +2421,11 @@ const Settings = (() => {
     const close = () => { if (t.isConnected) t.remove(); };
     const run = () => { started = Date.now(); clearTimeout(timer); timer = setTimeout(close, left); };
     const pause = () => { clearTimeout(timer); left = Math.max(1500, left - (Date.now() - started)); };
-    t.addEventListener('pointerenter', pause); t.addEventListener('focusin', pause);
+    t.addEventListener('pointerenter', pause); t.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) pause(); });
     t.addEventListener('pointerleave', () => { if (!t.contains(document.activeElement)) run(); });
     t.addEventListener('focusout', e => { if (!t.contains(e.relatedTarget) && !t.matches(':hover')) run(); });
     t.querySelector('[data-sa="undo"]')?.addEventListener('click', () => { clearTimeout(timer); close(); undo(); });
+    toastKit(t, () => { clearTimeout(timer); close(); });
     run();
   }
   // Send one setting; on failure put the control back and say why.
@@ -3381,9 +3385,10 @@ const Task = (() => {
     let left = 6000, started = Date.now();
     const run = () => { started = Date.now(); clearTimeout(pend?.timer); if (pend) pend.timer = setTimeout(close, left); };
     const hold = () => { clearTimeout(pend?.timer); left = Math.max(1500, left - (Date.now() - started)); };
-    t.addEventListener('pointerenter', hold); t.addEventListener('focusin', hold);
+    t.addEventListener('pointerenter', hold); t.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) hold(); });
     t.addEventListener('pointerleave', () => { if (!t.contains(document.activeElement)) run(); });
     t.addEventListener('focusout', e => { if (!t.contains(e.relatedTarget) && !t.matches(':hover')) run(); });
+    toastKit(t, () => { clearTimeout(pend?.timer); close(); });
     run();
   }
   function close() { commit(); const box = $('toasts'); box.innerHTML = ''; }
@@ -3798,8 +3803,247 @@ function md(src) {
 function toast(text, { error } = {}) {
   const box = $('toasts');
   box.innerHTML = `<div class="toast ${error ? 'toast-error' : 'toast-success'}" role="status"><span class="tick">${I(error ? 'alert' : 'check')}</span><span class="toast-text">${esc(text)}</span></div>`;
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => { box.innerHTML = ''; }, 3200);
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { box.innerHTML = ''; }, error ? 6000 : 3200);
+  toastKit(box.firstChild, () => { clearTimeout(toast.timer); box.innerHTML = ''; });
 }
+
+// ---------- every toast can be closed (×) or moved ----------
+// Drag it aside and it stays there, for this toast and the next ones (remembered on this device); flick it
+// sideways to dismiss it. Closing a toast with Undo ends its Undo window, as its timer running out does.
+const TOAST_AT = 'atelier.toastAt';
+function toastAt() { try { const v = JSON.parse(localStorage.getItem(TOAST_AT)); return v && Number.isFinite(v.x) && Number.isFinite(v.y) ? v : null; } catch { return null; } }
+function placeToasts() {
+  const box = $('toasts'), at = toastAt();
+  if (!box) return;
+  box.style.translate = at ? `${at.x}px ${at.y}px` : '';
+  if (!at || !box.firstChild) return;
+  // Keep it on screen after a rotation or a smaller window.
+  const r = box.getBoundingClientRect(), x = Math.min(Math.max(at.x, at.x - r.left + 4), at.x + innerWidth - r.right - 4), y = Math.min(Math.max(at.y, at.y - r.top + 4), at.y + innerHeight - r.bottom - 4);
+  if (x !== at.x || y !== at.y) box.style.translate = `${x}px ${y}px`;
+}
+function toastKit(t, close) {
+  if (!t || t.dataset.kit) return;
+  t.dataset.kit = '1';
+  t.insertAdjacentHTML('beforeend', `<button class="toast-close" type="button" aria-label="Close" title="Close">${I('x')}</button>`);
+  t.querySelector('.toast-close').addEventListener('click', e => { e.stopPropagation(); close(); });
+  placeToasts();
+  const box = $('toasts');
+  let d = null;
+  t.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button, a')) return;
+    const at = toastAt() || { x: 0, y: 0 }, r = box.getBoundingClientRect();
+    d = { id: e.pointerId, sx: e.clientX, sy: e.clientY, at, r, moved: false, last: [{ x: e.clientX, t: performance.now() }] };
+    try { t.setPointerCapture(e.pointerId); } catch { /* not a live pointer */ }
+  });
+  t.addEventListener('pointermove', e => {
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < 6) return;
+    d.moved = true; t.classList.add('is-dragging');
+    const x = Math.min(Math.max(d.at.x + dx, d.at.x - d.r.left), d.at.x + innerWidth - d.r.right);
+    const y = Math.min(Math.max(d.at.y + dy, d.at.y - d.r.top), d.at.y + innerHeight - d.r.bottom);
+    d.x = x; d.y = y;
+    box.style.translate = `${x}px ${y}px`;
+    d.last.push({ x: e.clientX, t: performance.now() }); if (d.last.length > 5) d.last.shift();
+  });
+  const end = e => {
+    if (!d || e.pointerId !== d.id) return;
+    const was = d; d = null;
+    t.classList.remove('is-dragging');
+    if (!was.moved) return;
+    const a = was.last[0], b = was.last[was.last.length - 1], v = (b.x - a.x) / Math.max(1, b.t - a.t);
+    if (e.type === 'pointerup' && Math.abs(v) > 0.7) {
+      // A flick: it flies off that way and closes; the next toast comes back where it was.
+      box.style.translate = `${was.at.x}px ${was.at.y}px`;
+      t.style.transition = 'transform 160ms ease-in, opacity 160ms ease-in';
+      t.style.transform = `translateX(${Math.sign(v) * innerWidth}px)`; t.style.opacity = '0';
+      setTimeout(close, 150);
+      return;
+    }
+    try { localStorage.setItem(TOAST_AT, JSON.stringify({ x: Math.round(was.x), y: Math.round(was.y) })); } catch { /* this device only */ }
+  };
+  t.addEventListener('pointerup', end); t.addEventListener('pointercancel', end);
+  // Double-click (or double-tap) puts toasts back in their usual place.
+  t.addEventListener('dblclick', e => { if (e.target.closest('button, a')) return; try { localStorage.removeItem(TOAST_AT); } catch { /* fine */ } placeToasts(); });
+}
+addEventListener('resize', () => { if ($('toasts')?.firstChild) placeToasts(); });
+
+// ---------- the mic: talk instead of typing, in any text box ----------
+// Parakeet runs on the PC (lib/stt.mjs); the browser records, cuts the speech where you pause, and sends each
+// piece. While you talk the box shows what it has heard so far; when you pause, that piece is replaced by the
+// tidied version (stutters, "um"s and "no wait, …" changes of mind taken out). Press the mic again, or Escape,
+// to stop. On a computer the whole dictation is one Ctrl+Z.
+const Mic = (() => {
+  const SR = 16000, PAUSE_MS = 900, MAX_S = 25;
+  let cur = null;
+  const coarse = matchMedia('(pointer: coarse)');
+  const target = s => (s.id && document.getElementById(s.id)) || (s.ta.isConnected ? s.ta : null);
+  const btnFor = ta => ta?.nextElementSibling?.classList.contains('mic') ? ta.nextElementSibling : null;
+
+  function place(ta, b) {
+    if (!ta.isConnected || !b.isConnected) return;
+    b.style.left = `${ta.offsetLeft + ta.offsetWidth - b.offsetWidth - 6}px`;
+    b.style.top = `${ta.offsetTop + ta.offsetHeight - b.offsetHeight - 6}px`;
+  }
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => { const b = btnFor(e.target); if (b) place(e.target, b); })) : null;
+
+  function attach() {
+    document.querySelectorAll('textarea:not([data-mic])').forEach(ta => {
+      ta.dataset.mic = '1';
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'mic'; b.innerHTML = `${I('mic', 'mic-on')}${I('stop', 'mic-off')}`;
+      b.setAttribute('aria-label', 'Speak instead of typing'); b.title = 'Speak instead of typing';
+      ta.classList.add('has-mic'); ta.parentElement.classList.add('mic-host');
+      ta.after(b);
+      place(ta, b); setTimeout(() => place(ta, b)); ro?.observe(ta);
+      b.addEventListener('pointerdown', e => e.preventDefault()); // keep the caret where it is
+      b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (cur && target(cur) === ta) stop(); else start(ta); });
+      // The page redrew this box while you were talking: carry on into the new one.
+      if (cur && cur.id && ta.id === cur.id) { cur.ta = ta; mark(cur); show(cur); }
+    });
+  }
+
+  function mark(s, st = s.state) {
+    s.state = st;
+    const ta = target(s), b = btnFor(ta);
+    if (ta) {
+      ta.classList.toggle('is-dictating', st !== 'idle');
+      ta.readOnly = st !== 'idle' ? true : !!s.wasReadOnly;
+      if (!s.said()) ta.placeholder = st === 'warming' ? 'Getting the mic ready… you can start talking' : st === 'listening' ? 'Listening… speak now' : st === 'finishing' ? 'Writing it down…' : s.placeholder;
+      if (st === 'idle') ta.placeholder = s.placeholder;
+    }
+    if (b) {
+      b.classList.toggle('is-on', st !== 'idle'); b.dataset.state = st;
+      b.setAttribute('aria-pressed', String(st !== 'idle'));
+      b.setAttribute('aria-label', st === 'idle' ? 'Speak instead of typing' : 'Stop the mic'); b.title = b.getAttribute('aria-label');
+    }
+  }
+
+  async function send(pcm, final) {
+    const r = await fetch(`/api/stt${final ? '?final' : ''}`, { method: 'POST', credentials: 'same-origin', headers: { 'X-Atelier': '1', 'Content-Type': 'application/octet-stream' }, body: pcm.buffer });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(j.error || 'Speech to text failed.');
+    return j;
+  }
+  function down(x, rate) {
+    const r = rate / SR, n = Math.floor(x.length / r), out = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * r), b = Math.max(a + 1, Math.floor((i + 1) * r));
+      let sum = 0; for (let j = a; j < b; j++) sum += x[j];
+      out[i] = Math.max(-1, Math.min(1, sum / (b - a))) * 32767;
+    }
+    return out;
+  }
+  function join(chunks) {
+    const out = new Int16Array(chunks.reduce((a, c) => a + c.length, 0));
+    let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
+    return out;
+  }
+  const gap = (a, b) => a && b && !/\s$/.test(a) && !/^\s/.test(b) ? ' ' : '';
+
+  function show(s) {
+    const ta = target(s);
+    if (!ta) return;
+    const said = s.said(), pre = s.base.slice(0, s.start), post = s.base.slice(s.end);
+    ta.value = pre + gap(pre, said) + said + gap(said, post) + post;
+    const caret = (pre + gap(pre, said) + said).length;
+    try { ta.setSelectionRange(caret, caret); } catch { /* not focusable */ }
+    ta.scrollTop = ta.scrollHeight;
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function partial(s) {
+    const seg = s.seg;
+    if (!seg || s.busy) return;
+    s.busy = true; s.lastPartial = performance.now();
+    send(join(seg.chunks)).then(j => { if (!seg.final && j.text) { seg.text = j.text; if (cur === s || s.state === 'finishing') show(s); } }).catch(() => {}).finally(() => { s.busy = false; });
+  }
+  function closeSeg(s) {
+    const seg = s.seg;
+    s.seg = null; s.silent = 0; s.pre = [];
+    if (!seg) return;
+    const audio = join(seg.chunks); seg.chunks = null;
+    if (seg.voiced < 250) { s.segs.splice(s.segs.indexOf(seg), 1); return; } // a click or a cough
+    s.chain = Promise.all([s.chain, s.warm]).then(() => send(audio, true)).then(j => { seg.final = true; seg.text = j.text; show(s); }).catch(e => { seg.final = true; s.error = e.message; });
+  }
+
+  async function start(ta) {
+    if (cur) await stop();
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
+      return toast('The browser only lets the mic work on a secure address. On your phone, open the dashboard’s https:// address.', { error: true });
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { return toast(e.name === 'NotAllowedError' ? 'The browser blocked the mic. Allow it for this site, then press the mic again.' : 'No mic found on this device.', { error: true }); }
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+    const s = {
+      ta, id: ta.id, stream, ctx, src, proc, rate: ctx.sampleRate, base: ta.value,
+      start: ta.selectionStart ?? ta.value.length, end: ta.selectionEnd ?? ta.value.length,
+      placeholder: ta.placeholder, wasReadOnly: ta.readOnly,
+      segs: [], seg: null, pre: [], floor: 0.004, silent: 0, busy: false, lastPartial: 0, ready: false, chain: Promise.resolve(),
+    };
+    // Dictating into a box you haven't clicked in: add to the end of what's there.
+    if (document.activeElement !== ta) s.start = s.end = ta.value.length;
+    s.said = () => s.segs.map(g => g.text).filter(Boolean).join(' ');
+    cur = s;
+    mark(s, 'warming');
+    s.warm = fetch('/api/stt?warm', { method: 'POST', credentials: 'same-origin', headers: { 'X-Atelier': '1' } })
+      .then(r => r.json()).then(j => { if (j.error) throw new Error(j.error); s.ready = true; if (cur === s) mark(s, 'listening'); });
+    s.warm.catch(e => { if (cur === s) { toast(e.message, { error: true }); stop(true); } });
+    proc.onaudioprocess = e => {
+      const x = e.inputBuffer.getChannelData(0), pcm = down(x, s.rate), ms = x.length / s.rate * 1000;
+      let sum = 0; for (let i = 0; i < x.length; i += 4) sum += x[i] * x[i];
+      const rms = Math.sqrt(sum / (x.length / 4)), speech = rms > Math.max(0.01, s.floor * 3);
+      if (!speech) s.floor = s.floor * 0.9 + Math.min(rms, 0.05) * 0.1;
+      btnFor(target(s))?.style.setProperty('--lvl', Math.min(1, rms * 14).toFixed(2));
+      if (!s.seg) {
+        s.pre = [...s.pre.slice(-2), pcm];
+        if (!speech) return;
+        s.seg = { chunks: s.pre, text: '', final: false, voiced: ms }; s.pre = []; s.silent = 0; s.segs.push(s.seg);
+        return;
+      }
+      s.seg.chunks.push(pcm);
+      if (speech) { s.silent = 0; s.seg.voiced += ms; } else s.silent += ms;
+      const len = s.seg.chunks.reduce((a, c) => a + c.length, 0) / SR;
+      if (s.silent >= PAUSE_MS || len >= MAX_S) closeSeg(s);
+      else if (s.ready && !s.busy && performance.now() - s.lastPartial > 600 && s.seg.voiced > 300) partial(s);
+    };
+    src.connect(proc); proc.connect(ctx.destination);
+  }
+
+  async function stop(quiet) {
+    const s = cur;
+    if (!s) return;
+    cur = null;
+    s.proc.onaudioprocess = null;
+    try { s.src.disconnect(); s.proc.disconnect(); } catch { /* already */ }
+    s.stream.getTracks().forEach(t => t.stop());
+    s.ctx.close().catch(() => {});
+    closeSeg(s);
+    mark(s, 'finishing');
+    await s.chain.catch(() => {});
+    const ta = target(s), said = s.said();
+    mark(s, 'idle');
+    if (s.error && !quiet) toast(s.error, { error: true });
+    if (!ta) return;
+    // Put it in as one edit, so one Ctrl+Z takes the whole dictation back out.
+    const pre = s.base.slice(0, s.start), post = s.base.slice(s.end), ins = said ? gap(pre, said) + said + gap(said, post) : '';
+    ta.value = s.base;
+    if (ins) {
+      let done = false;
+      if (!coarse.matches) { ta.focus(); ta.setSelectionRange(s.start, s.end); try { done = document.execCommand('insertText', false, ins); } catch { done = false; } }
+      if (!done || ta.value === s.base) { ta.value = s.base; ta.setRangeText(ins, s.start, s.end, 'end'); }
+    }
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  new MutationObserver(() => { if (attach.q) return; attach.q = true; queueMicrotask(() => { attach.q = false; attach(); }); }).observe(document.body, { childList: true, subtree: true });
+  attach();
+  document.addEventListener('keydown', e => { if (cur && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop(); } }, true);
+  addEventListener('hashchange', () => { if (cur && !target(cur)) stop(true); });
+  addEventListener('pagehide', () => { if (cur) stop(true); });
+  return { stop, get on() { return !!cur; } };
+})();
 
 // ---------- the old screens' actions (unchanged names and arguments) ----------
 document.addEventListener('click', async e => {
