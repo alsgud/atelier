@@ -70,8 +70,9 @@ const planWords = (plan, pace) => {
     if (!x) return null;
     const used = `${x.used}% used`;
     const mid = !stop ? '' : x.used < stop ? `Atelier stops at ${stop}%, so at least ${100 - stop}% stays yours. ` : `Atelier has stopped at ${stop}%, so the rest is yours. `;
-    const rest = `${mid}Resets ${when(x.resetsAt)}.`;
-    return { used, rest, line: `${name}: ${used}. ${rest}`, brief: `${name} ${x.used}% · resets ${when(x.resetsAt)}` };
+    // Claude reports no 5-hour window on this plan: Atelier measures it, and it rolls rather than resets.
+    const rest = x.measured ? `${mid}Measured by Atelier: $${Math.round(x.spent)} of $${x.window} in the last 5 hours. It rolls, so room comes back as older work drops out.` : `${mid}Resets ${when(x.resetsAt)}.`;
+    return { used, rest, line: `${name}: ${used}. ${rest}`, brief: x.measured ? `${name} ${x.used}% · last 5 hours` : `${name} ${x.used}% · resets ${when(x.resetsAt)}` };
   };
   const five = one('5‑hour', plan?.fiveHour, Number(pace?.fiveHour) || 0, resetSoon), week = one('Week', plan?.sevenDay, Number(pace?.sevenDay) || 0, resetAt);
   // the top bar's short form says "used" once, so at 360 it stays one line: "Plan used: week 3%, 5‑hour 31%"
@@ -2307,7 +2308,7 @@ const Settings = (() => {
         <div class="s-meters">${meter('5‑hour window', plan.fiveHour, pw.five ? `${esc(pw.five.rest)}${upd}` : 'Shows after the first run')}${meter('This week', plan.sevenDay, pw.week ? esc(pw.week.rest) : 'Shows after the first run')}</div>
         <p class="field-help s-spent">Atelier spent <b class="num">${money(C?.spentToday)}</b> today so far${C?.working ? `, including work still running; ${C.working} agent${C.working === 1 ? ' is' : 's are'} still working, so it will rise` : ''}. <span class="num">${tokens.toFixed(1)}</span> M tokens. API-equivalent cost, not a bill.</p>
         ${holding}
-        ${amount('fiveHour', 'Pause Atelier at this much of the 5‑hour window', pace.fiveHour, '%', 'New work waits until the window resets. Running tasks finish.')}
+        ${amount('fiveHour', 'Pause Atelier at this much of the 5‑hour window', pace.fiveHour, '%', plan.fiveHour?.measured ? `New work waits until the last 5 hours drop back under it. Running tasks finish. 100% is $${plan.fiveHour.window} of work.` : 'New work waits until the window resets. Running tasks finish.')}
         ${amount('sevenDay', 'Pause Atelier at this much of the week', pace.sevenDay, '%', 'Atelier stops there, so the rest of the week stays yours.')}
         <label class="f-switch"><span>Spread work evenly over the week<small>Holds work when today has used more than its share.</small></span><input type="checkbox" name="spread"${pace.spread ? ' checked' : ''} data-say="Spread work evenly"></label>`,
         'Shared by every project, and by your own chats and Claude Code sessions. Atelier paces itself so the plan lasts.'],
