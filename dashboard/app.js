@@ -2420,9 +2420,12 @@ const Settings = (() => {
         <div class="s-meters">${meter('This week', plan.sevenDay, pw.week ? `${esc(pw.week.rest)}${upd}` : 'Shows after the first run')}</div>
         <p class="field-help s-spent">Atelier spent <b class="num">${money(C?.spentToday)}</b> today so far${C?.working ? `, including work still running; ${C.working} agent${C.working === 1 ? ' is' : 's are'} still working, so it will rise` : ''}. <span class="num">${tokens.toFixed(1)}</span> M tokens. API-equivalent cost, not a bill.</p>
         ${holding}
+        <label class="f-switch"><span>Hold work to save the plan<small>Off: no team is ever paused for plan usage. The numbers below stay, ready for when it's back on.</small></span><input type="checkbox" name="pacing"${pace.enabled !== false ? ' checked' : ''} data-say="Hold work to save the plan"></label>
+        <div class="s-pace"${pace.enabled === false ? ' hidden' : ''}>
         ${amount('fiveHour', 'Pause Atelier at this much of the 5‑hour window', pace.fiveHour, '%', plan.fiveHour?.measured ? `New work waits until the last 5 hours drop back under it. Running tasks finish. 100% is $${plan.fiveHour.window} of work.` : 'New work waits until the window resets. Running tasks finish.')}
         ${amount('sevenDay', 'Pause Atelier at this much of the week', pace.sevenDay, '%', 'Atelier stops there, so the rest of the week stays yours.')}
-        <label class="f-switch"><span>Spread work evenly over the week<small>Holds work when today has used more than its share.</small></span><input type="checkbox" name="spread"${pace.spread ? ' checked' : ''} data-say="Spread work evenly"></label>`,
+        <label class="f-switch"><span>Spread work evenly over the week<small>Holds work when today has used more than its share.</small></span><input type="checkbox" name="spread"${pace.spread ? ' checked' : ''} data-say="Spread work evenly"></label>
+        </div>`,
         'Shared by every project, and by your own chats and Claude Code sessions. Atelier paces itself so the plan lasts.'],
       ['look', 'Appearance', `<fieldset class="f-sec"><legend class="sr-only">Theme</legend><div class="f-row3">${Object.entries(THEME).map(([k, v]) => radio('theme', k, v, '', themePick())).join('')}</div></fieldset>`,
         'Kept in this browser only.'],
@@ -2559,6 +2562,13 @@ const Settings = (() => {
       const was = store.get('atelier-theme');
       setTheme(t.value);
       return toastUndo(`Saved on this device. Appearance: ${THEME[t.value]}`, () => { setTheme(was); const r = document.querySelector(`.sets input[name="theme"][value="${themePick()}"]`); if (r) r.checked = true; });
+    }
+    if (t.name === 'pacing') {
+      const on = t.checked, box = document.querySelector('.sets .s-pace'), show = v => { if (box) box.hidden = !v; };
+      const back = () => { t.checked = !on; show(!on); };
+      show(on);
+      if (await save(t, { action: 'pace', enabled: on }, back)) toastUndo(`Saved. Hold work to save the plan: ${on ? 'on' : 'off'}`, () => { back(); save(t, { action: 'pace', enabled: !on }, () => { t.checked = on; show(on); }); });
+      return;
     }
     if (t.name === 'spread') {
       const on = t.checked, back = () => { t.checked = !on; };

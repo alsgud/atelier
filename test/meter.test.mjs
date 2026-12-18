@@ -49,3 +49,13 @@ test('off without a window size, and Claude’s own 5-hour figure wins when it h
   fs.writeFileSync(path.join(process.env.ATELIER_HOME, 'limits.json'), JSON.stringify({ five_hour: { used_percentage: 12, resets_at: Date.now() / 1000 + 3600 }, saved_at: Date.now() / 1000 }));
   assert.equal(limits.snapshot().five_hour.used_percentage, 12);
 });
+
+test('with plan limits off nothing is held, and turning them back on holds again', () => {
+  const now = Date.now() / 1000;
+  fs.writeFileSync(path.join(process.env.ATELIER_HOME, 'limits.json'), JSON.stringify({ five_hour: { used_percentage: 99, resets_at: now + 3600 }, seven_day: { used_percentage: 99, resets_at: now + 86400 }, saved_at: now }));
+  cfg({ fiveHour: 50, sevenDay: 50, spread: true, enabled: false });
+  assert.equal(limits.waitUntil(), 0);
+  assert.match(limits.describe(), /plan limits off/);
+  cfg({ fiveHour: 50, sevenDay: 50, spread: true, enabled: true });
+  assert.ok(limits.waitUntil() > now);
+});

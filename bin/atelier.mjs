@@ -69,7 +69,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier clean <id>                   remove a finished task's worktree (branch stays)
   atelier tidy [--all] [--dry-run]     remove landed tasks' worktrees and branches (here and on GitHub); --all includes the backlog
   atelier events [--unseen] [--mark] [--since MIN]
-  atelier limits                       last known plan usage
+  atelier limits [on|off]              last known plan usage; on/off: whether Atelier holds work for the plan
   atelier cloud <id>                   print the prompt to start this task as a cloud session
   atelier open                         open the dashboard (starts it if needed)
   atelier new <name> [--roster team|pair|game] [--ship merge|pr] [--no-github]   create a project from scratch
@@ -148,7 +148,12 @@ async function main() {
     case 'clean': return clean(need(0, 'id'));
     case 'tidy': return tidyCmd();
     case 'events': return printEvents();
-    case 'limits': return console.log(limits.describe());
+    case 'limits': {
+      const v = args[0];
+      if (v === 'on' || v === 'off') owner.setPace(undefined, undefined, undefined, v === 'on');
+      else if (v) throw new Error('usage: atelier limits [on|off]');
+      return console.log(limits.describe());
+    }
     case 'cloud': return cloud(need(0, 'id'));
     case 'foreman': return foreman();
     case 'dashboard': return dashboardCmd();
