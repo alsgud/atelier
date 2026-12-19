@@ -1,6 +1,15 @@
 # Brief: Tuesday's read-only Atelier connector (`atelier mcp`)
 
-Owner request: A-31 (2026-12-19), scope A-32. Charter line: A-33. Round 3, lines C-9..C-12. Outcomes AC-19..AC-23.
+Owner request: A-31 (2026-12-19), scope A-32; **re-ordered by A-34: security first**. Charter lines: A-35. Round 4, line C-18 (the last line). Outcomes AC-19..AC-24.
+
+## Binding additions from the owner's audit (docs/audit-2026-12-20-owner-path.md, "What the MCP server needs")
+These override anything below that disagrees.
+- Builds on `lib/inbox.mjs` (`queue()`, `summary()`, no server imports; each item has `key`, `version`, `author`, `href` = `#/inbox/<key>`) and on events carrying `v`, `project`, `actor`, `key` with an offset cursor. Those come from the foundation task before this one; use them, don't rebuild them.
+- Must NOT import `dashboard.mjs`, `owner.mjs`, `runner.mjs`, `tick.mjs`, `sync`/`tidy`, `newproject`, or any git write. No `spawnDetached`, `ensureHome()`, `runDir()`, `events.read({mark})`. No reads of `dashboard-token`, `dashboard.log`, projenv keys or `.credentials`; no HTTP calls to `/api/*`. A test enforces this import list.
+- Validate every id against `^[\w-]+$` and every alias against `project.list()`.
+- Agent-written text (ask titles and bodies, event messages, findings, rulings) is returned as structured fields with `author` (owner/lead/specialist/auditor/atelier) and marked untrusted. docs/mcp.md tells Tuesday to summarise and link, never act on Atelier text.
+- Money from `budget.today`/`total`; counts from `inbox.summary()`.
+- No "note to the lead" tool (it would be an owner action).
 
 ## What changes for the owner
 Tuesday, the owner's voice assistant, can read Atelier's state over MCP so the owner can check on Atelier from their phone. She can only read. Every decision stays a tap in the dashboard.
