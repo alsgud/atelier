@@ -66,6 +66,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
 
   atelier show <id>                    card, recent progress, open questions, last check
   atelier digest [--json]              phone-sized summary of everything (--json: what waits on you, as the Inbox has it)
+  atelier mcp [--port N] [--url U]     read-only MCP server on stdio for Tuesday (docs/mcp.md)
   atelier tick                         reconcile and start queued tasks
   atelier answer <id> "<text>"         answer the agent's question and requeue it
   atelier extend <id> [--iterations N] [--hours H]   more budget, requeue
@@ -90,7 +91,8 @@ const [cmd, ...rest] = process.argv.slice(2);
 const { flags, args } = parseArgs(rest);
 
 try {
-  ensureHome();
+  // `atelier mcp` only reads: it must not create ~/.atelier's folders or config either (lib/mcp.mjs).
+  if (cmd !== 'mcp') ensureHome();
   await main();
 } catch (err) {
   console.error(`atelier: ${err.message}`);
@@ -143,6 +145,7 @@ async function main() {
     case 'close': return close();
     case 'show': return show(need(0, 'id'));
     case 'digest': return digest();
+    case 'mcp': return mcpCmd();
     case 'tick': { const r = tick(); if (r.skipped) console.log(r.skipped); else if (!r.changes.length) console.log('no changes'); return; }
     case 'run': return run(need(0, 'id'));
     case 'answer': return answer(need(0, 'id'), args.slice(1).join(' ') || flags.text);
@@ -289,6 +292,13 @@ function show(id) {
   console.log(`--- decisions ---\n${tail('DECISIONS.md', 15)}\n`);
   console.log(`--- questions ---\n${tail('QUESTIONS.md', 20)}\n`);
   console.log(`--- last check ---\n${tail('last-check.txt', 15)}`);
+}
+
+// Tuesday's read-only connector. It runs lib/mcp.mjs in its own process: this file loads the runner, the scheduler
+// and owner.mjs at the top, and the process that answers Tuesday must never load those (audit 2026-12-20).
+function mcpCmd() {
+  const r = spawnSync(process.execPath, [path.join(PKG, 'lib', 'mcp.mjs'), ...(flags.port ? ['--port', String(flags.port)] : []), ...(typeof flags.url === 'string' ? ['--url', flags.url] : [])], { stdio: 'inherit', windowsHide: true, env: { ...process.env, ATELIER_NO_TICK: '1' } });
+  process.exit(r.status ?? 1);
 }
 
 // What's waiting on the owner is lib/inbox.mjs's queue, the dashboard Inbox's own (audit 2026-12-20, finding 9):
