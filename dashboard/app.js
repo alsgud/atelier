@@ -1417,14 +1417,14 @@ function renderLogin() {
   document.body.innerHTML = `<main class="l-wrap" id="main"><form class="l-card" method="post" action="/login" novalidate>
     <span class="l-mark">${markN1(40)}</span>
     <h1>Sign in to Atelier</h1>
-    <p class="l-lede">On your PC, open Settings and choose <b>Add a device</b> to get a 6-digit code. You do this once on each device.</p>
+    <p class="l-lede">On your PC, run <code>atelier open</code> in your own terminal and paste the key it shows. On a phone, use a 6-digit code from <b>Settings &gt; Devices &gt; Add a device</b> on a device that’s already signed in.</p>
     <div class="field">
       <label class="field-label" for="token">Code or access token</label>
       <input class="input" id="token" name="token" type="password" autocomplete="current-password" spellcheck="false" required aria-describedby="t-help" autofocus>
       <span class="field-help" id="t-help">It stays signed in on this device until 30 days after you last use it.</span>
     </div>
     <button class="btn btn-primary l-go" type="submit">Sign in</button>
-    <p class="l-note">Signed in here before? Sign in once more: each device now has its own sign-in, which you can end from Settings.</p>
+    <p class="l-note">Signed in here before? Sign in once more the same way: each device now has its own sign-in, which you can end from Settings.</p>
   </form></main>`;
   document.body.insertAdjacentHTML('afterbegin', `<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICON.alert}</symbol></svg>`);
   const f = document.querySelector('form'), inp = $('token'), b = f.querySelector('.l-go');

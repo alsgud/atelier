@@ -7,7 +7,9 @@
 # Safe to run twice: what's already set up is left as it is. It never prompts. -DryRun only reads and says what
 # it would do. -Port picks another dashboard port (the view port is always the next one).
 param([switch]$DryRun, [int]$Port = 4747)
-$ErrorActionPreference = 'Stop'
+# Continue, not Stop: under Windows PowerShell 5.1 'Stop' turns any stderr line from tailscale into a raw red
+# error, so the plain messages below would never show. Failures are read from $LASTEXITCODE instead.
+$ErrorActionPreference = 'Continue'
 
 $ts = (Get-Command tailscale -ErrorAction SilentlyContinue).Source
 if (-not $ts) { $ts = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe' }

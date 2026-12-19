@@ -1064,7 +1064,7 @@ async function openCmd() {
   // The sign-in key only to the owner's own terminal (audit 2026-12-20, finding 1): an agent's shell, or a log this
   // output is piped to, never sees it.
   if (process.stdout.isTTY && process.stdin.isTTY) console.log(`sign-in key (enter it once on this PC's browser): ${token()}`);
-  else console.log('The sign-in key is shown only when you run `atelier open` in your own terminal. A signed-in device can add another from Settings > Devices.');
+  else console.log('The sign-in key is shown only when you run `atelier open` in your own terminal (PowerShell or Windows Terminal: Git Bash\'s window doesn\'t count as one). A signed-in device can add another from Settings > Devices.');
   const ts = !flags.lan && !flags['no-tailscale'] && phoneAddress(port);
   if (ts) console.log(`on your phone, anywhere (Tailscale on): ${ts}`);
   // ATELIER_NO_BROWSER=1: a test's `atelier open`, so nothing opens on the owner's screen.

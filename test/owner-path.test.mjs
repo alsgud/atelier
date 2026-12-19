@@ -586,3 +586,12 @@ test('view-port links expire: a signature lasts 12 to 24 hours, for its own scop
   assert.equal((await at(dashboard.viewSig('task:ev1', t0 - 25 * h))).status, 404);
   assert.equal((await at(permanent)).status, 404);
 });
+
+// With the key gone from the banner and every old cookie refused, the first sign-in page is where the owner learns
+// how to get back in: it must say so before any failed attempt, not only in the error after one.
+test('the sign-in page says where the key comes from before any attempt: `atelier open` in your own terminal', () => {
+  const src = fs.readFileSync(new URL('../dashboard/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const lede = src.slice(src.indexOf('function renderLogin'), src.indexOf("document.body.insertAdjacentHTML('afterbegin'", src.indexOf('function renderLogin')));
+  assert.match(lede, /<p class="l-lede">[^]*atelier open[^]*own terminal[^]*<\/p>/);
+  assert.match(lede, /Add a device/, 'and how a phone signs in');
+});
