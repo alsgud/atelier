@@ -186,7 +186,7 @@ const ITEM_TYPE = {
 const typeOf = q => {
   if (q.kind === 'ask') return q.ask?.reply ? (q.ask.run?.state === 'done' ? 'review' : 'fyi') : { approval: 'decide', question: 'answer', feedback: 'review' }[q.ask?.kind] || 'fyi';
   return { gate: 'decide', charter: 'decide', 'charter-tampered': 'problem', criterion: 'decide', criteria: 'decide', plan: 'decide', dial: 'decide', screen: 'decide', checklist: 'decide',
-    question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi' }[q.kind] || 'fyi';
+    question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi', 'gate-reopen': 'decide', holdout: 'decide', 'run-change': 'fyi' }[q.kind] || 'fyi';
 };
 const shortDay = d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const roundFacts = r => `<dl class="m-facts"><div><dt>Ready for you by</dt><dd>${esc(shortDay(r.by))}</dd></div><div><dt>Costs about</dt><dd class="num">$${esc(r.cost)}${r.spent ? ` · $${esc(r.spent)} so far` : ''}</dd></div><div><dt>Whole project done by</dt><dd>${esc(shortDay(r.finish))}</dd></div></dl>`;
@@ -849,6 +849,32 @@ const Inbox = (() => {
           dock: { primary: 'Restart the Claude app', hint: 'Ends only the Claude app, then opens it again. Leads and tasks keep running.',
             send: () => ({ action: 'claude-app-fix' }),
             done: 'Restarted. The app opens in a few seconds.', toast: 'Restarted the Claude app.', log: 'Restarted the stuck Claude app' } };
+      // Only the owner reopens an approved phase or replaces the hidden tests; an agent's request waits here (audit 2026-12-20, finding 3).
+      case 'gate-reopen':
+        return { ...base, glyph: 'log', kind: `${cap1(q.phase)} gate`, short: `reopen ${q.phase}`, title: `${cap1(q.by || 'The lead')} asks to reopen the ${q.phase} for ${a}`,
+          body: () => `${quote(esc(q.why || ''), esc(cap1(q.by || 'the lead')))}
+            <p class="lede">You approved the ${esc(q.phase)}, so its documents are frozen and the team builds on them. Reopening lets the lead change them again. It stays approved until you decide.</p>`,
+          dock: { note: 'Say why, in your own words', required: 'Say in a few words why you reopen it. It goes to the lead.', primary: `Reopen ${q.phase}`, secondary: 'Keep it approved',
+            send: (w, note) => w === 'secondary' ? { action: 'gate-reopen', project: a, phase: q.phase, verdict: 'keep', note } : { action: 'gate-reopen', project: a, phase: q.phase, verdict: 'reopen', quote: note },
+            done: `Reopened. The lead can change the ${q.phase} again.`, toast: `Reopened the ${q.phase} for ${a}.`, log: `Reopened the ${q.phase} for ${a}`,
+            alt: { done: 'Kept. It stays approved and frozen.', toast: `Kept the ${q.phase} approved.`, log: `Kept the ${q.phase} for ${a} approved` } } };
+      case 'holdout':
+        return { ...base, glyph: 'proof', kind: 'Hidden tests', short: 'hidden tests', title: `${cap1(q.by || 'The lead')} asks to ${q.replaces ? 'replace' : 'set'} ${a}’s hidden tests`,
+          body: () => `<p class="lede">Hidden tests check the team’s work, and no specialist can read them. ${q.replaces ? 'These replace the ones you have now.' : 'There are none yet.'} What you approve is stored exactly as listed; if a file changes first, you’re asked again.</p>
+            <dl class="facts"><dt>Who asked</dt><dd>${esc(cap1(q.by || 'the lead'))}</dd><dt>Files</dt><dd>${esc(String((q.files || []).length))}</dd><dt>When</dt><dd>${esc(longAgo(q.at))}</dd></dl>
+            <details class="details"><summary>${I('chevron-down')}The files and how they run</summary><div class="details-body"><ul class="olist">${(q.files || []).map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul><span>Runs as <code>${esc(q.command || '')}</code></span></div></details>`,
+          dock: { primary: q.replaces ? 'Replace the hidden tests' : 'Store the hidden tests', secondary: 'Keep what’s there',
+            send: w => ({ action: 'holdout', project: a, verdict: w === 'secondary' ? 'decline' : 'approve' }),
+            done: 'Stored. They check the team’s work from now on.', toast: `Stored ${a}’s hidden tests.`, log: `Stored ${a}’s hidden tests`,
+            alt: { done: 'Kept. Nothing changed.', toast: 'Kept the hidden tests as they are.', log: `Kept ${a}’s hidden tests` } } };
+      case 'run-change': {
+        const none = '<span class="faint">nothing</span>';
+        return { ...base, glyph: 'log', kind: 'How tasks run', short: 'change',
+          body: () => `<p class="lede">${esc(cap1(q.byLabel || 'the lead'))} changed ${esc({ suite: 'the tests that decide when work is done', setup: 'the command each new task runs first', runenv: 'the settings every task gets', role: 'which files each role may change' }[q.what] || 'how tasks run')} for ${A}. Nothing to decide; undo it with the lead if it’s wrong.</p>
+            <div class="diff" role="group" aria-label="What changed"><p class="diff-old"><span class="sr-only">Before: </span>${q.from ? `<code>${esc(q.from)}</code>` : none}</p><p class="diff-new"><span class="sr-only">Now: </span>${q.to ? `<code>${esc(q.to)}</code>` : none}</p></div>
+            <p class="faint" style="margin:0;font-size:var(--text-sm)">${esc(cap1(longAgo(q.at) || ''))}</p>`,
+          dock: { primary: 'Got it', send: () => ({ action: 'run-change-seen', project: a, id: q.id }), done: 'Noted.', toast: 'Noted.', log: `Noted: ${q.title}` } };
+      }
       case 'screen-notice':
         return { ...base, glyph: 'screen', kind: 'Notice', short: 'notice',
           body: () => `<p class="lede">${q.closed ? `The ${esc(q.role)} opened a window on your screen without asking. Atelier closed it straight away and told the agent to work without the screen.` : `The ${esc(q.role)} opened a window on your screen, as you allowed.`}</p>
@@ -2020,7 +2046,10 @@ function eventWords(e, alias) {
     // the runner's reason decides the sentence; anything but running out of room is a block it handed over
     case 'needs-lead': return S(/^used all\b/.test(m) ? 'Used all its tries. The lead decides what happens next' : /^used the\b.*time limit/.test(m) ? 'Reached its time limit. The lead decides what happens next' : /^reached its\b.*budget/.test(m) ? 'Reached its budget. The lead decides what happens next' : 'Stuck, so it was handed to the lead', '', m);
     case 'failed': return /cancelled by owner/.test(m) ? S('You cancelled it') : /cancelled by the lead/.test(m) ? S('The lead cancelled it') : S('It failed', '', m);
-    case 'holdout': return S('Hidden tests were set', '', m);
+    case 'holdout': return S(/by owner/.test(m) ? (/kept/.test(m) ? 'You kept the hidden tests' : 'You set the hidden tests') : 'Hidden tests were set', '', m);
+    case 'holdout-request': return S('The lead asks you to set hidden tests', '', m);
+    case 'gate-reopen-request': x = m.match(/^(\w+):/); return S(x ? `The lead asks you to reopen the ${x[1]}` : 'The lead asks you to reopen a phase', '', m);
+    case 'run-change': return S(cap1(m.replace(/:.*$/s, '')), '', m);
     case 'test-touch': return S('It changed existing tests', '', m);
     case 'evidence': return /^no proof/.test(m) ? S(`It said it was done, but its proof was ${/older/.test(m) ? 'out of date' : 'missing'}`, '', m) : S('It showed its work', '', m);
     case 'ownership': x = m.match(/(\d+) file/); return S(`Atelier undid ${x ? `${x[1]} edit${x[1] === '1' ? '' : 's'}` : 'edits'} outside its own files`, '', m);

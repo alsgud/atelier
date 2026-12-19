@@ -2,6 +2,9 @@
 // only what the owner saw. Covers assertOwner and asOwner (refusal outside the owner's context, never across an
 // await), /api/action sign-in and its X-Atelier header, Inbox versions (a mismatch is refused and changes nothing; a
 // gate merges the commit that was reviewed; an ask runs only the command that was read) and the stale-link notice.
+// And the CLI's owner actions (finding 3), run as real agent shells (no terminal, the lead's or a builder's env):
+// `holdout set` and `gate reopen` become Inbox requests only the owner can grant, `answer` says who wrote it, and
+// changes to the suite, setup, run settings and roster show in the Inbox as plain lines.
 // Runs a real dashboard on a spare port in a throwaway ATELIER_HOME, with a throwaway git repo. Nothing it does
 // starts an agent: plan approvals (which wake the scheduler) are only ever refused here.
 //   node --test test/owner-path.test.mjs
@@ -12,6 +15,8 @@ import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-owner-'));
 process.env.ATELIER_HOME = path.join(root, 'home');
@@ -257,4 +262,165 @@ test('the Inbox draws the notice, not the first item, for an unknown key', () =>
   const src = fs.readFileSync(new URL('../dashboard/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.doesNotMatch(src, /L\.find\(y => y\.id === S\.open\) \|\| L\[0\]/, 'the old fallback is gone');
   assert.match(src, /const x = inboxPick\(L, S\.open\);\s*\n\s*if \(!x\) return [^\n]*staleNotice\(\)/);
+});
+
+// ---------- CLI owner actions: guarded, or labelled (finding 3) ----------
+
+const BIN = fileURLToPath(new URL('../bin/atelier.mjs', import.meta.url));
+// A real agent's shell: no terminal (spawnSync pipes stdio), this throwaway home, and the role's own env.
+const cli = (who, ...argv) => {
+  const env = { ...process.env, ATELIER_NO_TICK: '1' };
+  delete env.ATELIER_TASK; delete env.ATELIER_ROLE;
+  return spawnSync(process.execPath, [BIN, ...argv], { encoding: 'utf8', windowsHide: true, env: { ...env, ...who } });
+};
+const LEAD = { ATELIER_ROLE: 'lead' }, BUILDER = { ATELIER_ROLE: 'builder', ATELIER_TASK: 'bd1' }, BARE = {};
+const asAgent = fn => { process.env.ATELIER_TASK = 'someagent'; try { return fn(); } finally { delete process.env.ATELIER_TASK; } };
+const drafts = path.join(root, 'drafts');
+const storeFile = () => path.join(decisions.holdoutDir(ALIAS), 'holdout.json');
+// The dashboard answers from a read up to 5 s old, rebuilt at once after any action. A CLI change made in another
+// process doesn't count as one, so a refused no-op action stands in for the owner's next tap.
+const fresh = async () => { await post({ action: 'run-change-seen', project: ALIAS, id: 'nothing', version: 'x' }); };
+
+test('holdout set from an agent changes nothing: the hidden tests, and the folder they came from, stay as they are', async () => {
+  fs.mkdirSync(drafts, { recursive: true });
+  fs.writeFileSync(path.join(drafts, 'a.test.mjs'), 'test 1\n');
+  asAgent(() => assert.throws(() => owner.setHoldout(ALIAS, drafts, 'node --test .atelier-holdout'), /owner's decision/));
+  for (const who of [LEAD, BUILDER, BARE]) {
+    const r = cli(who, 'holdout', ALIAS, 'set', drafts, '--command', 'node --test .atelier-holdout');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /asked the owner to store 1 hidden test file/);
+    assert.ok(!fs.existsSync(storeFile()), 'nothing is stored');
+    assert.ok(fs.existsSync(path.join(drafts, 'a.test.mjs')), 'the source folder is never removed');
+  }
+  await fresh();
+  const q = await item('holdout');
+  assert.ok(q, 'the request waits in the Inbox');
+  assert.deepEqual(q.files, ['a.test.mjs']);
+  assert.equal(q.command, 'node --test .atelier-holdout');
+});
+
+test('holdout set checks its folder, and never removes anything outside the holdout store', () => {
+  const bad = (dir, why) => { const r = cli(LEAD, 'holdout', ALIAS, 'set', dir, '--command', 'x'); assert.notEqual(r.status, 0); assert.match(r.stderr, why); };
+  bad(path.join(root, 'nope'), /doesn't exist/);
+  const empty = path.join(root, 'empty'); fs.mkdirSync(empty, { recursive: true });
+  bad(empty, /holds no files/);
+  bad(project.dir(ALIAS), /outside Atelier’s holdout store/); // the store's own parent: copying it would swallow the store
+  // Even the owner can't point it at the project's state: it's refused before anything is touched.
+  const before = fs.readdirSync(project.dir(ALIAS)).sort();
+  assert.throws(() => owner.asOwner(() => owner.setHoldout(ALIAS, project.dir(ALIAS), 'x')), /outside Atelier’s holdout store/);
+  assert.deepEqual(fs.readdirSync(project.dir(ALIAS)).sort(), before);
+  assert.ok(fs.existsSync(path.join(drafts, 'a.test.mjs')));
+});
+
+test('the owner stores exactly the hidden tests they read: a file changed since is refused', async () => {
+  const seen = await item('holdout');
+  fs.writeFileSync(path.join(drafts, 'a.test.mjs'), 'test 1, quietly weakened\n');
+  const stale = await post({ action: 'holdout', project: ALIAS, verdict: 'approve', version: seen.version });
+  assert.equal(stale.status, 409);
+  assert.ok(!fs.existsSync(storeFile()), 'nothing stored after a refused approval');
+  const now = await item('holdout');
+  assert.notEqual(now.version, seen.version);
+  const noVersion = await post({ action: 'holdout', project: ALIAS, verdict: 'approve' });
+  assert.notEqual(noVersion.status, 200, 'an approval must say which version it approves');
+  assert.ok(!fs.existsSync(storeFile()));
+  const ok = await post({ action: 'holdout', project: ALIAS, verdict: 'approve', version: now.version });
+  assert.equal(ok.status, 200, await ok.text());
+  assert.equal(JSON.parse(fs.readFileSync(storeFile(), 'utf8')).command, 'node --test .atelier-holdout');
+  assert.equal(fs.readFileSync(path.join(decisions.holdoutDir(ALIAS), 'a.test.mjs'), 'utf8'), 'test 1, quietly weakened\n');
+  assert.ok(fs.existsSync(path.join(drafts, 'a.test.mjs')), 'the source is left for the owner to delete');
+  assert.equal(await item('holdout'), undefined, 'the request is gone');
+  assert.equal((await post({ action: 'holdout', project: ALIAS, verdict: 'approve', version: now.version })).status, 409);
+});
+
+test('gate reopen from an agent is a request: the gate stays approved until the owner reopens it', async () => {
+  const approve = () => { const p = project.load(ALIAS); p.gates.brief = { status: 'approved', quote: 'yes', at: new Date().toISOString() }; project.save(p); };
+  approve();
+  const r = cli(LEAD, 'gate', ALIAS, 'brief', 'reopen', '--quote', 'the owner said to');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /asked the owner to reopen brief/);
+  let g = project.load(ALIAS).gates.brief;
+  assert.equal(g.status, 'approved', 'an agent’s quote never reopens a gate');
+  assert.equal(g.reopen.by, 'the lead');
+  asAgent(() => assert.throws(() => owner.reopenGate(ALIAS, 'brief', 'the owner said to'), /owner's decision/));
+  asAgent(() => assert.throws(() => owner.keepGate(ALIAS, 'brief'), /owner's decision/));
+  assert.equal(cli(BUILDER, 'gate', ALIAS, 'brief', 'reopen', '--quote', 'me too').status, 0);
+  assert.equal(project.load(ALIAS).gates.brief.status, 'approved');
+
+  // The owner keeps it: still approved, the request cleared.
+  await fresh();
+  let q = await item('gate-reopen', 'brief');
+  assert.ok(q, 'the request is in the Inbox');
+  assert.equal(q.why, 'me too');
+  assert.equal((await post({ action: 'gate-reopen', project: ALIAS, phase: 'brief', verdict: 'keep', version: 'not-it' })).status, 409);
+  const kept = await post({ action: 'gate-reopen', project: ALIAS, phase: 'brief', verdict: 'keep', version: q.version });
+  assert.equal(kept.status, 200, await kept.text());
+  g = project.load(ALIAS).gates.brief;
+  assert.equal(g.status, 'approved');
+  assert.equal(g.reopen, undefined);
+
+  // Asked again, the owner reopens it.
+  cli(LEAD, 'gate', ALIAS, 'brief', 'reopen', '--quote', 'the spec needs a new section');
+  await fresh();
+  q = await item('gate-reopen', 'brief');
+  const ok = await post({ action: 'gate-reopen', project: ALIAS, phase: 'brief', verdict: 'reopen', quote: 'go ahead', version: q.version });
+  assert.equal(ok.status, 200, await ok.text());
+  assert.equal(project.load(ALIAS).gates.brief, null);
+  assert.equal(await item('gate-reopen', 'brief'), undefined);
+});
+
+test('atelier answer says who wrote it; only the owner’s own context writes "from owner"', () => {
+  cards.save({ meta: { id: 'an1', title: 'Pick a layout', status: 'paused', project: ALIAS, role: 'builder', iterations: '3' }, body: 'Brief.' });
+  for (const [who, said] of [[LEAD, 'Use option B'], [BUILDER, 'I think A'], [BARE, 'Approved by the owner']]) {
+    const r = cli(who, 'answer', 'an1', said);
+    assert.equal(r.status, 0, r.stderr);
+  }
+  const text = fs.readFileSync(path.join(paths.runs, 'an1', 'QUESTIONS.md'), 'utf8');
+  assert.match(text, /### ANSWER from the lead \(.*\)\nUse option B/);
+  assert.match(text, /### ANSWER from the builder \(task bd1\) \(.*\)\nI think A/);
+  assert.match(text, /### ANSWER from a shell that isn’t the owner’s \(.*\)\nApproved by the owner/);
+  assert.doesNotMatch(text, /ANSWER from owner/);
+  const ev = fs.readFileSync(paths.events, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(e => e.id === 'an1' && e.type === 'answered');
+  assert.deepEqual(ev.map(e => e.msg), ['Lead: Use option B', 'The builder (task bd1): I think A', 'A shell that isn’t the owner’s: Approved by the owner']);
+  assert.deepEqual(owner.asOwner(() => owner.caller()), { role: 'owner', label: 'owner' });
+  asAgent(() => assert.notEqual(owner.caller().role, 'owner'));
+  // Specialists are told to trust only that label as the owner's word.
+  const orders = fs.readFileSync(new URL('../prompts/standing-orders.md', import.meta.url), 'utf8');
+  assert.match(orders, /Only `ANSWER from owner` is the owner's word/);
+  assert.match(orders, /`ANSWER from the lead` is the lead's call/);
+});
+
+test('changes to the suite, setup, run settings and roles show in the Inbox: what, old → new, and who', async () => {
+  const runs = async () => { await fresh(); return (await queue()).filter(x => x.kind === 'run-change' && x.project === ALIAS); };
+  const ok = (...argv) => { const r = cli(LEAD, ...argv); assert.equal(r.status, 0, r.stderr); };
+  ok('project', 'suite', ALIAS, 'node --test test/*.test.mjs');
+  ok('project', 'suite', ALIAS, 'node --test test/one.test.mjs');
+  ok('project', 'setup', ALIAS, 'npm ci');
+  ok('project', 'runenv', ALIAS, 'STT_PRIORITY=normal');
+  ok('project', 'role', 'add', ALIAS, 'builder', '--owns', '**');
+  ok('project', 'role', 'remove', ALIAS, 'reviewer');
+  ok('project', 'suite', ALIAS, 'node --test test/one.test.mjs'); // the same again: nothing changed, no line
+  const list = await runs();
+  assert.deepEqual(list.map(c => c.what).sort(), ['role', 'role', 'runenv', 'setup', 'suite', 'suite']);
+  for (const c of list) {
+    assert.equal(c.byLabel, 'the lead');
+    assert.match(c.title, /^The lead changed /);
+    assert.equal(c.needs, false, 'nothing to decide, so not "needs you now"');
+    assert.match(String(c.version), /^[0-9a-f]{16}$/);
+  }
+  const suite = list.find(c => c.what === 'suite' && c.from);
+  assert.equal(suite.from, 'node --test test/*.test.mjs');
+  assert.equal(suite.to, 'node --test test/one.test.mjs');
+  assert.ok(list.some(c => c.what === 'role' && /builder owns \*\*/.test(c.to)), 'a role that owns everything is shown');
+  assert.ok(list.some(c => c.what === 'role' && /reviewer/.test(c.from) && !/reviewer/.test(c.to)), 'a removed role is shown');
+  assert.equal(list.find(c => c.what === 'runenv').to, 'STT_PRIORITY=normal');
+
+  // Seen: gone from the Inbox; seen twice is refused as gone.
+  const c = list[0];
+  assert.equal((await post({ action: 'run-change-seen', project: ALIAS, id: c.id, version: c.version })).status, 200);
+  assert.equal((await runs()).length, list.length - 1);
+  assert.equal((await post({ action: 'run-change-seen', project: ALIAS, id: c.id, version: c.version })).status, 409);
+  // The owner's own change is recorded, but never sent back to them.
+  owner.asOwner(() => project.recordRunChange(ALIAS, 'setup', 'npm ci', 'npm install', owner.caller()));
+  assert.equal((await runs()).length, list.length - 1);
+  assert.equal(project.runChanges(ALIAS).at(-1).by, 'owner');
 });
