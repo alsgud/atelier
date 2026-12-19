@@ -13,7 +13,8 @@
 - Personal-scale process, one milestone, two design directions, phone-first on core screens, one code writer, numbers from one server summary — BRIEF "Assumptions"; owner can overrule at the brief gate
 - No cost history for this project yet — first tasks set the per-iteration numbers; size from `atelier costs atelier-ui` once the design task has run
 
-## Round 4 (proposed 2026-12-20): security first, then Tuesday's connector
+## Round 4 (APPROVED 2026-12-20; charter lines A-35 approved): security first, then Tuesday's connector
+Tasks: n2un research · 8ycs T1 C-13 · c5y7 T5 C-17 (sonnet) · r3sk T2 C-14 (after 8ycs) · xhja T6a C-18 (after 8ycs) · x95w T3 C-15 (after r3sk,xhja) · mzct T6b C-18 (after xhja). Team checks AC-25 full suite, AC-26 owner-path, AC-27 stranded work, AC-28 inbox+mcp. Briefs atelier/briefs/r4-*.md and mcp-connector.md. Roles backend + systems added, suite now the full tests.
 Owner A-31/A-32/A-34; audit docs/audit-2026-12-20-owner-path.md (finding numbers below). Redesign parked (A-32). Charter lines A-35. Outcomes AC-19..AC-24. ~$125, by 12-28.
 Roles to add on approval (finding 3 says role changes should show in the Inbox; told the owner in the round): backend (lib/**, bin/**, test/**, docs/**, prompts/**), systems (lib/sync.mjs, lib/tidy.mjs, cancel path). Suite to switch to `node --test test/*.test.mjs` (today only node --check).
 Split (files; order; slots: 3):
