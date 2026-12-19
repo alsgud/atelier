@@ -155,6 +155,36 @@ test('an ignored file in the way is not overwritten', () => {
   staysSplit('ledger', { file: 'ledger.md', setup: repo => { write(repo, '.git/info/exclude', 'ledger.md\n'); write(repo, 'ledger.md', 'only copy\n'); } });
 });
 
+test('an ignored file where an incoming folder would go is not deleted', () => {
+  const { origin, repo } = makeProject('folder');
+  const other = path.join(root, 'folder-other');
+  git(root, 'clone', '-q', '-c', 'core.autocrlf=false', origin, other);
+  identify(other);
+  fs.mkdirSync(path.join(other, 'notes'));
+  commit(other, 'notes/theirs.txt');
+  git(other, 'push', '-q', 'origin', 'main');
+  write(repo, '.git/info/exclude', 'notes\n');
+  write(repo, 'notes', 'only copy\n');
+  commit(repo, 'ours.txt');
+  const before = rev(repo);
+  syncProject('folder', []);
+  assert.equal(read(repo, 'notes'), 'only copy\n');
+  assert.equal(rev(repo), before);
+  assert.equal(told('folder').length, 1);
+});
+
+test('a landed task does not delete an ignored file where its folder would go', () => {
+  const { repo } = makeProject('ff-folder');
+  const wt = path.join(root, 'ff-folder-wt');
+  git(repo, 'worktree', 'add', '-q', '-b', 'atelier/ff-folder', wt, 'main');
+  fs.mkdirSync(path.join(wt, 'notes'));
+  commit(wt, 'notes/theirs.txt');
+  write(repo, '.git/info/exclude', 'notes\n');
+  write(repo, 'notes', 'only copy\n');
+  land({ id: 'ff-folder', project: 'ff-folder', repo, worktree: wt, branch: 'atelier/ff-folder', base: 'main', check: 'node -e 0' });
+  assert.equal(read(repo, 'notes'), 'only copy\n');
+});
+
 test("the owner's own unfinished merge is not aborted", () => {
   const { origin, repo } = makeProject('midmerge');
   git(repo, 'checkout', '-q', '-b', 'side');
