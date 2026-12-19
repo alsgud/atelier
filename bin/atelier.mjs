@@ -1093,7 +1093,13 @@ async function watchCmd() {
   const myLead = fs.existsSync(leadPidFile) ? fs.readFileSync(leadPidFile, 'utf8').trim() : '';
   for (let n = 0; ; n++) {
     if (n || !once || offset === size0) await new Promise(r => setTimeout(r, 2000));
-    if (![0, process.pid].includes(lockHolder())) { if (once) console.log('a newer watch took over; nothing to do, and don\'t start another'); process.exit(0); }
+    // The sweep below can end the lock's last writer (start order and write order differ), so only a live holder
+    // wins. Yielding to a dead one left no watch at all, and the lead stopped hearing the owner.
+    const holder = lockHolder();
+    if (holder && holder !== process.pid) {
+      if (alive(holder)) { if (once) console.log('a newer watch took over; nothing to do, and don\'t start another'); process.exit(0); }
+      fs.writeFileSync(lock, String(process.pid));
+    }
     if (myLead && n % 15 === 0) {
       const now = fs.existsSync(leadPidFile) ? fs.readFileSync(leadPidFile, 'utf8').trim() : '';
       if (now !== myLead || !alive(Number(myLead))) { console.log('the lead session this watch belongs to has ended; stopping'); process.exit(0); }
@@ -1130,15 +1136,18 @@ function watching(alias) {
 }
 
 // Copies from before the lock never look at it, so they're ended from here. Only older ones: two copies starting
-// together can't end each other. The match is on node's whole command line, so a shell or prompt that merely
-// mentions the watch is left alone.
+// together can't end each other. That needs both ages read from Windows (ties go to the pid): a start worked out
+// from process.uptime() runs late, so copies born milliseconds apart each took the other for older and both died.
+// The match is on node's whole command line, so a shell or prompt that merely mentions the watch is left alone.
 function endOlderWatches(alias) {
   if (process.platform !== 'win32') return;
-  const script = `$a = [regex]::Escape($env:ATELIER_WATCH_ALIAS); $cut = [datetime]$env:ATELIER_WATCH_STARTED;
+  const script = `$a = [regex]::Escape($env:ATELIER_WATCH_ALIAS);
+    $me = Get-CimInstance Win32_Process -Filter "ProcessId=${process.pid}"; if (-not $me) { exit }
     Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-      Where-Object { $_.ProcessId -ne ${process.pid} -and $_.CreationDate -lt $cut -and $_.CommandLine -match ('^"?[^"]*node(\\.exe)?"?\\s+"?[^"]*atelier\\.mjs"?\\s+watch\\s+' + $a + '\\s*$') } |
+      Where-Object { ($_.CreationDate -lt $me.CreationDate -or ($_.CreationDate -eq $me.CreationDate -and $_.ProcessId -lt $me.ProcessId)) -and
+        $_.CommandLine -match ('^"?[^"]*node(\\.exe)?"?\\s+"?[^"]*atelier\\.mjs"?\\s+watch\\s+' + $a + '\\s*$') } |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
-  const env = { ...process.env, ATELIER_WATCH_ALIAS: alias, ATELIER_WATCH_STARTED: new Date(Date.now() - process.uptime() * 1000).toISOString() };
+  const env = { ...process.env, ATELIER_WATCH_ALIAS: alias };
   spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { env, stdio: 'ignore', windowsHide: true }).on('error', () => {});
 }
 
