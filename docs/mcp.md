@@ -74,6 +74,6 @@ Task titles, progress notes, ask titles, recommendations and event messages are 
 ## How links are formed
 
 The same way the dashboard forms its own: the dashboard's address plus the item's place in the app.
-- The address is `--url` if given; otherwise `http://<this PC's Tailscale address>:<port>` (the address the dashboard's phone pairing shows), falling back to `http://localhost:<port>` when Tailscale is off. `--port` defaults to 4747, the dashboard's default. If the owner's phone reaches the dashboard at another address (for example an HTTPS name from `tailscale serve`), pass it as `--url`.
+- The address is `--url` if given. Otherwise it is the address the dashboard's phone pairing shows: the `https://<pc>.<tailnet>.ts.net` address when `tailscale serve` proxies the dashboard's port (read once at start from `tailscale serve status --json`), else `http://<this PC's Tailscale address>:<port>`, else `http://localhost:<port>` when Tailscale is off. `--port` defaults to 4747, the dashboard's default. The address is worked out when the server starts, so restart it after setting up `tailscale serve`.
 - An Inbox item is `<address>/#/inbox/<key>`, where `<key>` is the item's URL-encoded key from the Inbox (for example `ask%3Akitchen%3AA-1`). A task is `<address>/#/t/<id>`. The overall Inbox is `<address>/#/inbox`.
 - Opening a link asks for the dashboard sign-in as usual; the link itself carries no secret.

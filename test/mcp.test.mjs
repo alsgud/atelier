@@ -247,8 +247,9 @@ test('no tool reaches an owner-only path, writes anything, or reads a token, and
   assert.deepEqual(w.writes, [], 'no file was written, made, moved or deleted');
   const secret = w.reads.filter(r => /dashboard-token|dashboard\.log|\.credentials|projenv|[\\/]env\.json/i.test(r));
   assert.deepEqual(secret, [], 'no token, log or credential was read');
-  // The only programs it starts are git reads (the Inbox reads a gate's documents from the branch).
-  const notReads = w.spawns.filter(s => !/^git (?:-C \S+ )?(?:show|rev-parse|ls-tree|log|cat-file|diff|status)\b/.test(s));
+  // The only programs it starts are git reads (the Inbox reads a gate's documents from the branch) and, once, the
+  // question to tailscale of which https address it serves the dashboard on.
+  const notReads = w.spawns.filter(s => !/^git (?:-C \S+ )?(?:show|rev-parse|ls-tree|log|cat-file|diff|status)\b/.test(s) && s !== 'tailscale serve status --json');
   assert.deepEqual(notReads, [], 'only read-only git');
 });
 
@@ -265,7 +266,9 @@ test('lib/mcp.mjs never imports owner actions, the server, the runner, the sched
   assert.ok(names.includes('versions.mjs') && names.includes('inbox.mjs'), 'the walk follows imports');
   for (const bad of ['owner.mjs', 'dashboard.mjs', 'runner.mjs', 'tick.mjs', 'sync.mjs', 'tidy.mjs', 'newproject.mjs', 'git.mjs', 'idle.mjs', 'auditor.mjs']) assert.ok(!names.includes(bad), `lib/mcp.mjs reaches ${bad}`);
   const src = fs.readFileSync(path.join(PKG, 'lib', 'mcp.mjs'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
-  for (const bad of [/ensureHome\s*\(/, /runDir\s*\(/, /spawnDetached/, /mark\s*:/, /assertOwner/, /dashboard-token/, /\/api\//, /fetch\s*\(/, /child_process/, /writeFileSync|appendFileSync|writeJson|renameRetry/]) assert.doesNotMatch(src, bad);
+  assert.deepEqual([...src.matchAll(/spawnSync\(([^)]*?\])/g)].map(m => m[1]), ["'tailscale', ['serve', 'status', '--json']"], 'the one program it starts is tailscale\'s status');
+  assert.doesNotMatch(src, /(?<![.\w])(?:spawn|exec|execSync|execFile|fork)\(/);
+  for (const bad of [/ensureHome\s*\(/, /runDir\s*\(/, /spawnDetached/, /mark\s*:/, /assertOwner/, /dashboard-token/, /\/api\//, /fetch\s*\(/, /writeFileSync|appendFileSync|writeJson|renameRetry/]) assert.doesNotMatch(src, bad);
 });
 
 // ---------- clean errors ----------
@@ -297,8 +300,21 @@ test('unknown tools, unknown methods, bad arguments and bad JSON give clean erro
     await tool('task', { id: 'zzzz' }, /^There's no task "zzzz"\./);
     // Without --url, links are the dashboard's own address: this PC's Tailscale address, else localhost, and the port.
     const a = await c.call('asks', {});
-    assert.match(a.structuredContent.items[0].link, /^http:\/\/[\w.]+:4747\/#\/inbox\//);
+    assert.match(a.structuredContent.items[0].link, /^https?:\/\/[\w.-]+(:\d+)?\/#\/inbox\//);
   } finally { assert.equal(await c.close(), 0); }
+});
+
+// Links are formed as the dashboard forms its own phone link: the https address `tailscale serve` gives the port.
+test('without --url, links use the dashboard\'s own address, the same as dashboard.mjs works it out', async () => {
+  const mcp = await import('../lib/mcp.mjs');
+  const dashboard = await import('../lib/dashboard.mjs');
+  const served = { Web: { 'my-pc.tail1234.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4747' } } } } };
+  const other = { Web: { 'my-pc.tail1234.ts.net:8443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4800' } } } } };
+  for (const [status, port] of [[served, 4747], [served, 4800], [other, 4800], [{}, 4747]]) assert.equal(mcp.tailscaleHttps(port, status), dashboard.tailscaleHttps(port, status));
+  assert.equal(mcp.dashboardBase({ port: 4747, status: served }), 'https://my-pc.tail1234.ts.net');
+  assert.equal(mcp.dashboardBase({ port: 4800, status: other }), 'https://my-pc.tail1234.ts.net:8443');
+  assert.match(mcp.dashboardBase({ port: 4747, status: {} }), /^http:\/\/[\w.]+:4747$/, 'no tailscale serve: the Tailscale address, else localhost');
+  assert.equal(mcp.dashboardBase({ url: 'https://example.test/' }), 'https://example.test', '--url wins');
 });
 
 test('a 2026-07-28 request (no handshake, version in _meta) is answered; an unknown version is refused cleanly', async () => {
