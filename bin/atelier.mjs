@@ -1074,7 +1074,10 @@ async function openCmd() {
 // tasks that changed state. With --once (the lead runs it as a background command) it prints what arrived and
 // exits, which wakes the lead; it costs nothing while it waits and never expires. Without it, it streams forever
 // (under the Monitor tool, which ends it every 30 minutes, so leads let it lapse and missed the owner's answers).
-// Where it got to is kept, so nothing that lands between one watch and the next is lost.
+// Where it got to is kept, so nothing that lands between one watch and the next is lost. The place is a global
+// offset (events.mjs), so a rotation between two reads moves nothing: it used to be an offset into events.jsonl,
+// and the fresh, short file after a rotation made the watch skip the owner's decisions. A mark kept before
+// rotation existed is the same number, since there were no archives then.
 async function watchCmd() {
   const [alias] = args;
   project.load(alias);
@@ -1083,7 +1086,7 @@ async function watchCmd() {
   const mine = id => id === alias || cards.all().some(c => c.meta.id === id && c.meta.project === alias);
   const once = !!flags.once;
   const mark = path.join(project.dir(alias), 'watch.offset');
-  const size0 = fs.existsSync(paths.events) ? fs.statSync(paths.events).size : 0;
+  const size0 = events.end();
   const kept = Number(fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8') : NaN);
   // A kept place more than a day of events back is from an old session; start from now rather than replay it all.
   let offset = once && kept >= 0 && kept <= size0 && size0 - kept < 2_000_000 ? kept : size0;
@@ -1111,17 +1114,13 @@ async function watchCmd() {
       const now = fs.existsSync(leadPidFile) ? fs.readFileSync(leadPidFile, 'utf8').trim() : '';
       if (now !== myLead || !alive(Number(myLead))) { console.log('the lead session this watch belongs to has ended; stopping'); process.exit(0); }
     }
-    if (!fs.existsSync(paths.events)) continue;
-    const size = fs.statSync(paths.events).size;
-    if (size <= offset) { offset = Math.min(offset, size); continue; }
-    const fd = fs.openSync(paths.events, 'r');
-    const buf = Buffer.alloc(size - offset);
-    fs.readSync(fd, buf, 0, buf.length, offset);
-    fs.closeSync(fd);
-    offset = size;
+    // The log was cleared by hand: start again from its end, as before.
+    offset = Math.min(offset, events.end());
+    const got = events.read({ afterOffset: offset });
+    if (got.next <= offset) continue;
+    offset = got.next;
     const out = [];
-    for (const line of buf.toString('utf8').split('\n').filter(Boolean)) {
-      let e; try { e = JSON.parse(line); } catch { continue; }
+    for (const e of got.events) {
       if (!mine(e.id)) continue;
       // Approvals of task plans come from the owner; approvals of request cards come from the lead itself.
       if (e.type === 'approved' && !/by owner/.test(e.msg)) continue;
