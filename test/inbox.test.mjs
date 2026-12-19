@@ -35,7 +35,7 @@ const metrics = await import('../lib/metrics.mjs');
 const budget = await import('../lib/budget.mjs');
 const inbox = await import('../lib/inbox.mjs');
 
-const ALIAS = 'inboxp';
+const ALIAS = 'inboxp', QUIET = 'quietp';
 const repo = path.join(root, 'repo');
 const BODY = 'A body long enough to pass the rule that every item explains itself to the owner in full, standing alone.';
 const commit = (msg, rel, text) => { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), text); gitx.must(repo, 'add', '--', rel); gitx.must(repo, 'commit', '-q', '-m', msg); };
@@ -65,11 +65,18 @@ before(() => {
   gitx.must(repo, 'init', '-q', '-b', 'main');
   commit('brief', 'atelier/BRIEF.md', '# Brief\n');
   fs.mkdirSync(paths.board, { recursive: true });
-  writeJson(paths.repos, { [ALIAS]: repo });
+  // A second, quiet project: nothing of it waits, and the counts still list it (as zeros).
+  const quietRepo = path.join(root, 'quiet');
+  fs.mkdirSync(quietRepo, { recursive: true });
+  gitx.must(quietRepo, 'init', '-q', '-b', 'main');
+  writeJson(paths.repos, { [ALIAS]: repo, [QUIET]: quietRepo });
+  project.init(QUIET);
+  // Real projects have their folder; decisions/asks/checklist/screen build paths with project.dir(), which makes it.
+  fs.mkdirSync(path.join(HOME_DIR, 'projects', QUIET), { recursive: true });
   const p = project.init(ALIAS);
   p.gates.design = { status: 'requested', at: new Date().toISOString(), summary: 'The design is ready for your OK.' };
   project.save(p);
-  // Every real project has its audits folder; auditor.loadFindings() creates it if not (its own write, outside inbox.mjs).
+  // Every real project has its audits folder (the auditor makes it on its first run).
   fs.mkdirSync(path.join(HOME_DIR, 'projects', ALIAS, 'audits'), { recursive: true });
   gitx.must(repo, 'checkout', '-q', '-b', 'atelier/dz1');
   commit('design', 'atelier/DESIGN.md', '# Design\n');
@@ -180,8 +187,9 @@ test('inbox.queue() and summary() equal the dashboard overview', async () => {
   assert.equal(o.summary.waiting, s.waiting);
   assert.equal(o.summary.needsNow, s.needsNow);
   assert.equal(o.summary.decidedToday, s.decidedToday);
-  assert.equal(o.summary.projects[ALIAS].waiting, s.projects[ALIAS].waiting);
-  assert.equal(o.summary.projects[ALIAS].asksOpen, s.projects[ALIAS].asksOpen);
+  assert.deepEqual(Object.keys(s.projects).sort(), Object.keys(o.summary.projects).sort(), 'every project, even with nothing waiting');
+  assert.deepEqual(s.projects[QUIET], { waiting: 0, needsNow: 0, asksOpen: 0 }, 'the quiet project reads as zeros');
+  for (const [a, p] of Object.entries(s.projects)) for (const k of ['waiting', 'needsNow', 'asksOpen']) assert.equal(o.summary.projects[a][k], p[k], `${a} ${k}`);
 });
 
 test('atelier digest --json prints the same queue and counts, and its text says how many wait', async () => {
