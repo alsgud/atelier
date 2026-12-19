@@ -70,7 +70,9 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier clean <id>                   remove a finished task's worktree (branch stays)
   atelier tidy [--all] [--dry-run]     remove landed tasks' worktrees and branches (here and on GitHub); --all includes the backlog
   atelier events [--unseen] [--mark] [--since MIN]
-  atelier limits [on|off]              last known plan usage; on/off: whether Atelier holds work for the plan
+  atelier effectiveness [save|history] [--project a]   how well the system works, week by week (saved daily)
+  atelier cancel <id> --why replanned|superseded|wrong|stale|owner|blocked [--note ".."]   (the lead must say why)
+  atelier limits [on|off|weekly]       last known plan usage; on/off: whether Atelier holds work for the plan; weekly: pace on the week alone
   atelier cloud <id>                   print the prompt to start this task as a cloud session
   atelier open                         open the dashboard (starts it if needed)
   atelier new <name> [--roster team|pair|game] [--ship merge|pr] [--no-github]   create a project from scratch
@@ -149,10 +151,21 @@ async function main() {
     case 'clean': return clean(need(0, 'id'));
     case 'tidy': return tidyCmd();
     case 'events': return printEvents();
+    case 'effectiveness': {
+      const { save, history, report } = await import('../lib/effectiveness.mjs');
+      if (args[0] === 'save') return console.log(`saved ${save()} line(s) of effectiveness history`);
+      const only = typeof flags.project === 'string' ? flags.project : '';
+      if (args[0] === 'history') return console.log(JSON.stringify(history({ project: only }), null, 1));
+      const r = report({ project: only });
+      for (const m of r.metrics) console.log(`${m.label.padEnd(40)} ${r.series[m.key].map(v => v ?? '–').join('  ')}`);
+      return;
+    }
     case 'limits': {
       const v = args[0];
       if (v === 'on' || v === 'off') owner.setPace(undefined, undefined, undefined, v === 'on');
-      else if (v) throw new Error('usage: atelier limits [on|off]');
+      // weekly: pace on the week alone, spread evenly, with no 5-hour line
+      else if (v === 'weekly') owner.setPace('off', undefined, true, true);
+      else if (v) throw new Error('usage: atelier limits [on|off|weekly]');
       return console.log(limits.describe());
     }
     case 'cloud': return cloud(need(0, 'id'));
@@ -352,12 +365,20 @@ function requeue(id, verb) {
   tick();
 }
 
+// Why work is cancelled, so the Effectiveness page can tell replanning from work that went wrong. 368 of 376 lead
+// cancels up to 19 Dec said nothing, and cancels were the only way tasks failed.
+const CANCEL_WHY = { replanned: 'the plan changed and this piece no longer fits', superseded: 'another task does it (a re-split, a redo or a duplicate)', wrong: 'it was going the wrong way or stuck', stale: 'its base moved on or it clashes with landed work', owner: 'the owner changed course', blocked: 'it waits on something outside the team' };
 function cancel(id) {
   const m = cards.load(id).meta;
+  const why = typeof flags.why === 'string' ? flags.why : '';
+  const isLead = process.env.ATELIER_ROLE === 'lead';
+  if (why && !CANCEL_WHY[why]) throw new Error(`--why must be one of: ${Object.keys(CANCEL_WHY).join(', ')}`);
+  if (isLead && !why) throw new Error(`say why: atelier cancel ${id} --why ${Object.keys(CANCEL_WHY).join('|')} [--note "..."]\n${Object.entries(CANCEL_WHY).map(([k, v]) => `  ${k}: ${v}`).join('\n')}`);
   stopRunner(m);
-  const by = process.env.ATELIER_ROLE === 'lead' ? 'the lead' : 'owner';
-  cards.update(id, { status: 'failed', reason: `cancelled by ${by}`, pid: '' });
-  events.emit(id, 'failed', `cancelled by ${by}`);
+  const by = isLead ? 'the lead' : 'owner', note = typeof flags.note === 'string' ? flags.note.slice(0, 200) : '';
+  const reason = `cancelled by ${by}${why ? ` (${why})` : ''}${note ? `: ${note}` : ''}`;
+  cards.update(id, { status: 'failed', reason, pid: '', ...(why && { cancel_why: why }) });
+  events.emit(id, 'failed', reason);
   console.log(`cancelled ${id}${m.branch ? `; within the hour its branch is kept as the tag archive/${id} and its worktree removed` : ''}`);
 }
 

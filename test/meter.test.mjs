@@ -59,3 +59,14 @@ test('with plan limits off nothing is held, and turning them back on holds again
   cfg({ fiveHour: 50, sevenDay: 50, spread: true, enabled: true });
   assert.ok(limits.waitUntil() > now);
 });
+
+test('weekly pacing alone: a full 5-hour window holds nothing, a week ahead of pace holds', () => {
+  const now = Date.now() / 1000, day = 86400;
+  const lim = used => fs.writeFileSync(path.join(process.env.ATELIER_HOME, 'limits.json'), JSON.stringify({ five_hour: { used_percentage: 130, resets_at: now + 3600 }, seven_day: { used_percentage: used, resets_at: now + 4 * day }, saved_at: now }));
+  cfg({ fiveHour: 0, sevenDay: 100, spread: true, enabled: true });
+  lim(30); // 3 of 7 days gone: an even pace is ~43%
+  assert.equal(limits.waitUntil(), 0);
+  lim(70);
+  const until = limits.waitUntil();
+  assert.ok(until > now && until < now + 4 * day + 120, 'holds until the even line catches up');
+});

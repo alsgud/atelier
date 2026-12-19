@@ -80,3 +80,18 @@ test('split by model', () => {
   assert.equal(by['Fable 5.2'].finished, 1);
   assert.equal(eff.family('sonnet[1m]'), 'Sonnet');
 });
+
+test('history: one saved line a day per scope, past weeks backfilled once, and cancel reasons counted', () => {
+  task(1.5, { status: 'failed', role: 'backend', reason: 'cancelled by the lead (superseded)', cancel_why: 'superseded', iteration: 0, cost_usd: 0 });
+  const first = eff.save({ now: NOW, backfill: 4 });
+  assert.ok(first >= 2, 'today for all projects and for p, plus past weeks');
+  assert.equal(eff.save({ now: NOW, backfill: 4 }), 0, 'nothing more the same day');
+  const h = eff.history();
+  assert.ok(h.some(x => x.kind === 'day' && x.date === '2026-12-19' && x.values.finished >= 4 && x.byModel));
+  assert.ok(eff.history({ project: 'p' }).length >= 1);
+  assert.equal(eff.save({ now: NOW + DAY, backfill: 4 }), 2, 'next day: one line for all, one for p, no second backfill');
+  const r = eff.report({ project: 'p', now: NOW + 2 * 60_000 });
+  const sup = r.cancels.find(c => c.why === 'superseded');
+  assert.equal(sup.n, 1); assert.equal(sup.unstarted, 1);
+  assert.ok(r.saved.lines >= 2);
+});

@@ -2094,6 +2094,13 @@ const Effect = (() => {
       ${rows.map(r => `<tr><th scope="row">${esc(r.name)}</th><td class="num">${r.finished}</td><td class="num">${fmt(r.landRate, '%')}</td><td class="num">${fmt(r.firstPass, '%')}</td><td class="num">${fmt(r.perLanded, '$')}</td><td class="num">${fmt(r.hoursToLand, 'h')}</td></tr>`).join('')}</tbody></table></div></section>`;
   }
 
+  const WHY = { replanned: 'The plan changed', superseded: 'Another task does it', wrong: 'Going the wrong way or stuck', stale: 'Its base moved on', owner: 'You changed course', blocked: 'Waiting on something outside', 'not said': 'No reason given' };
+  function cancelTable(rows) {
+    if (!rows?.length) return '';
+    return `<section class="eff-sec"><h2>Why work was cancelled, last 8 weeks</h2><div class="eff-tw"><table class="eff-t"><thead><tr><th scope="col">Reason</th><th scope="col" class="num">Tasks</th><th scope="col" class="num">Before any round</th><th scope="col" class="num">Spent</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><th scope="row">${esc(WHY[r.why] || r.why)}</th><td class="num">${r.n}</td><td class="num">${r.unstarted}</td><td class="num">${fmt(r.cost, '$')}</td></tr>`).join('')}</tbody></table></div></section>`;
+  }
+
   function body(d) {
     const groups = Object.entries(d.groups).map(([g, name]) => {
       const ms = d.metrics.filter(m => m.group === g);
@@ -2106,8 +2113,8 @@ const Effect = (() => {
     const moves = d.better.length || d.worse.length ? `<section class="eff-sec eff-moves"><h2>What moved most last week</h2><div class="eff-cols">
       <div><h3>${I('check')}Better</h3>${d.better.length ? `<ul>${d.better.map(moveLi).join('')}</ul>` : '<p>Nothing moved much for the better.</p>'}</div>
       <div><h3>${I('alert')}Worse</h3>${d.worse.length ? `<ul>${d.worse.map(moveLi).join('')}</ul>` : '<p>Nothing moved much for the worse.</p>'}</div></div></section>` : '';
-    return `<div class="eff">${filters()}${moves}${groups}${splitTable('By model, last 8 weeks', d.byModel, 'Model')}${splitTable('By role, last 8 weeks', d.byRole, 'Role')}
-      <p class="eff-note">Counts the team’s tasks, not the lead’s own bookkeeping. Costs are what the same work would cost on the API; your plan pays for it. A week is the 7 days up to now, then the 7 before, and so on. Advisor use isn’t counted yet.</p></div>`;
+    return `<div class="eff">${filters()}${moves}${groups}${splitTable('By model, last 8 weeks', d.byModel, 'Model')}${splitTable('By role, last 8 weeks', d.byRole, 'Role')}${cancelTable(d.cancels)}
+      <p class="eff-note">Counts the team’s tasks, not the lead’s own bookkeeping. Costs are what the same work would cost on the API; your plan pays for it. A week is the 7 days up to now, then the 7 before, and so on. Advisor use isn’t counted yet.${d.saved ? ` Saved every day, so old figures stay after old tasks are tidied away: ${d.saved.lines} saved since ${esc(wk(d.saved.since + 'T12:00:00Z'))}.` : ''}</p></div>`;
   }
 
   function draw() {
@@ -2422,7 +2429,7 @@ const Settings = (() => {
         ${holding}
         <label class="f-switch"><span>Hold work to save the plan<small>Off: no team is ever paused for plan usage. The numbers below stay, ready for when it's back on.</small></span><input type="checkbox" name="pacing"${pace.enabled !== false ? ' checked' : ''} data-say="Hold work to save the plan"></label>
         <div class="s-pace"${pace.enabled === false ? ' hidden' : ''}>
-        ${amount('fiveHour', 'Pause Atelier at this much of the 5‑hour window', pace.fiveHour, '%', plan.fiveHour?.measured ? `New work waits until the last 5 hours drop back under it. Running tasks finish. 100% is $${plan.fiveHour.window} of work.` : 'New work waits until the window resets. Running tasks finish.')}
+        ${!(pace.fiveHour > 0) ? '' : amount('fiveHour', 'Pause Atelier at this much of the 5‑hour window', pace.fiveHour, '%', plan.fiveHour?.measured ? `New work waits until the last 5 hours drop back under it. Running tasks finish. 100% is $${plan.fiveHour.window} of work.` : 'New work waits until the window resets. Running tasks finish.')}
         ${amount('sevenDay', 'Pause Atelier at this much of the week', pace.sevenDay, '%', 'Atelier stops there, so the rest of the week stays yours.')}
         <label class="f-switch"><span>Spread work evenly over the week<small>Holds work when today has used more than its share.</small></span><input type="checkbox" name="spread"${pace.spread ? ' checked' : ''} data-say="Spread work evenly"></label>
         </div>`,
