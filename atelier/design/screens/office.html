@@ -94,7 +94,7 @@ function floor(name) {
     : `<div class="desks is-quiet">${rest.map(d => desk(d, true)).join('')}</div>`) : '';
   return `<section class="floor" aria-labelledby="fl-${name}">
     <div class="floor-head"><h2 id="fl-${name}"><a href="${href}">${name}</a></h2>
-      <span class="figs"><span class="${X.P2 ? 'is-active' : ''}">${X.P2} working</span>${waits ? `<span class="is-needs">${waits}</span>` : ''}<span class="${X.P3full ? 'is-needs' : ''}">Today ${X.P3}</span></span></div>
+      <span class="figs"><span class="${X.P2 ? 'is-active' : ''}">${X.P2} working</span>${waits ? `<span class="${X.now ? 'is-needs' : ''}">${waits}</span>` : ''}<span class="${X.P3full ? 'is-needs' : ''}">Today ${X.P3}</span></span></div>
     ${shown.length ? `<div class="desks">${shown.map(d => desk(d, row)).join('')}</div>` : ''}
     ${quiet}
   </section>`;

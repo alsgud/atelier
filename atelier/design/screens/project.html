@@ -57,7 +57,7 @@ const DATA = {
     done: 9,
     outcomes: [['You can cut a clip in under a minute', 'is-active', 'Being built', 'trim editor'], ['The feed opens on your last game in under 2 s', 'is-done', 'Met', 'clip feed, checked 40 min ago'], ['It works on your phone, not just your desk', '', 'Draft: approve?', 'from the lead, yesterday', true], ['Hidden clips never show up when someone else is watching', 'is-done', 'Met', 'feed and player'], ['Nothing leaves your PC unless you share it', 'is-done', 'Met', 'audit on Thursday']],
     checks: ['14 of 18', 'passing'],
-    events: [['Today', [['13:42', 'is-needs', 'Auditor found 1 thing', 'Some clips may need a paid Windows add-on'], ['13:10', '', 'Round 3 started', 'Building the trim editor'], ['13:02', 'is-needs', 'Budget used', 'Today’s $40 is spent; new work waits'], ['12:58', 'is-needs', 'Review: changes asked', 'Building the trim editor'], ['12:41', 'is-done', 'Check passed', 'Building the trim editor · 6 of 6'], ['12:20', 'is-done', 'Review passed', 'Clip feed'], ['11:58', '', 'Asked you', 'Throwbacks row on Home'], ['11:05', '', 'Lead started a task', 'Building the trim editor']]],
+    events: [['Today', [['13:42', 'is-needs', 'Auditor found 1 thing', 'Some clips may need a paid Windows add-on'], ['13:10', '', 'Round 3 started', 'Building the trim editor'], ['13:02', 'is-needs', 'Budget used', 'Today’s $40 is spent; new work waits'], ['12:58', '', 'Review: changes asked', 'Building the trim editor'], ['12:41', 'is-done', 'Check passed', 'Building the trim editor · 6 of 6'], ['12:20', 'is-done', 'Review passed', 'Clip feed'], ['11:58', '', 'Asked you', 'Throwbacks row on Home'], ['11:05', '', 'Lead started a task', 'Building the trim editor']]],
       ['Yesterday', [['18:40', 'is-done', 'Merged', 'Clip player · pull request #9'], ['16:15', '', 'Design sent for your OK', 'The look of Replay, 13 screens']]]],
   },
   dodge: {
@@ -250,7 +250,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { document.getElementById('dlg').innerHTML = ''; document.querySelector('.menu')?.remove(); } });
 if (P.get('dialog')) dialog(P.get('dialog'));
-if (P.has('toast')) toast('Lead restarted with the plan and ledger.');
+if (P.has('toast')) toast(P.get('toast') === 'new' ? 'Project created. The lead is opening a chat in the Claude app.' : 'Lead restarted with the plan and ledger.');
 mock([[null, 'Overview'], ['calm', 'Calm'], ['empty', 'New, no tasks'], ['nogithub', 'Not on GitHub'], ['loading', 'Loading'], ['error', "Didn't load"]]);
 document.getElementById('mock').insertAdjacentHTML('beforeend', ['replay', 'dodge', 'atelier-ui'].map(p => `<a href="${go({ p: p === 'replay' ? null : p })}">${p}</a>`).join('') + ['tasks', 'outcomes', 'audits', 'docs', 'activity', 'settings'].map(t => `<a href="${go({ tab: t })}">${t}</a>`).join(''));
 </script>

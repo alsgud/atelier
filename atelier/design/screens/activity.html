@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Activity · Atelier</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<style>
+  /* Mockup-only controls (not part of the product): the state switcher in the corner. */
+  .mock { position: fixed; right: 12px; bottom: 72px; z-index: 99; display: flex; gap: 4px; flex-wrap: wrap; max-width: 460px; justify-content: flex-end; }
+  .mock a { font: 500 11px/1 var(--font-sans); padding: 6px 8px; border-radius: 4px; background: var(--surface-inverse); color: var(--text-inverse); opacity: .85; }
+  .is-shot .mock { display: none; }
+</style>
+</head>
+<body>
+<a class="btn btn-primary skip" href="#ttl">Skip to the activity</a>
+<div class="shell" id="shell">
+  <aside class="sidebar shell-side" id="side" aria-label="Atelier"></aside>
+  <header class="topbar shell-top" id="top"></header>
+  <main class="shell-main" id="main"></main>
+  <nav class="tabbar shell-tabs" id="tabs" aria-label="Main"></nav>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="mock" id="mock"></div>
+
+<script src="../icons.js"></script>
+<script src="shell.js"></script>
+<script>
+/* Activity (inventory › Activity). Query: p=<project> (filter) · state=empty|loading|error · theme · shot.
+   Job: "what happened while I was away?" The last 3 days across all projects, grouped by day, newest first. One
+   .lrow.is-event per event: time, a plain event word (red when it needs you or went wrong, green when it passed or
+   merged), what it was about, and the project. Each row opens its task or project. The same row is the project
+   page's Activity tab. No counts or money here, so none can disagree with the summary. */
+const view = P.get('state') || '';
+const only = P.get('p') || '';
+if (view === 'empty') { FIG.projects = {}; FIG.F1 = 0; FIG.F2 = 0; FIG.F3 = 0; FIG.F4 = '$0.00'; }
+
+/* [time, class, word, about, project, href]. The project page's events, merged across projects. */
+const DAYS = [
+  ['Today', [
+    ['13:42', 'is-needs', 'Auditor found 1 thing', 'Some clips may need a paid Windows add-on', 'replay', 'inbox.html?open=finding'],
+    ['13:18', 'is-needs', 'Check failed', 'Wiring the summary endpoint · third time', 'atelier-ui', 'task.html?state=stuck'],
+    ['13:10', '', 'Round 3 started', 'Building the trim editor', 'replay', 'task.html'],
+    ['13:02', 'is-needs', 'Budget used', 'Today’s $40 is spent; new work waits', 'replay', 'inbox.html?open=budget'],
+    ['12:58', '', 'Review: changes asked', 'Building the trim editor', 'replay', 'task.html'],
+    ['12:41', 'is-done', 'Check passed', 'Building the trim editor · 6 of 6', 'replay', 'task.html'],
+    ['12:20', 'is-done', 'Review passed', 'Clip feed', 'replay', 'task.html'],
+    ['11:58', '', 'Asked you', 'Throwbacks row on Home', 'replay', 'task.html?state=needs'],
+    ['11:30', '', 'Design sent for your OK', 'The Inbox in direction B, round 2', 'atelier-ui', 'project.html?p=atelier-ui&tab=docs'],
+    ['11:05', '', 'Lead started a task', 'Building the trim editor', 'replay', 'task.html'],
+    ['09:12', '', 'Lead started', 'You started it from the dashboard', 'replay', 'project.html'],
+  ]],
+  ['Yesterday', [
+    ['18:40', 'is-done', 'Merged', 'Clip player · pull request #9', 'replay', 'task.html?state=done'],
+    ['18:20', 'is-done', 'Review passed', 'Bullet patterns and the dodge feel', 'dodge', 'project.html?p=dodge&tab=tasks'],
+    ['18:05', 'is-done', 'Check passed', '40 rounds at 60 fps', 'dodge', 'project.html?p=dodge&tab=tasks'],
+    ['17:50', '', 'Lead stopped', 'You stopped it from the dashboard', 'dodge', 'project.html?p=dodge'],
+    ['16:15', '', 'Design sent for your OK', 'The look of Replay, 13 screens', 'replay', 'inbox.html?open=design'],
+  ]],
+  ['Thursday 23 October', [
+    ['17:02', 'is-done', 'Outcome met', 'Nothing leaves your PC unless you share it', 'replay', 'project.html?tab=outcomes'],
+    ['10:44', 'is-needs', 'Task failed', 'Thumbnail indexing, first try · 2 tests failed', 'replay', 'task.html?state=failed'],
+  ]],
+];
+
+chrome('activity', { loading: view === 'loading' || view === 'empty' });
+
+const ev = ([when, cls, word, about, proj, href]) => `<a class="lrow is-event" href="${href}" aria-label="${when}, ${esc(word)}: ${esc(about)}, ${proj}"><span class="when">${when}</span><span class="lrow-title"><span class="ev ${cls}">${esc(word)}</span></span><span class="lrow-meta">${only ? '' : `<span>${proj}</span><span class="sep">·</span>`}<span>${esc(about)}</span></span></a>`;
+
+function head() {
+  const opts = ['', ...Object.keys(FIG.projects)].map(p => `<option value="${p}" ${p === only ? 'selected' : ''}>${p || 'All projects'}</option>`).join('');
+  return `<header class="page-head"><h1 id="ttl" tabindex="-1">Activity</h1>${view === 'empty' || view === 'error' ? '' : `<select class="select page-head-end" aria-label="Show activity from" ${view === 'loading' ? 'disabled' : ''}>${opts}</select>`}</header>`;
+}
+function draw() {
+  const main = document.getElementById('main');
+  if (view === 'loading') {
+    const skRow = `<div class="lrow is-event is-skeleton" aria-hidden="true">${sk('36px')}<span>${sk('40%')}</span><span class="lrow-meta">${sk('65%')}</span></div>`;
+    main.innerHTML = head() + `<div class="page"><div class="page-col" aria-busy="true"><div class="rows"><div class="day-head">${sk('48px')}</div>${skRow.repeat(6)}</div></div></div>`;
+    return;
+  }
+  if (view === 'error') {
+    main.innerHTML = head() + `<div class="page"><div class="banner" role="alert">${I('alert')}<span>Activity didn’t load. Trying again in 15 s.</span><span class="spacer"></span><button class="btn btn-secondary">Try now</button></div><p class="lede">The team keeps working while the page is away; nothing is lost.</p></div>`;
+    return;
+  }
+  if (view === 'empty') {
+    main.innerHTML = head() + `<div class="page"><div class="empty"><h2 class="empty-title">Nothing happened in the last 3 days.</h2><p>Every step the team takes shows up here: tasks started and finished, checks, reviews, findings and what you decided.</p><div><a class="btn btn-secondary" href="office.html">${I('office')}Go to the Office</a></div></div></div>`;
+    return;
+  }
+  const days = DAYS.map(([d, rows]) => [d, rows.filter(r => !only || r[4] === only)]).filter(([, rows]) => rows.length);
+  main.innerHTML = head() + `<div class="page"><div class="page-col"><div class="rows">${days.map(([d, rows]) => `<h2 class="day-head">${d}</h2>${rows.map(ev).join('')}`).join('')}</div>
+    <p class="muted">The last 3 days${only ? ` in ${only}` : ' across all projects'}, up to 120 events.${only ? ` <a class="link" href="project.html${only === 'replay' ? '?' : '?p=' + only + '&'}tab=activity">All of ${only}’s activity</a>` : ''}</p></div></div>`;
+}
+draw();
+document.addEventListener('change', e => { if (e.target.matches('.page-head select')) { const q = new URLSearchParams(P); e.target.value ? q.set('p', e.target.value) : q.delete('p'); location.search = q; } });
+mock([[null, 'All'], ['empty', 'Nothing yet'], ['loading', 'Loading'], ['error', "Didn't load"]]);
+document.getElementById('mock').insertAdjacentHTML('beforeend', '<a href="?p=replay">Only replay</a>');
+</script>
+</body>
+</html>

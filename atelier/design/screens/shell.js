@@ -14,8 +14,10 @@ const IMG = 'img/';
 
 const FIG = {
   F1: 7, F2: 2, F3: 3, F4: '$52.60', F5: '41%', F5reset: '2 h 10 min', F6: '23%', F6reset: 'Thu 9:00',
+  F7: '18.4 M tokens · 0.6 M still running',
   projects: {
-    replay: { lead: true, P1: 4, P2: 2, P3: '$40.00 of $40', P3spent: '$40.00', P3day: '$40', P3full: true, P4: '$212.40' },
+    /* now: the project holds one of F2's "need you now" items. Only then is its P1 red (colour means "act now"). */
+    replay: { lead: true, now: true, P1: 4, P2: 2, P3: '$40.00 of $40', P3spent: '$40.00', P3day: '$40', P3full: true, P4: '$212.40' },
     'atelier-ui': { lead: true, P1: 1, P2: 1, P3: '$9.80 of $40', P3spent: '$9.80', P3day: '$40', P4: '$86.15' },
     dodge: { lead: false, P1: 2, P2: 0, P3: '$2.80 of $20', P3spent: '$2.80', P3day: '$20', P4: '$64.90' },
   },

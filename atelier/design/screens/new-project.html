@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>New project · Atelier</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<style>
+  /* Mockup-only controls (not part of the product): the state switcher in the corner. */
+  .mock { position: fixed; right: 12px; bottom: 72px; z-index: 99; display: flex; gap: 4px; flex-wrap: wrap; max-width: 460px; justify-content: flex-end; }
+  .mock a { font: 500 11px/1 var(--font-sans); padding: 6px 8px; border-radius: 4px; background: var(--surface-inverse); color: var(--text-inverse); opacity: .85; }
+  .is-shot .mock { display: none; }
+</style>
+</head>
+<body>
+<a class="btn btn-primary skip" href="#ttl">Skip to the form</a>
+<div class="shell" id="shell">
+  <aside class="sidebar shell-side" id="side" aria-label="Atelier"></aside>
+  <header class="topbar shell-top" id="top"></header>
+  <main class="shell-main" id="main"></main>
+  <nav class="tabbar shell-tabs" id="tabs" aria-label="Main"></nav>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="mock" id="mock"></div>
+
+<script src="../icons.js"></script>
+<script src="shell.js"></script>
+<script>
+/* New project (SPEC R21, inventory › New project). Query: state=filled|noname|taken|creating|failed · theme · shot.
+   Job: start a project in under a minute. One column of the fields the old dashboard had, in fewer words. Errors sit
+   under their field and the first one takes focus; a failed create keeps every field. Success goes to the new project's
+   page with a toast (project.html?toast=1 in the mockup). */
+const view = P.get('state') || '';
+chrome('new');
+
+const TEAMS = { pair: ['Pair', 'One builder and a reviewer. For small tools and scripts.'], team: ['Full team', 'Lead, designer, frontend, backend, reviewer and auditor. For apps with a screen.'], game: ['Game team', 'Like Team, plus a play-tester who judges the feel. For games.'] };
+const SHIP = { draft: ['Draft pull requests', 'You merge each one on GitHub.'], main: ['Straight to main', 'Passed work is merged for you.'] };
+const filled = view && view !== 'noname';
+const v = { name: filled ? (view === 'taken' ? 'replay' : 'clip-share') : '', line: filled ? 'Share a Medal clip with friends as a link that plays on any phone' : '', team: 'team', ship: 'draft' };
+const busy = view === 'creating';
+const err = { noname: ['name', 'Give it a name.'], taken: ['name', 'There’s already a project called replay. Pick another name.'] }[view];
+
+function field(id, label, control, help, opt = '') {
+  const bad = err && err[0] === id;
+  return `<div class="field"><label class="field-label" for="${id}">${label}${opt ? ` <span class="faint">${opt}</span>` : ''}</label>${control(bad)}
+    ${bad ? `<span class="field-error" id="${id}-err">${I('alert')}<span>${err[1]}</span></span>` : ''}${help ? `<span class="field-help" id="${id}-help">${help}</span>` : ''}</div>`;
+}
+const desc = (id, bad) => `aria-describedby="${bad ? id + '-err ' : ''}${id}-help"`;
+function draw() {
+  const main = document.getElementById('main');
+  main.innerHTML = `<header class="page-head"><nav class="crumbs" aria-label="Breadcrumb"><a href="projects.html">${I('chevron-left', 'crumb-phone')}Projects</a><span class="sep crumb-wide">/</span><span aria-current="page" class="crumb-wide">New project</span></nav></header>
+  <div class="page is-narrow"><form class="form" novalidate aria-labelledby="ttl" ${busy ? 'aria-busy="true"' : ''}>
+    <div class="d-head"><h1 class="title-display" id="ttl" tabindex="-1">New project</h1><p class="lede">Name it and pick a team. The lead then writes the brief with you in the Claude app.</p></div>
+    ${view === 'failed' ? `<div class="banner" role="alert">${I('alert')}<span>Couldn’t create clip-share: Atelier didn’t answer in time. Nothing was made, and your answers are kept.</span></div>` : ''}
+    ${field('name', 'Name', bad => `<input class="input" id="name" value="${v.name}" autocomplete="off" spellcheck="false" ${bad ? 'aria-invalid="true"' : ''} ${desc('name', bad)} ${busy ? 'disabled' : ''}>`, 'Lowercase and dashes. It names the folder and the GitHub repo.')}
+    ${field('line', 'In one line', () => `<textarea class="input" id="line" rows="2" placeholder="What it is and who it’s for" ${desc('line')} ${busy ? 'disabled' : ''}>${esc(v.line)}</textarea>`, 'The lead starts the brief from this.', '(optional)')}
+    ${field('team', 'Team', () => `<select class="select" id="team" ${desc('team')} ${busy ? 'disabled' : ''}>${Object.entries(TEAMS).map(([k, [l]]) => `<option value="${k}" ${k === v.team ? 'selected' : ''}>${l}</option>`).join('')}</select>`, TEAMS[v.team][1])}
+    ${field('ship', 'Shipping', () => `<select class="select" id="ship" ${desc('ship')} ${busy ? 'disabled' : ''}>${Object.entries(SHIP).map(([k, [l]]) => `<option value="${k}" ${k === v.ship ? 'selected' : ''}>${l}</option>`).join('')}</select>`, SHIP[v.ship][1] + ' You can change it later in the project’s Settings.')}
+    <fieldset><legend class="sr-only">Options</legend>
+      <label class="check"><input type="checkbox" checked ${busy ? 'disabled' : ''}><span class="check-text">Private GitHub repo<small>Only you can see the code.</small></span></label>
+      <label class="check"><input type="checkbox" checked ${busy ? 'disabled' : ''}><span class="check-text">Start the lead now<small>It opens a chat in the Claude app to write the brief with you.</small></span></label>
+    </fieldset>
+    <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit" ${busy ? 'aria-busy="true" aria-disabled="true"' : ''}>${busy ? 'Creating…' : view === 'failed' ? 'Try again' : 'Create project'}</button><a class="btn btn-secondary btn-lg" href="projects.html">Cancel</a></div>
+  </form></div>`;
+  if (err && !P.has('shot')) document.getElementById(err[0]).focus();
+}
+draw();
+document.addEventListener('change', e => {
+  if (e.target.id === 'team') document.getElementById('team-help').textContent = TEAMS[e.target.value][1];
+  if (e.target.id === 'ship') document.getElementById('ship-help').textContent = SHIP[e.target.value][1] + ' You can change it later in the project’s Settings.';
+});
+document.addEventListener('submit', e => { e.preventDefault(); const n = document.getElementById('name'); if (!n.value.trim()) { location.search = '?state=noname'; return; } location.href = 'project.html?state=empty&toast=new'; });
+mock([[null, 'Blank'], ['filled', 'Filled'], ['noname', 'No name'], ['taken', 'Name taken'], ['creating', 'Creating'], ['failed', "Couldn't create"]]);
+</script>
+</body>
+</html>

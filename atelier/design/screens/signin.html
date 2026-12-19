@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign in · Atelier</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<style>
+  /* Mockup-only controls (not part of the product): the state switcher in the corner. */
+  .mock { position: fixed; right: 12px; bottom: 12px; z-index: 99; display: flex; gap: 4px; flex-wrap: wrap; max-width: 460px; justify-content: flex-end; }
+  .mock a { font: 500 11px/1 var(--font-sans); padding: 6px 8px; border-radius: 4px; background: var(--surface-inverse); color: var(--text-inverse); opacity: .85; }
+  .is-shot .mock { display: none; }
+</style>
+</head>
+<body>
+<main class="signin" id="main"></main>
+<div class="mock" id="mock"></div>
+
+<script src="../icons.js"></script>
+<script src="shell.js"></script>
+<script>
+/* Sign in (inventory › Whole app: "Sign in once per device by pasting the access token; a wrong token says so").
+   Query: state=failed|busy · theme · shot. No chrome: nothing else is reachable until the token matches.
+   POST /login as today; a wrong token comes back as ?login=failed and shows the error under the field. */
+const view = P.get('state') || '';
+const bad = view === 'failed', busy = view === 'busy';
+document.getElementById('main').innerHTML = `<form class="form" method="post" action="#" novalidate aria-labelledby="ttl">
+  <span class="brand">${mark}Atelier</span>
+  <div class="d-head"><h1 class="title-display" id="ttl">Sign in</h1><p class="lede">Paste the access token from <code>atelier open</code>. You do this once per device.</p></div>
+  <div class="field"><label class="field-label" for="token">Access token</label>
+    <input class="input" id="token" type="password" autocomplete="current-password" spellcheck="false" ${bad ? 'aria-invalid="true" aria-describedby="token-err"' : ''} ${busy ? 'disabled value="••••••••••••••••••••••••"' : ''}>
+    ${bad ? `<span class="field-error" id="token-err">${I('alert')}<span>That token didn’t match. Copy all of it again from <code>atelier open</code>.</span></span>` : ''}</div>
+  <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit" ${busy ? 'aria-busy="true" aria-disabled="true"' : ''}>${busy ? 'Signing in…' : 'Sign in'}</button></div>
+</form>`;
+if (!P.has('shot')) document.getElementById('token').focus();
+document.addEventListener('submit', e => { e.preventDefault(); location.href = document.getElementById('token').value ? 'inbox.html' : '?state=failed'; });
+mock([[null, 'Sign in'], ['failed', 'Wrong token'], ['busy', 'Signing in']]);
+</script>
+</body>
+</html>

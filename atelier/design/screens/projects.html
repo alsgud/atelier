@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Projects · Atelier</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<style>
+  /* Mockup-only controls (not part of the product): the state switcher in the corner. */
+  .mock { position: fixed; right: 12px; bottom: 72px; z-index: 99; display: flex; gap: 4px; flex-wrap: wrap; max-width: 460px; justify-content: flex-end; }
+  .mock a { font: 500 11px/1 var(--font-sans); padding: 6px 8px; border-radius: 4px; background: var(--surface-inverse); color: var(--text-inverse); opacity: .85; }
+  .is-shot .mock { display: none; }
+</style>
+</head>
+<body>
+<a class="btn btn-primary skip" href="#ttl">Skip to the projects</a>
+<div class="shell" id="shell">
+  <aside class="sidebar shell-side" id="side" aria-label="Atelier"></aside>
+  <header class="topbar shell-top" id="top"></header>
+  <main class="shell-main" id="main"></main>
+  <nav class="tabbar shell-tabs" id="tabs" aria-label="Main"></nav>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="mock" id="mock"></div>
+
+<script src="../icons.js"></script>
+<script src="shell.js"></script>
+<script>
+/* Projects list (inventory › Projects list). Query: state=calm|empty|loading|error · theme · shot.
+   Job: "which project needs me, which is moving?" One .lrow per project: name, what's happening in one sentence,
+   lead + phase + task summary, outcomes met, today's spend of its budget, waiting on you. Order: the project holding
+   a "needs you now" item first, then by P2 (working), then the rest. Every figure is a summary figure (F1, F3, F4,
+   P1, P2, P3, P5, P6); nothing is added up here. */
+const view = P.get('state') || '';
+if (view === 'calm') { FIG.projects.replay.P1 = 0; FIG.projects.replay.now = false; FIG.F1 = 3; FIG.F2 = 0; }
+if (view === 'empty') { FIG.projects = {}; FIG.F1 = 0; FIG.F2 = 0; FIG.F3 = 0; FIG.F4 = '$0.00'; }
+
+/* Per project: phase, P5, P6 by status, needs-now, one plain sentence. Same values as the project page and Office. */
+const ROWS = {
+  replay: { phase: 'Build', P5: '11 of 20', now: 2, tasks: [['1 needs you'], ['2 working'], ['1 in review'], ['1 queued'], ['9 done']],
+    say: 'Building the trim editor and indexing thumbnails. Today’s budget is used, so new work waits for you.' },
+  'atelier-ui': { phase: 'Contracts', P5: '6 of 14', now: 0, tasks: [['1 working'], ['1 looks stuck', 'is-needs'], ['4 done']],
+    say: 'Drawing the Inbox in direction B. The summary endpoint looks stuck: nothing for 42 min.' },
+  dodge: { phase: 'Build', P5: '7 of 9', now: 0, tasks: [['1 waiting for your OK'], ['6 done']],
+    say: 'The lead is off, so nothing new starts. A play-through plan waits for your OK.' },
+};
+if (view === 'calm') { ROWS.replay.now = 0; ROWS.replay.tasks.shift(); ROWS.replay.say = 'Building the trim editor and indexing thumbnails. New work waits for midnight, at today’s $40.'; }
+
+chrome('projects', { loading: view === 'loading' || view === 'empty' });
+
+function row(name) {
+  const X = FIG.projects[name], R = ROWS[name];
+  const href = `project.html${name === 'replay' ? '' : '?p=' + name}`;
+  const waits = X.P1 ? `<span class="${X.now ? 'is-needs' : ''}">${X.P1} waiting on you</span>` : '<span>Nothing waiting</span>';
+  const label = `${name}. ${X.lead ? 'Lead on' : 'Lead off'}, ${R.phase}. ${R.say} ${X.P1 ? X.P1 + ' waiting on you' : 'Nothing waiting on you'}. Spent today ${X.P3}.`;
+  return `<a class="lrow is-project" href="${href}" aria-label="${esc(label)}">
+    <span class="lrow-title">${name}</span>
+    <span class="lrow-side">${waits}</span>
+    <span class="lrow-say">${esc(R.say)}</span>
+    <span class="lrow-meta">${X.lead ? state('', 'Lead on') : state('is-off', 'Lead off')}<span class="sep">·</span><span>${R.phase}</span><span class="sep">·</span><span>${R.tasks.map(([t, c]) => c ? `<span class="${c}">${t}</span>` : t).join(', ')}</span><span class="sep">·</span><span>Outcomes ${R.P5}</span><span class="sep">·</span><span class="${X.P3full ? 'is-needs' : ''}">Today ${X.P3}</span></span>
+  </a>`;
+}
+function rank(n) { const X = FIG.projects[n]; return (ROWS[n].now ? 0 : 10) - X.P2; }
+
+function head(summary) {
+  return `<header class="page-head"><h1 id="ttl" tabindex="-1">Projects</h1><span class="summary">${summary}</span>
+    ${view === 'empty' ? '' : `<a class="btn btn-secondary page-head-end" href="new-project.html" aria-label="New project">${I('plus')}<span class="wide-only">New project</span><span class="phone-only">New</span></a>`}</header>`;
+}
+function draw() {
+  const main = document.getElementById('main');
+  if (view === 'loading') {
+    const skRow = `<div class="lrow is-skeleton" aria-hidden="true">${sk('18%', 14)}${sk('80px')}<span class="lrow-meta">${sk('70%')}</span><span class="lrow-meta">${sk('55%')}</span></div>`;
+    main.innerHTML = head('Loading…') + `<div class="page"><div class="page-col" aria-busy="true"><div class="rows">${skRow.repeat(3)}</div></div></div>`;
+    return;
+  }
+  if (view === 'error') {
+    main.innerHTML = head('') + `<div class="page"><div class="banner" role="alert">${I('alert')}<span>Your projects didn’t load. Trying again in 15 s.</span><span class="spacer"></span><button class="btn btn-secondary">Try now</button></div><p class="lede">The team keeps working while the page is away; nothing is lost.</p></div>`;
+    return;
+  }
+  if (view === 'empty') {
+    main.innerHTML = head('') + `<div class="page"><div class="empty"><h2 class="empty-title">No projects yet.</h2><p>Start one: give it a name, and the lead writes the brief with you in the Claude app.</p><div><a class="btn btn-primary" href="new-project.html">${I('plus')}New project</a></div></div></div>`;
+    return;
+  }
+  const summary = `<span>${FIG.F3} working</span> · <span class="${FIG.F2 ? 'is-needs' : ''}">${FIG.F1} waiting on you</span><span class="wide-only"> · Spent today ${FIG.F4}</span>`;
+  const names = Object.keys(FIG.projects).sort((a, b) => rank(a) - rank(b));
+  main.innerHTML = head(summary) + `<div class="page"><div class="page-col"><div class="rows">${names.map(row).join('')}</div>
+    <p class="muted">Spend is API-equivalent, not a bill. Each project’s daily budget is in its Settings.</p></div></div>`;
+}
+draw();
+mock([[null, 'Projects'], ['calm', 'Calm'], ['empty', 'No projects'], ['loading', 'Loading'], ['error', "Didn't load"]]);
+</script>
+</body>
+</html>

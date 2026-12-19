@@ -720,3 +720,39 @@ a.nav-label:is(:hover, .is-hover), a.nav-label[aria-current="page"] { color: var
   .floor-head h2 a { display: inline-block; padding: 8px 0; margin: -8px 0; min-width: var(--size-control-lg); }
   .empty .btn, .banner .btn { height: var(--size-control-lg); }
 }
+
+/* ── Group B pages (D3): Projects list, Activity, New project, Settings ── */
+/* Project row: .lrow plus one plain sentence ("what's happening") under the name, in body text, because that
+   sentence is the row's point; the facts line under it stays small and grey. */
+.lrow-say { grid-column: 1 / -1; color: var(--text); max-width: var(--measure); text-wrap: pretty; }
+.lrow-meta .is-needs, .lrow-side .is-needs { color: var(--needs); font-weight: var(--weight-medium); }
+.lrow.is-project { padding-block: var(--space-4); row-gap: var(--space-1); }
+/* One control at the right end of a page head (New project, the Activity filter). */
+.page-head-end { margin-left: auto; }
+.page-head .select.page-head-end { min-width: 0; height: var(--size-control-sm); padding-left: var(--space-2-5); font-size: var(--text-sm); }
+.phone-only { display: none; }
+/* Form column (New project): one column of .field blocks, the buttons at the end. */
+.form { display: grid; gap: var(--space-6); max-width: 560px; }
+.form .select, .form .input { width: 100%; }
+.form-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-top: var(--space-2); }
+.form fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.form .check { align-items: flex-start; }
+.form .check input { margin-top: 2px; }
+.check-text { display: grid; gap: var(--space-0-5); }
+.check-text small { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); }
+/* Sign in: no chrome, one narrow form a third of the way down the page. */
+.signin { min-height: 100dvh; display: grid; justify-items: center; align-content: start; padding: max(12vh, var(--space-16)) var(--space-6) var(--space-16); background: var(--surface); }
+.signin .form { width: 100%; max-width: 400px; }
+/* Plan meters on Settings: two side by side from 768 up. */
+.meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); }
+@media (max-width: 767px) {
+  .wide-only { display: none; }
+  .phone-only { display: inline; }
+  .page-head-end.btn { height: var(--size-control-lg); }
+  .muted a.link { display: inline-block; padding: 12px 0; margin: -12px 0; }
+  .check { min-width: var(--size-control-lg); }
+  .page-head .select.page-head-end { height: var(--size-control-lg); font-size: var(--text-base); }
+  .form-actions .btn { flex: 1 1 100%; height: var(--size-control-lg); }
+  .form .input { min-height: var(--size-control-lg); }
+  .meters { grid-template-columns: minmax(0, 1fr); }
+}
