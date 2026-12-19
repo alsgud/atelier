@@ -1,0 +1,99 @@
+// The lead's watch across an event log rotation: an owner decision written just before the log rolls over and one
+// written just after both reach `atelier watch <alias> --once`, whether the watch is already polling or starts later
+// from a kept mark that is now past the end of the fresh, short events.jsonl. Before the fix the watch kept an
+// offset into events.jsonl alone, so it skipped those lines (or, with a kept mark, started from now and missed both).
+// Runs the real CLI in a throwaway ATELIER_HOME with a tiny rotation limit; no agent ever starts.
+//   node --test test/watch-rotate.test.mjs
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CLI = path.join(ROOT, 'bin', 'atelier.mjs');
+const ALIAS = `rotatetest${process.pid}`;
+const LIMIT = 3000;
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-rotate-'));
+const home = path.join(root, 'home');
+process.env.ATELIER_HOME = home;
+process.env.ATELIER_NO_TICK = '1';
+process.env.ATELIER_EVENTS_ROTATE_BYTES = String(LIMIT);
+const env = { ...process.env };
+let events;
+const children = [];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const within = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error(`still waiting after ${ms} ms`); })]);
+const archives = () => fs.readdirSync(home).filter(f => /^events-\d+\.jsonl$/.test(f));
+const logSize = () => fs.statSync(path.join(home, 'events.jsonl')).size;
+
+function once() {
+  const child = spawn(process.execPath, [CLI, 'watch', ALIAS, '--once'], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  children.push(child);
+  child.out = '';
+  child.stdout.on('data', d => { child.out += d; });
+  child.stderr.on('data', d => { child.out += d; });
+  child.exited = new Promise(r => child.on('close', r));
+  return child;
+}
+
+// Filler (not a decision) until the next line would cross the limit, so the caller's next emits roll it over.
+function fillToEdge() {
+  let i = 0;
+  while (logSize() < LIMIT - 400) events.emit(ALIAS, 'note', `filler line ${i++}`);
+}
+
+before(async () => {
+  fs.mkdirSync(path.join(home, 'projects', ALIAS), { recursive: true });
+  fs.mkdirSync(path.join(home, 'board'));
+  fs.writeFileSync(path.join(home, 'projects', `${ALIAS}.json`), JSON.stringify({ alias: ALIAS, repo: root }));
+  fs.writeFileSync(path.join(home, 'events.jsonl'), '');
+  events = await import(pathToFileURL(path.join(ROOT, 'lib', 'events.mjs')).href);
+});
+after(() => {
+  for (const c of children) if (c.exitCode === null) c.kill();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a polling watch hears an owner decision on each side of a rotation', async () => {
+  fillToEdge();
+  const w = once();
+  await sleep(3500); // it has read once, found nothing, and is polling
+  assert.equal(w.exitCode, null, `watch ended early: ${w.out}`);
+  const before = archives().length;
+  events.emit(ALIAS, 'gate', 'design approved by owner (before the roll)', { actor: 'owner' });
+  while (archives().length === before) events.emit(ALIAS, 'note', 'more filler'); // rolls the log over
+  events.emit(ALIAS, 'ask-answered', 'A-1 answered (after the roll)', { actor: 'owner' });
+  assert.ok(logSize() < LIMIT, 'the fresh log is short');
+  await within(w.exited, 15_000);
+  assert.match(w.out, /OWNER DECIDED · gate · .*before the roll/);
+  assert.match(w.out, /OWNER DECIDED · ask-answered · .*after the roll/);
+});
+
+test('a watch started later from a kept mark hears both sides of a rotation', async () => {
+  // The previous watch kept its place at the end of the log. Now, with no watch running, decisions land on
+  // both sides of a rotation, leaving a kept mark larger than the fresh events.jsonl.
+  const mark = Number(fs.readFileSync(path.join(home, 'projects', ALIAS, 'watch.offset'), 'utf8'));
+  assert.equal(mark, events.end(), 'the first watch kept its place at the end');
+  fillToEdge();
+  const before = archives().length;
+  events.emit(ALIAS, 'charter', 'charter approved (before the second roll)', { actor: 'owner' });
+  while (archives().length === before) events.emit(ALIAS, 'note', 'more filler');
+  events.emit(ALIAS, 'ruling', 'R-9 recorded (after the second roll)', { actor: 'owner' });
+  assert.ok(mark > logSize(), 'the kept mark is past the end of the fresh log');
+  const w = once();
+  await within(w.exited, 15_000);
+  assert.match(w.out, /OWNER DECIDED · charter · .*before the second roll/);
+  assert.match(w.out, /OWNER DECIDED · ruling · .*after the second roll/);
+  assert.doesNotMatch(w.out, /before the roll|after the roll\b/, 'nothing from the first watch is replayed');
+});
+
+test('history() reads every event across archives, oldest first', () => {
+  const all = events.history();
+  const owner = all.filter(e => e.actor === 'owner').map(e => e.type);
+  assert.deepEqual(owner, ['gate', 'ask-answered', 'charter', 'ruling']);
+  assert.ok(archives().length >= 2);
+  assert.equal(all[0].msg, 'filler line 0');
+});
