@@ -1069,11 +1069,16 @@ async function openCmd() {
     spawn(process.execPath, [path.join(PKG, 'bin', 'atelier.mjs'), ...args], { detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
     for (let i = 0; i < 30 && !(await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)); i++) await new Promise(r => setTimeout(r, 200));
   }
-  const { token, tailscaleAddress } = await import('../lib/dashboard.mjs');
-  console.log(`Atelier dashboard: http://localhost:${port}\naccess token (enter once per device): ${token()}`);
-  const ts = !flags.lan && !flags['no-tailscale'] && tailscaleAddress();
-  if (ts) console.log(`on your phone, anywhere (Tailscale on): http://${ts}:${port}`);
-  if (process.platform === 'win32') {
+  const { token, phoneAddress } = await import('../lib/dashboard.mjs');
+  console.log(`Atelier dashboard: http://localhost:${port}`);
+  // The sign-in key only to the owner's own terminal (audit 2026-12-20, finding 1): an agent's shell, or a log this
+  // output is piped to, never sees it.
+  if (process.stdout.isTTY && process.stdin.isTTY) console.log(`sign-in key (enter it once on this PC's browser): ${token()}`);
+  else console.log('The sign-in key is shown only when you run `atelier open` in your own terminal (PowerShell or Windows Terminal: Git Bash\'s window doesn\'t count as one). A signed-in device can add another from Settings > Devices.');
+  const ts = !flags.lan && !flags['no-tailscale'] && phoneAddress(port);
+  if (ts) console.log(`on your phone, anywhere (Tailscale on): ${ts}`);
+  // ATELIER_NO_BROWSER=1: a test's `atelier open`, so nothing opens on the owner's screen.
+  if (process.platform === 'win32' && process.env.ATELIER_NO_BROWSER !== '1') {
     const browser = browserPath();
     if (browser) spawn(browser, [`http://localhost:${port}`], { detached: true, stdio: 'ignore' }).unref();
     else spawn('cmd', ['/c', 'start', '', `http://localhost:${port}`], { detached: true, stdio: 'ignore' }).unref();

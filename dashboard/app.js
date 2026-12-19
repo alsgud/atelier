@@ -1417,13 +1417,14 @@ function renderLogin() {
   document.body.innerHTML = `<main class="l-wrap" id="main"><form class="l-card" method="post" action="/login" novalidate>
     <span class="l-mark">${markN1(40)}</span>
     <h1>Sign in to Atelier</h1>
-    <p class="l-lede">On your PC, open Settings and choose <b>Add a device</b> to get a 6-digit code. You do this once on each device.</p>
+    <p class="l-lede">On your PC, run <code>atelier open</code> in your own terminal and paste the key it shows. On a phone, use a 6-digit code from <b>Settings &gt; Devices &gt; Add a device</b> on a device that’s already signed in.</p>
     <div class="field">
       <label class="field-label" for="token">Code or access token</label>
       <input class="input" id="token" name="token" type="password" autocomplete="current-password" spellcheck="false" required aria-describedby="t-help" autofocus>
-      <span class="field-help" id="t-help">It stays signed in on this device until you clear its data.</span>
+      <span class="field-help" id="t-help">It stays signed in on this device until 30 days after you last use it.</span>
     </div>
     <button class="btn btn-primary l-go" type="submit">Sign in</button>
+    <p class="l-note">Signed in here before? Sign in once more the same way: each device now has its own sign-in, which you can end from Settings.</p>
   </form></main>`;
   document.body.insertAdjacentHTML('afterbegin', `<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICON.alert}</symbol></svg>`);
   const f = document.querySelector('form'), inp = $('token'), b = f.querySelector('.l-go');
@@ -2425,6 +2426,41 @@ const Activity = (() => {
 // Adding a phone: the address and a short code, shown only after the owner asks.
 let pairShown = null;
 const pairHtml = () => !pairShown || Date.now() > pairShown.until ? '' : `<ol class="m-lines"><li>On your phone, open Safari and go to ${pairShown.phoneUrl ? `<b>${esc(pairShown.phoneUrl)}</b>` : 'this PC’s Tailscale address (Tailscale isn’t connected on this PC right now)'}</li><li>Enter this code: <b class="s-code num">${esc(pairShown.code)}</b> It works once, for 10 minutes.</li><li>Tap Share, then <b>Add to Home Screen</b>.</li></ol>`;
+// Signed-in devices (GET /api/sessions): read per visit to Settings, never from the overview, because "this device"
+// differs per browser. null until the first read answers.
+let devs = null, devsAt = 0;
+async function loadDevs(force) {
+  if (!force && Date.now() - devsAt < 30_000) return;
+  devsAt = Date.now();
+  try { const r = await fetch('/api/sessions', { credentials: 'same-origin' }); if (r.ok) devs = (await r.json()).sessions || []; } catch { /* offline: the list stays as it was */ }
+  if (state && /^#\/settings(\?|$)/.test(location.hash) && !new URLSearchParams(location.hash.split('?')[1] || '').get('p')) Settings.show();
+}
+const devsHtml = () => {
+  if (!devs) return '<p class="s-p">Reading your devices…</p>';
+  const others = devs.filter(d => !d.current).length;
+  return `<ul class="s-devs" aria-label="Signed-in devices">${devs.map(d => `<li class="s-dev"><span class="t"><b>${esc(d.label)}</b><span class="s">${d.current ? `This device, signed in ${esc(longAgo(d.created))}` : `Last used ${esc(longAgo(d.lastUsed))}`}</span></span><button class="btn btn-ghost" type="button" data-dev-end="${esc(d.id)}"${d.current ? ' data-dev-me' : ''} aria-label="Sign out ${esc(d.label)}${d.current ? ' (this device)' : ''}">${d.current ? 'Sign out this device' : 'Sign out'}</button></li>`).join('')}</ul>
+    <p class="f-actions"><button class="btn btn-secondary" type="button" data-pair>Add a device</button>${others ? `<button class="btn btn-secondary" type="button" data-dev-others>Sign out everywhere else</button>` : ''}</p>`;
+};
+async function devPost(path, body) {
+  const r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || 'Couldn’t sign that device out. Try again.');
+  return j;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-dev-end], [data-dev-others]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.hasAttribute('data-dev-others')) { const j = await devPost('/api/sessions/end-others'); toast(j.ended === 1 ? 'Signed out 1 other device' : `Signed out ${j.ended} other devices`); }
+    else {
+      const j = await devPost('/api/sessions/end', { id: b.dataset.devEnd });
+      if (j.current) { location.reload(); return; }
+      toast('Signed out that device');
+    }
+    await loadDevs(true);
+  } catch (x) { toast(/fetch|network/i.test(x.message) ? 'Couldn’t reach Atelier. Nothing changed.' : x.message, { error: true }); b.disabled = false; }
+});
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-pair]');
   if (!b) return;
@@ -2504,7 +2540,8 @@ const Settings = (() => {
         'Shared by every project, and by your own chats and Claude Code sessions. Atelier paces itself so the plan lasts.'],
       ['look', 'Appearance', `<fieldset class="f-sec"><legend class="sr-only">Theme</legend><div class="f-row3">${Object.entries(THEME).map(([k, v]) => radio('theme', k, v, '', themePick())).join('')}</div></fieldset>`,
         'Kept in this browser only.'],
-      ['device', 'This device', `<p class="s-p">Signed in on this browser. To add your phone, turn on Tailscale there, then get a code here.</p><div class="s-pair" id="s-pair">${pairHtml()}</div><p class="f-actions"><button class="btn btn-secondary" type="button" data-pair>Add a device</button></p>`],
+      ['device', 'Devices', `${devsHtml()}<div class="s-pair" id="s-pair">${pairHtml()}</div>`,
+        'Each device signs in once and stays signed in until 30 days after it was last used. To add your phone, turn on Tailscale there, then get a code here.'],
       ['projects', 'Each project', rows ? `<div class="p-rows">${rows}</div>` : `<p class="s-p">No projects yet. <a class="link" href="#/new">Start one</a>.</p>`,
         'Approvals, gating, money, shipping and the team are set per project.'],
       ['about', 'About', `<p class="s-p">${installed()}The dashboard reloads itself when a new version is installed.</p>`],
@@ -2557,8 +2594,9 @@ const Settings = (() => {
     const p = a && proj(a);
     if (a && !p) { mounted = ''; view.innerHTML = `<div class="scr sets">${head('')}<div class="hf-body"><p class="p-empty"><b>There’s no project called ${esc(a)}.</b><span><a class="link" href="#/settings">Settings for every project</a></span></p></div></div>`; return; }
     if (p?.error) { mounted = ''; view.innerHTML = `<div class="scr sets">${head(a)}<div class="hf-body">${loadError(`Settings for ${a}`)}</div></div>`; return; }
-    const S = p ? one(p) : global();
     const key = a || '*';
+    if (!a) loadDevs(mounted !== key);
+    const S = p ? one(p) : global();
     const regions = [['head', head(a)], ...S.map(x => [x[0], sec(...x)])];
     const root = view.querySelector(':scope > .sets');
     if (mounted === key && root) { patch(root, regions); return; }
