@@ -869,6 +869,13 @@ const Inbox = (() => {
             alt: { done: 'Kept. Nothing changed.', toast: 'Kept the hidden tests as they are.', log: `Kept ${a}’s hidden tests` } } };
       case 'run-change': {
         const none = '<span class="faint">nothing</span>';
+        const diff = (from, to) => `<div class="diff" role="group" aria-label="What changed"><p class="diff-old"><span class="sr-only">Before: </span>${from ? `<code>${esc(from)}</code>` : none}</p><p class="diff-new"><span class="sr-only">Now: </span>${to ? `<code>${esc(to)}</code>` : none}</p></div>`;
+        // A role change names the one role in its title; its files are detail, one click away.
+        if (q.what === 'role' && q.role) return { ...base, glyph: 'log', kind: 'Who can change what', short: 'change',
+          body: () => `<p class="lede">${q.to ? `This decides which files the ${esc(q.role)} may change in ${A}.` : `The ${esc(q.role)} is no longer on ${A}’s team.`} Nothing to decide; undo it with the lead if it’s wrong.</p>
+            <details class="details"><summary>${I('chevron-down')}The ${esc(q.role)}’s files, before and now</summary><div class="details-body">${diff(q.from, q.to)}</div></details>
+            <p class="faint" style="margin:0;font-size:var(--text-sm)">${esc(cap1(longAgo(q.at) || ''))}</p>`,
+          dock: { primary: 'Got it', send: () => ({ action: 'run-change-seen', project: a, id: q.id }), done: 'Noted.', toast: 'Noted.', log: `Noted: ${q.title}` } };
         return { ...base, glyph: 'log', kind: 'How tasks run', short: 'change',
           body: () => `<p class="lede">${esc(cap1(q.byLabel || 'the lead'))} changed ${esc({ suite: 'the tests that decide when work is done', setup: 'the command each new task runs first', runenv: 'the settings every task gets', role: 'which files each role may change' }[q.what] || 'how tasks run')} for ${A}. Nothing to decide; undo it with the lead if it’s wrong.</p>
             <div class="diff" role="group" aria-label="What changed"><p class="diff-old"><span class="sr-only">Before: </span>${q.from ? `<code>${esc(q.from)}</code>` : none}</p><p class="diff-new"><span class="sr-only">Now: </span>${q.to ? `<code>${esc(q.to)}</code>` : none}</p></div>
@@ -2047,8 +2054,9 @@ function eventWords(e, alias) {
     case 'needs-lead': return S(/^used all\b/.test(m) ? 'Used all its tries. The lead decides what happens next' : /^used the\b.*time limit/.test(m) ? 'Reached its time limit. The lead decides what happens next' : /^reached its\b.*budget/.test(m) ? 'Reached its budget. The lead decides what happens next' : 'Stuck, so it was handed to the lead', '', m);
     case 'failed': return /cancelled by owner/.test(m) ? S('You cancelled it') : /cancelled by the lead/.test(m) ? S('The lead cancelled it') : S('It failed', '', m);
     case 'holdout': return S(/by owner/.test(m) ? (/kept/.test(m) ? 'You kept the hidden tests' : 'You set the hidden tests') : 'Hidden tests were set', '', m);
-    case 'holdout-request': return S('The lead asks you to set hidden tests', '', m);
-    case 'gate-reopen-request': x = m.match(/^(\w+):/); return S(x ? `The lead asks you to reopen the ${x[1]}` : 'The lead asks you to reopen a phase', '', m);
+    // who asked rides in the message ("asked by the builder (task x)"); the task id is dropped, as everywhere
+    case 'holdout-request': x = m.match(/^asked by ([^:]+):/); return S(`${cap1(x ? x[1].replace(/\s*\(.*?\)/g, '') : 'the lead')} asks you to set hidden tests`, '', m);
+    case 'gate-reopen-request': x = m.match(/^(\w+)(?:, asked by ([^:]+))?:/); return S(`${cap1(x?.[2] ? x[2].replace(/\s*\(.*?\)/g, '') : 'the lead')} asks you to reopen ${x ? `the ${x[1]}` : 'a phase'}`, '', m);
     case 'run-change': return S(cap1(m.replace(/:.*$/s, '')), '', m);
     case 'test-touch': return S('It changed existing tests', '', m);
     case 'evidence': return /^no proof/.test(m) ? S(`It said it was done, but its proof was ${/older/.test(m) ? 'out of date' : 'missing'}`, '', m) : S('It showed its work', '', m);

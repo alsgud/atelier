@@ -345,6 +345,9 @@ test('gate reopen from an agent is a request: the gate stays approved until the 
   asAgent(() => assert.throws(() => owner.keepGate(ALIAS, 'brief'), /owner's decision/));
   assert.equal(cli(BUILDER, 'gate', ALIAS, 'brief', 'reopen', '--quote', 'me too').status, 0);
   assert.equal(project.load(ALIAS).gates.brief.status, 'approved');
+  // The activity line says who asked, not always "the lead".
+  const asked = fs.readFileSync(paths.events, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(e => e.type === 'gate-reopen-request').at(-1);
+  assert.match(asked.msg, /^brief, asked by the builder\b/);
 
   // The owner keeps it: still approved, the request cleared.
   await fresh();
@@ -389,6 +392,19 @@ test('atelier answer says who wrote it; only the owner’s own context writes "f
   assert.match(orders, /`ANSWER from the lead` is the lead's call/);
 });
 
+test('a role change is one sentence about that role, saying what it can now do', () => {
+  const say = (prev, next) => project.roleChange('frontend', prev, next)?.phrase;
+  assert.equal(say({ owns: ['src/**'] }, { owns: ['**'] }), 'let the frontend change every file');
+  assert.equal(say(undefined, { owns: ['**/*'] }), 'let the frontend change every file');
+  assert.equal(say({ owns: ['src/**'] }, undefined), 'removed the frontend');
+  assert.equal(say(undefined, { owns: ['web/**'] }), 'added the frontend');
+  assert.equal(say({ owns: ['web/**'] }, { owns: [] }), 'made the frontend read-only');
+  assert.equal(say({ owns: ['web/**'] }, { owns: ['web/**', 'css/**'] }), 'changed which files the frontend may change');
+  assert.equal(say({ owns: ['web/**'] }, { owns: ['web/**'], model: 'haiku' }), 'moved the frontend to haiku');
+  assert.equal(project.roleChange('frontend', { owns: ['web/**'] }, { owns: ['web/**'] }), null, 'nothing changed, no line');
+  assert.deepEqual(project.roleChange('frontend', { owns: ['web/**'] }, { owns: ['**'] }), { from: 'web/**', to: '**', role: 'frontend', phrase: 'let the frontend change every file' });
+});
+
 test('changes to the suite, setup, run settings and roles show in the Inbox: what, old → new, and who', async () => {
   const runs = async () => { await fresh(); return (await queue()).filter(x => x.kind === 'run-change' && x.project === ALIAS); };
   const ok = (...argv) => { const r = cli(LEAD, ...argv); assert.equal(r.status, 0, r.stderr); };
@@ -403,15 +419,24 @@ test('changes to the suite, setup, run settings and roles show in the Inbox: wha
   assert.deepEqual(list.map(c => c.what).sort(), ['role', 'role', 'runenv', 'setup', 'suite', 'suite']);
   for (const c of list) {
     assert.equal(c.byLabel, 'the lead');
-    assert.match(c.title, /^The lead changed /);
+    assert.match(c.title, c.what === 'role' ? /^The lead (let|removed|added|changed|made|moved|put) the \w+/ : /^The lead changed /);
     assert.equal(c.needs, false, 'nothing to decide, so not "needs you now"');
     assert.match(String(c.version), /^[0-9a-f]{16}$/);
   }
   const suite = list.find(c => c.what === 'suite' && c.from);
   assert.equal(suite.from, 'node --test test/*.test.mjs');
   assert.equal(suite.to, 'node --test test/one.test.mjs');
-  assert.ok(list.some(c => c.what === 'role' && /builder owns \*\*/.test(c.to)), 'a role that owns everything is shown');
-  assert.ok(list.some(c => c.what === 'role' && /reviewer/.test(c.from) && !/reviewer/.test(c.to)), 'a removed role is shown');
+  // A role change is one line about that role: the title says what it can now do, and only its own files are kept.
+  const all = list.find(c => c.what === 'role' && c.role === 'builder');
+  assert.equal(all.title, 'The lead let the builder change every file');
+  assert.equal(all.to, '**');
+  const gone = list.find(c => c.what === 'role' && c.role === 'reviewer');
+  assert.equal(gone.title, 'The lead removed the reviewer');
+  assert.equal(gone.to, '');
+  for (const r of [all, gone]) {
+    const other = r.role === 'builder' ? 'reviewer' : 'builder';
+    assert.ok(![r.title, r.from, r.to].some(t => t.includes(other)), `the ${r.role} line leaves the other roles out`);
+  }
   assert.equal(list.find(c => c.what === 'runenv').to, 'STT_PRIORITY=normal');
 
   // Seen: gone from the Inbox; seen twice is refused as gone.

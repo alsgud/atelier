@@ -580,7 +580,7 @@ function projectCmd() {
     case 'role': {
       const [, action, a, role] = args;
       const p = project.load(a);
-      const before = project.rosterLine(p.roster);
+      const prevRole = p.roster.find(r => r.role === role);
       if (action === 'add') {
         const t = project.roleTemplate(role);
         const prev = p.roster.find(r => r.role === role);
@@ -592,7 +592,9 @@ function projectCmd() {
       } else throw new Error('usage: atelier project role add|remove <alias> <role> [--owns "glob,glob"]');
       project.save(p);
       // Who owns which files widens what agents may edit, so the owner sees every change in the Inbox.
-      project.recordRunChange(a, 'role', before, project.rosterLine(p.roster), owner.caller());
+      // Only the role that changed is recorded, as one sentence, with its own old → new files behind it.
+      const ch = project.roleChange(role, prevRole, p.roster.find(r => r.role === role));
+      if (ch) project.recordRunChange(a, 'role', ch.from, ch.to, owner.caller(), { role: ch.role, phrase: ch.phrase });
       return console.log(`${a} roster: ${p.roster.map(r => `${r.role}${r.model ? ` [${r.model}]` : ''} (${r.owns.join(', ') || 'read-only'})`).join('; ')}`);
     }
     case 'autonomy': case 'trust': case 'reporting': {
