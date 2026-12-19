@@ -5,6 +5,9 @@
 // And the CLI's owner actions (finding 3), run as real agent shells (no terminal, the lead's or a builder's env):
 // `holdout set` and `gate reopen` become Inbox requests only the owner can grant, `answer` says who wrote it, and
 // changes to the suite, setup, run settings and roster show in the Inbox as plain lines.
+// And the sign-in (findings 1 and 12): the key is never printed or logged, each sign-in is its own server-side
+// session (never derived from the key) that expires, lists in Settings and can be signed out, and view-port links
+// carry signatures that expire.
 // Runs a real dashboard on a spare port in a throwaway ATELIER_HOME, with a throwaway git repo. Nothing it does
 // starts an agent: plan approvals (which wake the scheduler) are only ever refused here.
 //   node --test test/owner-path.test.mjs
@@ -15,7 +18,8 @@ import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import vm from 'node:vm';
-import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-owner-'));
@@ -40,6 +44,10 @@ const commit = (msg, rel, text) => { write(rel, text); gitx.must(repo, 'add', '-
 
 let server, base, cookie;
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+// serve() also binds port + 1 for agent pages; both must be free, or view links are null.
+const portFree = p => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
+const freePair = async () => { for (;;) { const p = await freePort(); if (p < 65535 && await portFree(p + 1)) return p; } };
+let banner = '', viewBase = '';
 const post = (body, headers = { 'x-atelier': '1', cookie }) => fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 const queue = async () => (await (await fetch(`${base}/api/overview?wait`, { headers: { cookie } })).json()).queue || [];
 const item = async (kind, id) => (await queue()).find(q => q.kind === kind && (id === undefined || q.id === id || q.phase === id));
@@ -62,9 +70,10 @@ before(async () => {
   const crit = decisions.addCriterion(ALIAS, { statement: 'The owner can decide from the phone', kind: 'owner', verify: 'try it', serves: 'the charter', level: 'owner' });
   assert.equal(crit.status, 'draft');
 
-  const port = await freePort();
+  const port = await freePair();
   base = `http://127.0.0.1:${port}`;
-  const log = console.log; console.log = () => {}; // the banner prints this throwaway home's token
+  viewBase = `http://127.0.0.1:${port + 1}`;
+  const log = console.log; console.log = (...a) => { banner += a.join(' ') + '\n'; }; // kept, to check it never holds the key
   server = dashboard.serve({ port, tailscale: false });
   await new Promise(r => server.listening ? r() : server.once('listening', r));
   console.log = log;
@@ -448,4 +457,132 @@ test('changes to the suite, setup, run settings and roles show in the Inbox: wha
   owner.asOwner(() => project.recordRunChange(ALIAS, 'setup', 'npm ci', 'npm install', owner.caller()));
   assert.equal((await runs()).length, list.length - 1);
   assert.equal(project.runChanges(ALIAS).at(-1).by, 'owner');
+});
+
+// ---------- sign-in: the key stays private, a session per device (findings 1 and 12) ----------
+
+const signIn = async (headers = {}) => {
+  const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
+  return { raw: r.headers.get('set-cookie') || '', cookie: (r.headers.get('set-cookie') || '').split(';')[0] };
+};
+const devices = c => fetch(`${base}/api/sessions`, { headers: { cookie: c } });
+const endPost = (what, body, headers) => fetch(`${base}/api/sessions/${what}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body || {}) });
+
+test('the sign-in key is never printed at startup, nor by `atelier open` in an agent shell, nor logged', async () => {
+  const key = dashboard.token();
+  assert.match(banner, /Atelier dashboard: http:\/\/localhost:/, 'the banner was captured');
+  assert.ok(!banner.includes(key), 'the startup banner leaves the key out');
+  assert.match(banner, /Add a device|atelier open/, 'and says how to sign a device in instead');
+  // `atelier open` as an agent runs it (no terminal): the dashboard is already up on this port, so it only prints.
+  const env = { ...process.env, ATELIER_NO_TICK: '1', ATELIER_NO_BROWSER: '1' };
+  const child = spawn(process.execPath, [BIN, 'open', '--port', base.split(':').at(-1), '--no-tailscale'], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { out += d; });
+  const code = await new Promise(r => child.on('close', r));
+  assert.equal(code, 0, out);
+  assert.match(out, /Atelier dashboard: http:\/\/localhost:/);
+  assert.ok(!out.includes(key), '`atelier open` without a terminal never shows the key');
+  assert.match(out, /your own terminal/, 'it says where to see it');
+  const log = path.join(process.env.ATELIER_HOME, 'dashboard.log');
+  if (fs.existsSync(log)) assert.ok(!fs.readFileSync(log, 'utf8').includes(key), 'dashboard.log never holds the key');
+});
+
+test('each sign-in is its own session: the cookie is random, stored only as a hash, never derived from the key', async () => {
+  const a = await signIn(), b = await signIn();
+  assert.match(a.cookie, /^atelier_session=[0-9a-f]{16}\.[\w-]{43}$/);
+  assert.notEqual(a.cookie, b.cookie, 'two devices, two sessions');
+  for (const c of [a.cookie, b.cookie]) assert.equal((await devices(c)).status, 200);
+  // The cookie every device used to share, HMAC(key, 'session'), is refused now: signed-in devices sign in once more.
+  const old = `atelier_session=${crypto.createHmac('sha256', dashboard.token()).update('session').digest('base64url')}`;
+  assert.equal((await post({ action: 'criterion', project: ALIAS, id: 'AC-1', verb: 'approve' }, { 'x-atelier': '1', cookie: old })).status, 401);
+  assert.equal((await fetch(`${base}/api/overview`, { headers: { cookie: old } })).status, 401);
+  // What's on disk can't sign anyone in: no cookie secret, no key.
+  const stored = fs.readFileSync(path.join(process.env.ATELIER_HOME, 'sessions.json'), 'utf8');
+  for (const c of [a.cookie, b.cookie]) assert.ok(!stored.includes(c.split('.')[1]), 'only a hash of the secret is stored');
+  assert.ok(!stored.includes(dashboard.token()));
+  // Over https (tailscale serve says so in X-Forwarded-Proto) the cookie is Secure; on plain http it can't be.
+  assert.match((await signIn({ 'x-forwarded-proto': 'https' })).raw, /;\s*Secure/i);
+  assert.doesNotMatch(a.raw, /Secure/i);
+  assert.match(a.raw, /HttpOnly/i); assert.match(a.raw, /SameSite=Strict/i);
+});
+
+test('a session ends 30 days after its last use, and use keeps it alive', () => {
+  const day = 24 * 3600_000, now = Date.now();
+  const stale = dashboard.sessions.create({ userAgent: 'x' }, now - 31 * day);
+  assert.equal(dashboard.sessions.check(stale.cookie, now), null, 'unused for 31 days: signed out');
+  const used = dashboard.sessions.create({ userAgent: 'x' }, now - 29 * day);
+  const s = dashboard.sessions.check(used.cookie, now);
+  assert.ok(s, 'used within 30 days: still signed in');
+  assert.equal(s.renewed, true, 'and its 30 days start again (the cookie is re-sent)');
+  assert.ok(dashboard.sessions.check(used.cookie, now + 29 * day), 'counted from the last use, not the sign-in');
+  assert.equal(dashboard.sessions.check(`${used.cookie.slice(0, 17)}${'A'.repeat(43)}`, now), null, 'a right id with a wrong secret is refused');
+  assert.ok(!dashboard.sessions.list('', now).some(d => d.id === stale.id), 'an expired session is not listed');
+});
+
+test('Settings lists each device by name, and signs one out or all the others, with sign-in and the header required', async () => {
+  const phone = await signIn({ 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' });
+  const pc = await signIn({ 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' });
+  const list = (await (await devices(pc.cookie)).json()).sessions;
+  assert.equal(list[0].current, true, 'this device first');
+  assert.equal(list[0].label, 'Windows, Edge');
+  assert.ok(list.some(d => d.label === 'iPhone, home screen app' && !d.current));
+  for (const d of list) { assert.deepEqual(Object.keys(d).sort(), ['created', 'current', 'expires', 'id', 'label', 'lastUsed']); assert.ok(!('hash' in d)); }
+  const phoneId = list.find(d => d.label === 'iPhone, home screen app').id;
+  // Auth and validation at the boundary.
+  assert.equal((await devices('')).status, 401);
+  assert.equal((await endPost('end', { id: phoneId }, { 'x-atelier': '1' })).status, 401, 'not signed in');
+  assert.equal((await endPost('end', { id: phoneId }, { cookie: pc.cookie })).status, 403, 'no X-Atelier header');
+  const bad = await endPost('end', { id: '../x' }, { 'x-atelier': '1', cookie: pc.cookie });
+  assert.equal(bad.status, 400); assert.match((await bad.json()).error, /which device/);
+  assert.equal((await devices(phone.cookie)).status, 200, 'refused attempts changed nothing');
+  // Sign out the phone from the PC: the phone is signed out, the PC isn't.
+  const r = await (await endPost('end', { id: phoneId }, { 'x-atelier': '1', cookie: pc.cookie })).json();
+  assert.deepEqual(r, { ok: true, ended: true, current: false });
+  assert.equal((await devices(phone.cookie)).status, 401);
+  assert.equal((await devices(pc.cookie)).status, 200);
+  // Sign out this device: the browser is told to forget the cookie.
+  const me = await signIn();
+  const meId = (await (await devices(me.cookie)).json()).sessions[0].id;
+  const own = await endPost('end', { id: meId }, { 'x-atelier': '1', cookie: me.cookie });
+  assert.deepEqual(await own.json(), { ok: true, ended: true, current: true });
+  assert.match(own.headers.get('set-cookie') || '', /atelier_session=;.*Max-Age=0/);
+  assert.equal((await devices(me.cookie)).status, 401);
+  // Everywhere else: every other device is signed out, this one stays.
+  const other = await signIn();
+  const all = await (await endPost('end-others', {}, { 'x-atelier': '1', cookie: pc.cookie })).json();
+  assert.equal(all.ok, true); assert.ok(all.ended >= 2, `ended ${all.ended}`);
+  for (const c of [other.cookie, cookie]) assert.equal((await devices(c)).status, 401);
+  assert.deepEqual((await (await devices(pc.cookie)).json()).sessions.map(d => d.current), [true]);
+  cookie = (await signIn()).cookie; // the earlier tests' session, signed in again for any test after this one
+});
+
+test('the phone is sent to the https address when tailscale serve forwards this port, and never to another app', () => {
+  const status = { Web: { 'pc.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:8765' } } }, 'pc.tail1.ts.net:10443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4747' } } } } };
+  assert.equal(dashboard.tailscaleHttps(4747, status), 'https://pc.tail1.ts.net:10443');
+  assert.equal(dashboard.tailscaleHttps(4747, { Web: { 'pc.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4747' } } } } }), 'https://pc.tail1.ts.net');
+  assert.equal(dashboard.tailscaleHttps(5000, status), null, 'a port nobody forwards: no https address');
+  assert.equal(dashboard.tailscaleHttps(4747, {}), null);
+  assert.equal(dashboard.deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'), 'iPhone, Safari');
+  assert.equal(dashboard.deviceLabel(''), 'A browser');
+});
+
+test('view-port links expire: a signature lasts 12 to 24 hours, for its own scope only', async () => {
+  const h = 3600_000, t0 = Date.now();
+  const sig = dashboard.viewSig('task:ev1', t0);
+  assert.match(sig, /^[0-9a-z]+\.[\w-]{22}$/);
+  assert.ok(dashboard.viewSigOk(sig, 'task:ev1', t0 + 11.9 * h));
+  assert.ok(!dashboard.viewSigOk(sig, 'task:ev1', t0 + 24.1 * h), 'expired after a day at most');
+  assert.ok(!dashboard.viewSigOk(sig, 'task:other', t0), 'another task\'s files need their own signature');
+  const moved = sig.replace(/^[0-9a-z]+/, e => (parseInt(e, 36) + 365 * 24 * h).toString(36));
+  assert.ok(!dashboard.viewSigOk(moved, 'task:ev1', t0), 'moving the expiry breaks the signature');
+  const permanent = crypto.createHmac('sha256', dashboard.token()).update('view:task:ev1').digest('base64url').slice(0, 22);
+  assert.ok(!dashboard.viewSigOk(permanent, 'task:ev1', t0), 'the old permanent signatures are refused');
+  // Through the real view port: a fresh link serves the file, an expired one is not found.
+  const ev = path.join(paths.runs, 'ev1', 'evidence');
+  fs.mkdirSync(ev, { recursive: true }); fs.writeFileSync(path.join(ev, 'shot.png'), 'png');
+  const at = s => fetch(`${viewBase}/evidence/${s}/ev1/shot.png`);
+  const ok = await at(dashboard.viewSig('task:ev1')); await ok.arrayBuffer();
+  assert.equal(ok.status, 200);
+  assert.equal((await at(dashboard.viewSig('task:ev1', t0 - 25 * h))).status, 404);
+  assert.equal((await at(permanent)).status, 404);
 });

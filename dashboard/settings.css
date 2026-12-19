@@ -69,3 +69,12 @@
 .s-pair:empty { display: none; }
 .s-pair { margin-top: var(--space-3); font-size: var(--text-sm); }
 .s-code { font-size: var(--text-lg, 18px); letter-spacing: 0.08em; margin-right: var(--space-1); }
+
+/* Signed-in devices: one quiet row each (name, when it was used), its sign-out at the end. */
+.s-devs { list-style: none; margin: 0 calc(-1 * var(--space-3)); padding: 0; display: grid; }
+.s-dev { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); min-height: 52px; }
+.s-dev + .s-dev { box-shadow: 0 calc(-1 * var(--border-width)) 0 var(--border); }
+.s-dev .t { display: grid; min-width: 0; }
+.s-dev b { font-weight: var(--weight-medium); }
+.s-dev .s { color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.s-dev .btn { min-height: 44px; }
