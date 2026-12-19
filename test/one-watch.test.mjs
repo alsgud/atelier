@@ -76,6 +76,29 @@ test('copies started together settle on one', async () => {
   await until('the last copy to exit', () => live.done);
 });
 
+// Two is the hard case: born milliseconds apart, each used to take the other for older, and both died.
+test('two copies started together leave exactly one', async () => {
+  for (let round = 0; round < 3; round++) {
+    const copies = await Promise.all([watch(), watch()]);
+    await until('one of the two to exit', () => copies.some(c => c.done));
+    await sleep(4500);
+    const live = copies.filter(c => !c.done);
+    assert.equal(live.length, 1, `one survivor in round ${round + 1}`);
+    live[0].kill();
+    await until('the survivor to exit', () => live[0].done);
+  }
+});
+
+// The end state of a start-up race: the lock's last writer was swept away by a newer copy.
+test('a running copy takes over a lock whose holder has died', async () => {
+  const w = await watch();
+  fs.writeFileSync(lockFile(), '999999');
+  await until('the live copy to take the lock back', () => w.done || fs.readFileSync(lockFile(), 'utf8') === String(w.pid));
+  assert.equal(w.done, false);
+  w.kill();
+  await until('the copy to exit', () => w.done);
+});
+
 test('a lock left by a dead copy does not stop a new one', async () => {
   fs.writeFileSync(lockFile(), '999999');
   const w = await watch();
