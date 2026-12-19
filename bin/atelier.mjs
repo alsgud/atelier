@@ -369,8 +369,10 @@ function requeue(id, verb) {
 
 // Why work is cancelled, so the Effectiveness page can tell replanning from work that went wrong. 368 of 376 lead
 // cancels up to 19 Dec said nothing, and cancels were the only way tasks failed.
-const CANCEL_WHY = { replanned: 'the plan changed and this piece no longer fits', superseded: 'another task does it (a re-split, a redo or a duplicate)', wrong: 'it was going the wrong way or stuck', stale: 'its base moved on or it clashes with landed work', owner: 'the owner changed course', blocked: 'it waits on something outside the team' };
 function cancel(id) {
+  // Declared in here: the command runs while this file is still loading, so a top-level const isn't set up yet
+  // and every `cancel --why` (all of the lead's) crashed.
+  const CANCEL_WHY = { replanned: 'the plan changed and this piece no longer fits', superseded: 'another task does it (a re-split, a redo or a duplicate)', wrong: 'it was going the wrong way or stuck', stale: 'its base moved on or it clashes with landed work', owner: 'the owner changed course', blocked: 'it waits on something outside the team' };
   const m = cards.load(id).meta;
   const why = typeof flags.why === 'string' ? flags.why : '';
   const isLead = process.env.ATELIER_ROLE === 'lead';
@@ -379,6 +381,13 @@ function cancel(id) {
   stopRunner(m);
   const by = isLead ? 'the lead' : 'owner', note = typeof flags.note === 'string' ? flags.note.slice(0, 200) : '';
   const reason = `cancelled by ${by}${why ? ` (${why})` : ''}${note ? `: ${note}` : ''}`;
+  // Before the card says cancelled, so tidying can't reach the folder first. Re-read: the runner may have just set it.
+  const work = tidy.saveAtCancel(cards.load(id).meta, runDir(id));
+  if (work.saved) events.emit(id, 'saved', `uncommitted work saved on ${m.branch} at cancel`);
+  if (work.problem) {
+    events.emit(id, 'save-failed', `uncommitted work couldn't be saved at cancel: ${work.problem}`);
+    console.log(`warning: couldn't save the uncommitted work in ${cards.load(id).meta.worktree} (${work.problem}). The folder is kept while it has changes: commit them there.`);
+  }
   cards.update(id, { status: 'failed', reason, pid: '', ...(why && { cancel_why: why }) });
   events.emit(id, 'failed', reason);
   console.log(`cancelled ${id}${m.branch ? `; within the hour its branch is kept as the tag archive/${id} and its worktree removed` : ''}`);
