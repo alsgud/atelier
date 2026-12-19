@@ -64,3 +64,9 @@ _2026-10-29 · A-9, owner 2026-10-29: Now the balanace feels off both pc and mob
 
 ## R-21: Office: O1 Panorama (f2e6) is the direction. The phone version (evidence 02) is right as is. On PC (evidence 05) the desks in the room strip look cropped into each other: at 1440 each desk needs its own clear space (no overlapping crops, readable figure, window and object), still one calm room per team, before the build starts.
 _2026-10-29 · A-10, owner 2026-10-30: 02 o1 pano looks good but 05 o1 pano looks all cropped into eachother_
+
+## R-22: Office characters: S3 Cosy room dioramas, provisionally. The owner is not keen on any of the 14 styles; revisit with fresh options when the redesign resumes.
+_2026-12-19 · A-36, 2026-12-20_
+
+## R-23: Owner decisions are protected by both fixes, built in stages: (1) HTTPS on the phone plus passkey (Face ID) sign-in, (2) agents run under their own Windows account that cannot read the owner's secrets or write owner state, (3) Face ID on each risky approval (gates, merges, charter, criteria, asks that run a command). Plan: atelier/research/owner-action-protection.md.
+_2026-12-19 · A-38, owner 2026-12-20: Both, in stages_

@@ -20,5 +20,5 @@ test('the kit loads as a plugin folder with its skill in it', () => {
   const dir = a[i + 1];
   assert.ok(fs.existsSync(path.join(dir, '.claude-plugin', 'plugin.json')));
   const skill = fs.readFileSync(path.join(dir, 'skills', 'threejs', 'SKILL.md'), 'utf8');
-  assert.match(skill, /^---\nname: threejs\ndescription: /);
+  assert.match(skill, /^---\r?\nname: threejs\r?\ndescription: /);
 });
