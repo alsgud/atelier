@@ -23,6 +23,7 @@ import * as checklist from '../lib/checklist.mjs';
 import * as passcache from '../lib/passcache.mjs';
 import * as journal from '../lib/journal.mjs';
 import * as tidy from '../lib/tidy.mjs';
+import * as ledger from '../lib/ledger.mjs';
 import * as capacity from '../lib/capacity.mjs';
 import * as models from '../lib/models.mjs';
 import * as metrics from '../lib/metrics.mjs';
@@ -543,6 +544,7 @@ function projectCmd() {
         const dest = path.join(planDir, t);
         if (!fs.existsSync(dest)) fs.copyFileSync(path.join(PKG, 'templates', t), dest);
       }
+      ledger.ensureExcluded(repoPath); // the lead's ledger is local notes, never committed
       console.log(`project ${alias}: roster ${p.roster.map(r => r.role).join(', ')} · trust ${p.trust}`);
       console.log(`scaffolded ${planDir} (BRIEF.md, SPEC.md, acceptance/)`);
       console.log(`next: atelier lead ${alias}   (then talk to "${alias} lead" in the Claude app)`);
@@ -834,7 +836,11 @@ async function costsCmd(alias) {
 async function syncCmd() {
   const { syncProject } = await import('../lib/sync.mjs');
   const all = cards.all();
-  for (const alias of args[0] ? [args[0]] : project.list()) for (const line of syncProject(alias, all)) console.log(line);
+  for (const alias of args[0] ? [args[0]] : project.list()) {
+    // The lead's ledger stays on this PC (and in Atelier's daily copy), never in the project's git history.
+    try { const r = ledger.keepLocal(alias); if (r?.untracked.length) console.log(`${alias}: the ledger is no longer committed`); } catch (e) { console.log(`${alias}: ledger: ${e.message}`); }
+    for (const line of syncProject(alias, all)) console.log(line);
+  }
   // Right after the fetch: GitHub's branch list is fresh, so a landed task's GitHub branch can go too.
   if (!args[0]) { const r = tidy.pass({ log: console.log }); if (r.tidied.length) console.log(`tidied ${r.tidied.length} finished task(s): ${r.tidied.join(', ')}`); }
 }
