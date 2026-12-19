@@ -6,8 +6,9 @@
 param([switch]$DryRun)
 $ErrorActionPreference = 'Continue'
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-$names = '37h3','57cv','6umt','hn3n','hspr','pjv7','t652','ysk4','98vq'
-$copied = @('98vq')
+$names = '37h3','57cv','6umt','hn3n','hspr','pjv7','t652','ysk4','98vq','xhen'
+# Landed as content copies, not commits: 98vq's report (05656a4), xhen's dashboard files via a46b -> a7nb (4cac338).
+$copied = @('98vq','xhen')
 $wt = @{}
 $cur = $null
 foreach ($l in (git worktree list --porcelain)) {
