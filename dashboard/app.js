@@ -316,7 +316,8 @@ function refreshSoon() {
 async function post(body, opts = {}) {
   const r = await fetch('/api/action', { method: 'POST', credentials: 'same-origin', keepalive: !!opts.keepalive, headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: 'Something went wrong' }));
-  if (!r.ok || j.error) throw new Error(j.error || 'Something went wrong');
+  // code 'changed' or 'gone' (409): the item isn't what the owner saw any more, and nothing was done.
+  if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status, code: j.code || '' });
   return j.result ?? true;
 }
 
@@ -632,6 +633,21 @@ const topbar = (crumbs, right = '') => `<div class="top"><div class="crumbs">${c
 // leaves and the next one arrives in one view transition, then a toast with Undo (6 s, paused while hovered or
 // focused; Z). The decision is sent when that window closes, so Undo never needs a reverse action on the server.
 // =====================================================================================================
+// A link to an Inbox item (a phone notification, a chat message) names it by key. A key that isn't waiting any
+// more (decided, withdrawn, or rebuilt under a new key) gets a notice with nothing to tap: before, the Inbox fell
+// back to the first item, so one tap on a stale link approved something else (audit 2026-12-20, finding 4).
+// Plain #/inbox, with no key, still opens the first item. Kept self-contained: test/owner-path.test.mjs runs both.
+function inboxPick(list, key) {
+  if (!key) return list[0] || null;
+  return list.find(x => x.id === key) || null;
+}
+function staleNotice() {
+  return `<div class="zero"><div class="empty" role="status"><span class="empty-mark"><span class="tick">${I('check')}</span>Nothing to decide here</span>`
+    + '<h2 class="empty-title" id="ttl" tabindex="-1">Already decided, or changed since this link was sent.</h2>'
+    + '<p>This item isn’t waiting on you any more, so nothing can be approved from this link. Anything that still needs you is in your Inbox.</p>'
+    + '<p><a href="#/inbox">Open your Inbox</a></p></div></div>';
+}
+
 const Inbox = (() => {
   const vt = (name, cls = '') => RM ? '' : ` style="view-transition-name:${name}${cls ? `;view-transition-class:${cls}` : ''}"`;
   const wide = () => matchMedia('(min-width: 1024px)').matches;
@@ -974,7 +990,7 @@ const Inbox = (() => {
   // Decide each: a batch of outcomes becomes one Outcome item per draft, as the server lists a single draft
   // (same kind, same key), so each is approved or retired with that item's own dock and Undo.
   const expand = q => q.flatMap(x => x.kind !== 'criteria' || !S.each.has(x.project) ? [x]
-    : String(x.id).split(',').map((id, i) => ({ ...x, kind: 'criterion', id, title: x.statements?.[i] || id, statement: x.statements?.[i] || id, key: `criterion:${x.project}:${id}`, from: x.key })));
+    : String(x.id).split(',').map((id, i) => ({ ...x, kind: 'criterion', id, title: x.statements?.[i] || id, statement: x.statements?.[i] || id, key: `criterion:${x.project}:${id}`, from: x.key, version: x.versions?.[i] })));
   function decideEach() {
     const x = list().find(y => y.id === S.open);
     if (!x || x.q.kind !== 'criteria') return;
@@ -1061,14 +1077,15 @@ const Inbox = (() => {
     if (!(state.projects || []).length) {
       return head() + `<div class="hf-body"><div class="hf-empty"><h2 id="ttl" tabindex="-1">Nothing needs you yet.</h2><p>Start a project, and everything that needs your say lands here: designs to approve, questions, proof to judge.</p><a class="btn btn-primary" href="#/new">${I('plus')}New project</a></div></div>`;
     }
-    if (!L.length) {
+    if (!L.length && !S.open) {
       const W = working(), C = counts(), D = ledger();
       return head() + `<div class="inbox"><section class="focus"><div class="zero">
         <div class="empty"${vt('empty')}><span class="empty-mark"><span class="tick">${I('check')}</span>All caught up</span><h2 class="empty-title" tabindex="-1" id="ttl">Nothing needs you.</h2><p>${C.working ? `${C.working <= 10 ? nums[C.working] : C.working} agent${C.working === 1 ? ' is' : 's are'} working on ${C.working === 1 ? 'its' : 'their'} own.` : 'Nobody is working right now.'} Anything that needs you will show up here.</p></div>
         ${W.length ? `<div class="queue-group zero-group"${vt('zero-work')}><div class="queue-head" style="padding:0"><span>Working now</span><span class="n">${C.working}</span></div><div class="zero-working">${W.map(a => agent(a)).join('')}</div></div>` : ''}</div></section>
         <aside class="queue" aria-label="Today"><div class="queue-group"><div class="queue-head"${rowsMove() ? vt('h-done', 'row') : ''}><span>You decided today</span><span class="n">${C.decidedToday}</span></div>${D.length ? `<div class="ledger">${ledgerRows(D)}</div>` : '<p class="faint" style="padding:0 var(--space-3);font-size:var(--text-sm);margin:0">Nothing yet today.</p>'}</div></aside></div>`;
     }
-    const x = L.find(y => y.id === S.open) || L[0];
+    const x = inboxPick(L, S.open);
+    if (!x) return head() + `<div class="inbox"><section class="focus" aria-labelledby="ttl">${staleNotice()}</section>${queue()}</div>`;
     S.open = x.id;
     const t = tname(x.id);
     return head() + `<div class="inbox">
@@ -1186,7 +1203,9 @@ const Inbox = (() => {
       S.dock = 'invalid'; render(); $('note')?.focus(); return;
     }
     deciding = true;
-    const body = d.send(which, note, S.choice);
+    // The item's version goes with the decision: the server refuses it if the item changed since it was drawn.
+    const v = x.q.version, stamp = b => v === undefined ? b : { ...b, version: v };
+    const sent = d.send(which, note, S.choice), body = Array.isArray(sent) ? sent.map(stamp) : stamp(sent);
     S.which = which; S.dock = 'sent'; render();
     document.querySelector(`.qitem[data-id="${CSS.escape(x.id)}"]`)?.classList.add('is-done');
     await wait(tok('--dur-hold') || 560);
@@ -1238,6 +1257,16 @@ const Inbox = (() => {
       }).catch(err => {
         h.sending = false; S.hidden.delete(k);
         S.decided = S.decided.filter(e => e.id !== k);
+        // It changed since the owner saw it (or was decided elsewhere): nothing was done. Never resend what they saw;
+        // fetch it again and open it as it is now (or the notice, if it's gone) to look at again.
+        if (err.status === 409) {
+          if (S.active) { S.open = k; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(k); }
+          (opts.keepalive ? Promise.resolve() : refresh(true)).catch(() => {}).then(() => {
+            if (S.active && S.open === k) { sync(); render(true); renderChrome(); focusTitle(); showToast(err.message, { error: true }); }
+            else if (!opts.keepalive) { renderChrome(); toast(`${err.message} It’s back in your Inbox: ${h.x.title}`, { error: true }); }
+          });
+          return;
+        }
         if (S.active) {
           S.items.splice(Math.min(h.i, S.items.length), 0, h.x);
           retryKey = k; retryBody = h;
@@ -1338,6 +1367,8 @@ const Inbox = (() => {
       if (!S.active || !/^#\/inbox(\/|$)/.test(location.hash)) return false;
       const k = decodeURIComponent(location.hash.split('/')[2] || '');
       if (k && list().some(x => x.id === k)) openItem(k);
+      // A key that isn't waiting shows the notice (inboxPick); plain #/inbox from the notice opens the first item.
+      else if (k ? k !== S.open : S.open && !list().some(x => x.id === S.open)) { S.open = k || null; S.dock = 'ready'; S.note = ''; S.choice = ''; render(true); focusTitle(); }
       renderChrome();
       return true;
     },
