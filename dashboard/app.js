@@ -186,7 +186,7 @@ const ITEM_TYPE = {
 const typeOf = q => {
   if (q.kind === 'ask') return q.ask?.reply ? (q.ask.run?.state === 'done' ? 'review' : 'fyi') : { approval: 'decide', question: 'answer', feedback: 'review' }[q.ask?.kind] || 'fyi';
   return { gate: 'decide', charter: 'decide', 'charter-tampered': 'problem', criterion: 'decide', criteria: 'decide', plan: 'decide', dial: 'decide', screen: 'decide', checklist: 'decide',
-    question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi' }[q.kind] || 'fyi';
+    question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi', 'gate-reopen': 'decide', holdout: 'decide', 'run-change': 'fyi' }[q.kind] || 'fyi';
 };
 const shortDay = d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const roundFacts = r => `<dl class="m-facts"><div><dt>Ready for you by</dt><dd>${esc(shortDay(r.by))}</dd></div><div><dt>Costs about</dt><dd class="num">$${esc(r.cost)}${r.spent ? ` · $${esc(r.spent)} so far` : ''}</dd></div><div><dt>Whole project done by</dt><dd>${esc(shortDay(r.finish))}</dd></div></dl>`;
@@ -316,7 +316,8 @@ function refreshSoon() {
 async function post(body, opts = {}) {
   const r = await fetch('/api/action', { method: 'POST', credentials: 'same-origin', keepalive: !!opts.keepalive, headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: 'Something went wrong' }));
-  if (!r.ok || j.error) throw new Error(j.error || 'Something went wrong');
+  // code 'changed' or 'gone' (409): the item isn't what the owner saw any more, and nothing was done.
+  if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status, code: j.code || '' });
   return j.result ?? true;
 }
 
@@ -632,6 +633,21 @@ const topbar = (crumbs, right = '') => `<div class="top"><div class="crumbs">${c
 // leaves and the next one arrives in one view transition, then a toast with Undo (6 s, paused while hovered or
 // focused; Z). The decision is sent when that window closes, so Undo never needs a reverse action on the server.
 // =====================================================================================================
+// A link to an Inbox item (a phone notification, a chat message) names it by key. A key that isn't waiting any
+// more (decided, withdrawn, or rebuilt under a new key) gets a notice with nothing to tap: before, the Inbox fell
+// back to the first item, so one tap on a stale link approved something else (audit 2026-12-20, finding 4).
+// Plain #/inbox, with no key, still opens the first item. Kept self-contained: test/owner-path.test.mjs runs both.
+function inboxPick(list, key) {
+  if (!key) return list[0] || null;
+  return list.find(x => x.id === key) || null;
+}
+function staleNotice() {
+  return `<div class="zero"><div class="empty" role="status"><span class="empty-mark"><span class="tick">${I('check')}</span>Nothing to decide here</span>`
+    + '<h2 class="empty-title" id="ttl" tabindex="-1">Already decided, or changed since this link was sent.</h2>'
+    + '<p>This item isn’t waiting on you any more, so nothing can be approved from this link. Anything that still needs you is in your Inbox.</p>'
+    + `<div class="links"><a href="#/inbox">${I('inbox')}Open your Inbox</a></div></div></div>`;
+}
+
 const Inbox = (() => {
   const vt = (name, cls = '') => RM ? '' : ` style="view-transition-name:${name}${cls ? `;view-transition-class:${cls}` : ''}"`;
   const wide = () => matchMedia('(min-width: 1024px)').matches;
@@ -833,6 +849,39 @@ const Inbox = (() => {
           dock: { primary: 'Restart the Claude app', hint: 'Ends only the Claude app, then opens it again. Leads and tasks keep running.',
             send: () => ({ action: 'claude-app-fix' }),
             done: 'Restarted. The app opens in a few seconds.', toast: 'Restarted the Claude app.', log: 'Restarted the stuck Claude app' } };
+      // Only the owner reopens an approved phase or replaces the hidden tests; an agent's request waits here (audit 2026-12-20, finding 3).
+      case 'gate-reopen':
+        return { ...base, glyph: 'log', kind: `${cap1(q.phase)} gate`, short: `reopen ${q.phase}`, title: `${cap1(q.by || 'The lead')} asks to reopen the ${q.phase} for ${a}`,
+          body: () => `${quote(esc(q.why || ''), esc(cap1(q.by || 'the lead')))}
+            <p class="lede">You approved the ${esc(q.phase)}, so its documents are frozen and the team builds on them. Reopening lets the lead change them again. It stays approved until you decide.</p>`,
+          dock: { note: 'Say why, in your own words', required: 'Say in a few words why you reopen it. It goes to the lead.', primary: `Reopen ${q.phase}`, secondary: 'Keep it approved',
+            send: (w, note) => w === 'secondary' ? { action: 'gate-reopen', project: a, phase: q.phase, verdict: 'keep', note } : { action: 'gate-reopen', project: a, phase: q.phase, verdict: 'reopen', quote: note },
+            done: `Reopened. The lead can change the ${q.phase} again.`, toast: `Reopened the ${q.phase} for ${a}.`, log: `Reopened the ${q.phase} for ${a}`,
+            alt: { done: 'Kept. It stays approved and frozen.', toast: `Kept the ${q.phase} approved.`, log: `Kept the ${q.phase} for ${a} approved` } } };
+      case 'holdout':
+        return { ...base, glyph: 'proof', kind: 'Hidden tests', short: 'hidden tests', title: `${cap1(q.by || 'The lead')} asks to ${q.replaces ? 'replace' : 'set'} ${a}’s hidden tests`,
+          body: () => `<p class="lede">Hidden tests check the team’s work, and no specialist can read them. ${q.replaces ? 'These replace the ones you have now.' : 'There are none yet.'} What you approve is stored exactly as listed; if a file changes first, you’re asked again.</p>
+            <dl class="facts"><dt>Who asked</dt><dd>${esc(cap1(q.by || 'the lead'))}</dd><dt>Files</dt><dd>${esc(String((q.files || []).length))}</dd><dt>When</dt><dd>${esc(longAgo(q.at))}</dd></dl>
+            <details class="details"><summary>${I('chevron-down')}The files and how they run</summary><div class="details-body"><ul class="olist">${(q.files || []).map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul><span>Runs as <code>${esc(q.command || '')}</code></span></div></details>`,
+          dock: { primary: q.replaces ? 'Replace the hidden tests' : 'Store the hidden tests', secondary: 'Keep what’s there',
+            send: w => ({ action: 'holdout', project: a, verdict: w === 'secondary' ? 'decline' : 'approve' }),
+            done: 'Stored. They check the team’s work from now on.', toast: `Stored ${a}’s hidden tests.`, log: `Stored ${a}’s hidden tests`,
+            alt: { done: 'Kept. Nothing changed.', toast: 'Kept the hidden tests as they are.', log: `Kept ${a}’s hidden tests` } } };
+      case 'run-change': {
+        const none = '<span class="faint">nothing</span>';
+        const diff = (from, to) => `<div class="diff" role="group" aria-label="What changed"><p class="diff-old"><span class="sr-only">Before: </span>${from ? `<code>${esc(from)}</code>` : none}</p><p class="diff-new"><span class="sr-only">Now: </span>${to ? `<code>${esc(to)}</code>` : none}</p></div>`;
+        // A role change names the one role in its title; its files are detail, one click away.
+        if (q.what === 'role' && q.role) return { ...base, glyph: 'log', kind: 'Who can change what', short: 'change',
+          body: () => `<p class="lede">${q.to ? `This decides which files the ${esc(q.role)} may change in ${A}.` : `The ${esc(q.role)} is no longer on ${A}’s team.`} Nothing to decide; undo it with the lead if it’s wrong.</p>
+            <details class="details"><summary>${I('chevron-down')}The ${esc(q.role)}’s files, before and now</summary><div class="details-body">${diff(q.from, q.to)}</div></details>
+            <p class="faint" style="margin:0;font-size:var(--text-sm)">${esc(cap1(longAgo(q.at) || ''))}</p>`,
+          dock: { primary: 'Got it', send: () => ({ action: 'run-change-seen', project: a, id: q.id }), done: 'Noted.', toast: 'Noted.', log: `Noted: ${q.title}` } };
+        return { ...base, glyph: 'log', kind: 'How tasks run', short: 'change',
+          body: () => `<p class="lede">${esc(cap1(q.byLabel || 'the lead'))} changed ${esc({ suite: 'the tests that decide when work is done', setup: 'the command each new task runs first', runenv: 'the settings every task gets', role: 'which files each role may change' }[q.what] || 'how tasks run')} for ${A}. Nothing to decide; undo it with the lead if it’s wrong.</p>
+            <div class="diff" role="group" aria-label="What changed"><p class="diff-old"><span class="sr-only">Before: </span>${q.from ? `<code>${esc(q.from)}</code>` : none}</p><p class="diff-new"><span class="sr-only">Now: </span>${q.to ? `<code>${esc(q.to)}</code>` : none}</p></div>
+            <p class="faint" style="margin:0;font-size:var(--text-sm)">${esc(cap1(longAgo(q.at) || ''))}</p>`,
+          dock: { primary: 'Got it', send: () => ({ action: 'run-change-seen', project: a, id: q.id }), done: 'Noted.', toast: 'Noted.', log: `Noted: ${q.title}` } };
+      }
       case 'screen-notice':
         return { ...base, glyph: 'screen', kind: 'Notice', short: 'notice',
           body: () => `<p class="lede">${q.closed ? `The ${esc(q.role)} opened a window on your screen without asking. Atelier closed it straight away and told the agent to work without the screen.` : `The ${esc(q.role)} opened a window on your screen, as you allowed.`}</p>
@@ -974,7 +1023,7 @@ const Inbox = (() => {
   // Decide each: a batch of outcomes becomes one Outcome item per draft, as the server lists a single draft
   // (same kind, same key), so each is approved or retired with that item's own dock and Undo.
   const expand = q => q.flatMap(x => x.kind !== 'criteria' || !S.each.has(x.project) ? [x]
-    : String(x.id).split(',').map((id, i) => ({ ...x, kind: 'criterion', id, title: x.statements?.[i] || id, statement: x.statements?.[i] || id, key: `criterion:${x.project}:${id}`, from: x.key })));
+    : String(x.id).split(',').map((id, i) => ({ ...x, kind: 'criterion', id, title: x.statements?.[i] || id, statement: x.statements?.[i] || id, key: `criterion:${x.project}:${id}`, from: x.key, version: x.versions?.[i] })));
   function decideEach() {
     const x = list().find(y => y.id === S.open);
     if (!x || x.q.kind !== 'criteria') return;
@@ -1047,7 +1096,7 @@ const Inbox = (() => {
     // The pager counts the server's items, as the summary does: the outcomes split out of one batch are one item.
     const src = L.map(x => x.q?.from || x.id), i = src.indexOf(src[L.findIndex(x => x.id === S.open)]);
     const pos = new Set(src.slice(0, i + 1)).size, of = new Set(src).size;
-    const pager = L.length > 1 ? `<div class="pager"><span class="of num">${pos} of ${of}</span>
+    const pager = L.length > 1 ? `<div class="pager"><span class="of num">${i < 0 ? '' : `${pos} of ${of}`}</span>
       <button class="btn btn-ghost btn-icon btn-sm" data-go="-1" aria-label="Previous item">${I('chevron-left')}</button>
       <button class="btn btn-ghost btn-icon btn-sm" data-go="1" aria-label="Next item">${I('chevron-right')}</button>
       <span class="hint"><span class="kbd">J</span><span class="kbd">K</span> to move</span></div>` : '';
@@ -1061,14 +1110,15 @@ const Inbox = (() => {
     if (!(state.projects || []).length) {
       return head() + `<div class="hf-body"><div class="hf-empty"><h2 id="ttl" tabindex="-1">Nothing needs you yet.</h2><p>Start a project, and everything that needs your say lands here: designs to approve, questions, proof to judge.</p><a class="btn btn-primary" href="#/new">${I('plus')}New project</a></div></div>`;
     }
-    if (!L.length) {
+    if (!L.length && !S.open) {
       const W = working(), C = counts(), D = ledger();
       return head() + `<div class="inbox"><section class="focus"><div class="zero">
         <div class="empty"${vt('empty')}><span class="empty-mark"><span class="tick">${I('check')}</span>All caught up</span><h2 class="empty-title" tabindex="-1" id="ttl">Nothing needs you.</h2><p>${C.working ? `${C.working <= 10 ? nums[C.working] : C.working} agent${C.working === 1 ? ' is' : 's are'} working on ${C.working === 1 ? 'its' : 'their'} own.` : 'Nobody is working right now.'} Anything that needs you will show up here.</p></div>
         ${W.length ? `<div class="queue-group zero-group"${vt('zero-work')}><div class="queue-head" style="padding:0"><span>Working now</span><span class="n">${C.working}</span></div><div class="zero-working">${W.map(a => agent(a)).join('')}</div></div>` : ''}</div></section>
         <aside class="queue" aria-label="Today"><div class="queue-group"><div class="queue-head"${rowsMove() ? vt('h-done', 'row') : ''}><span>You decided today</span><span class="n">${C.decidedToday}</span></div>${D.length ? `<div class="ledger">${ledgerRows(D)}</div>` : '<p class="faint" style="padding:0 var(--space-3);font-size:var(--text-sm);margin:0">Nothing yet today.</p>'}</div></aside></div>`;
     }
-    const x = L.find(y => y.id === S.open) || L[0];
+    const x = inboxPick(L, S.open);
+    if (!x) return head() + `<div class="inbox"><section class="focus" aria-labelledby="ttl">${staleNotice()}</section>${queue()}</div>`;
     S.open = x.id;
     const t = tname(x.id);
     return head() + `<div class="inbox">
@@ -1186,7 +1236,9 @@ const Inbox = (() => {
       S.dock = 'invalid'; render(); $('note')?.focus(); return;
     }
     deciding = true;
-    const body = d.send(which, note, S.choice);
+    // The item's version goes with the decision: the server refuses it if the item changed since it was drawn.
+    const v = x.q.version, stamp = b => v === undefined ? b : { ...b, version: v };
+    const sent = d.send(which, note, S.choice), body = Array.isArray(sent) ? sent.map(stamp) : stamp(sent);
     S.which = which; S.dock = 'sent'; render();
     document.querySelector(`.qitem[data-id="${CSS.escape(x.id)}"]`)?.classList.add('is-done');
     await wait(tok('--dur-hold') || 560);
@@ -1238,6 +1290,16 @@ const Inbox = (() => {
       }).catch(err => {
         h.sending = false; S.hidden.delete(k);
         S.decided = S.decided.filter(e => e.id !== k);
+        // It changed since the owner saw it (or was decided elsewhere): nothing was done. Never resend what they saw;
+        // fetch it again and open it as it is now (or the notice, if it's gone) to look at again.
+        if (err.status === 409) {
+          if (S.active) { S.open = k; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(k); }
+          (opts.keepalive ? Promise.resolve() : refresh(true)).catch(() => {}).then(() => {
+            if (S.active && S.open === k) { sync(); render(true); renderChrome(); focusTitle(); showToast(err.message, { error: true }); }
+            else if (!opts.keepalive) { renderChrome(); toast(`${err.message} It’s back in your Inbox: ${h.x.title}`, { error: true }); }
+          });
+          return;
+        }
         if (S.active) {
           S.items.splice(Math.min(h.i, S.items.length), 0, h.x);
           retryKey = k; retryBody = h;
@@ -1338,6 +1400,8 @@ const Inbox = (() => {
       if (!S.active || !/^#\/inbox(\/|$)/.test(location.hash)) return false;
       const k = decodeURIComponent(location.hash.split('/')[2] || '');
       if (k && list().some(x => x.id === k)) openItem(k);
+      // A key that isn't waiting shows the notice (inboxPick); plain #/inbox from the notice opens the first item.
+      else if (k ? k !== S.open : S.open && !list().some(x => x.id === S.open)) { S.open = k || null; S.dock = 'ready'; S.note = ''; S.choice = ''; render(true); focusTitle(); }
       renderChrome();
       return true;
     },
@@ -1989,7 +2053,11 @@ function eventWords(e, alias) {
     // the runner's reason decides the sentence; anything but running out of room is a block it handed over
     case 'needs-lead': return S(/^used all\b/.test(m) ? 'Used all its tries. The lead decides what happens next' : /^used the\b.*time limit/.test(m) ? 'Reached its time limit. The lead decides what happens next' : /^reached its\b.*budget/.test(m) ? 'Reached its budget. The lead decides what happens next' : 'Stuck, so it was handed to the lead', '', m);
     case 'failed': return /cancelled by owner/.test(m) ? S('You cancelled it') : /cancelled by the lead/.test(m) ? S('The lead cancelled it') : S('It failed', '', m);
-    case 'holdout': return S('Hidden tests were set', '', m);
+    case 'holdout': return S(/by owner/.test(m) ? (/kept/.test(m) ? 'You kept the hidden tests' : 'You set the hidden tests') : 'Hidden tests were set', '', m);
+    // who asked rides in the message ("asked by the builder (task x)"); the task id is dropped, as everywhere
+    case 'holdout-request': x = m.match(/^asked by ([^:]+):/); return S(`${cap1(x ? x[1].replace(/\s*\(.*?\)/g, '') : 'the lead')} asks you to set hidden tests`, '', m);
+    case 'gate-reopen-request': x = m.match(/^(\w+)(?:, asked by ([^:]+))?:/); return S(`${cap1(x?.[2] ? x[2].replace(/\s*\(.*?\)/g, '') : 'the lead')} asks you to reopen ${x ? `the ${x[1]}` : 'a phase'}`, '', m);
+    case 'run-change': return S(cap1(m.replace(/:.*$/s, '')), '', m);
     case 'test-touch': return S('It changed existing tests', '', m);
     case 'evidence': return /^no proof/.test(m) ? S(`It said it was done, but its proof was ${/older/.test(m) ? 'out of date' : 'missing'}`, '', m) : S('It showed its work', '', m);
     case 'ownership': x = m.match(/(\d+) file/); return S(`Atelier undid ${x ? `${x[1]} edit${x[1] === '1' ? '' : 's'}` : 'edits'} outside its own files`, '', m);

@@ -318,9 +318,14 @@ function digest() {
 function answer(id, text) {
   if (!text) throw new Error('usage: atelier answer <id> "<text>"');
   const dir = runDir(id);
-  fs.appendFileSync(path.join(dir, 'QUESTIONS.md'), `\n### ANSWER from owner (${new Date().toLocaleString()})\n${text}\n`);
+  // Labelled with who really answered (audit 2026-12-20, finding 3): only the owner's own context writes "from owner",
+  // and the standing orders tell specialists to trust only that as the owner's word.
+  const who = owner.caller();
   const m = cards.load(id).meta;
-  events.emit(id, 'answered', text.slice(0, 120));
+  fs.appendFileSync(path.join(dir, 'QUESTIONS.md'), `\n### ANSWER from ${who.label} (${new Date().toLocaleString()})\n${text}\n`);
+  // The Activity feed reads "Lead: …" as the lead's answer; anyone else but the owner is named the same way.
+  const said = who.role === 'owner' || /^Lead\b/.test(text) && who.role === 'lead' ? text : `${who.role === 'lead' ? 'Lead' : who.label.replace(/^./, c => c.toUpperCase())}: ${text}`;
+  events.emit(id, 'answered', said.slice(0, 120));
   if (m.status === 'needs-you') {
     const outOfBudget = /Used all|budget/.test(m.reason || '');
     cards.update(id, {
@@ -575,6 +580,7 @@ function projectCmd() {
     case 'role': {
       const [, action, a, role] = args;
       const p = project.load(a);
+      const prevRole = p.roster.find(r => r.role === role);
       if (action === 'add') {
         const t = project.roleTemplate(role);
         const prev = p.roster.find(r => r.role === role);
@@ -585,6 +591,10 @@ function projectCmd() {
         p.roster = p.roster.filter(r => r.role !== role);
       } else throw new Error('usage: atelier project role add|remove <alias> <role> [--owns "glob,glob"]');
       project.save(p);
+      // Who owns which files widens what agents may edit, so the owner sees every change in the Inbox.
+      // Only the role that changed is recorded, as one sentence, with its own old → new files behind it.
+      const ch = project.roleChange(role, prevRole, p.roster.find(r => r.role === role));
+      if (ch) project.recordRunChange(a, 'role', ch.from, ch.to, owner.caller(), { role: ch.role, phrase: ch.phrase });
       return console.log(`${a} roster: ${p.roster.map(r => `${r.role}${r.model ? ` [${r.model}]` : ''} (${r.owns.join(', ') || 'read-only'})`).join('; ')}`);
     }
     case 'autonomy': case 'trust': case 'reporting': {
@@ -623,9 +633,12 @@ function projectCmd() {
     }
     case 'setup': {
       // Run once in every new worktree before its first iteration (dependencies, builds).
+      // It runs on the owner's PC in every new worktree, so each change shows in the owner's Inbox.
       const p = project.load(alias);
+      const before = p.setup || '';
       p.setup = more.join(' ');
       project.save(p);
+      project.recordRunChange(alias, 'setup', before, p.setup, owner.caller());
       return console.log(p.setup ? `${alias}: new worktrees run \`${p.setup}\` first` : `${alias}: no setup command`);
     }
     case 'data': {
@@ -664,16 +677,22 @@ function projectCmd() {
       // Settings every task run and check of this project gets, e.g. STT_PRIORITY=normal. KEY= removes one.
       const p = project.load(alias);
       p.runEnv ||= {};
+      const line = () => Object.entries(p.runEnv).map(([k, v]) => `${k}=${v}`).join(' ');
+      const before = line();
       for (const kv of more) { const [k, ...v] = kv.split('='); if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`not a setting: ${kv}`); if (v.join('=')) p.runEnv[k] = v.join('='); else delete p.runEnv[k]; }
       project.save(p);
+      project.recordRunChange(alias, 'runenv', before, line(), owner.caller());
       return console.log(`${alias} runs get: ${Object.entries(p.runEnv).map(([k, v]) => `${k}=${v}`).join(' ') || '(nothing extra)'}`);
     }
     case 'suite': {
       // The project's full test suite: run when a task claims done and again on merge.
+      // It decides whether work is done, so each change shows in the owner's Inbox.
       const p = project.load(alias);
+      const before = p.suite || '';
       p.suite = more.join(' ');
       project.save(p);
       events.emit(alias, 'suite', p.suite);
+      project.recordRunChange(alias, 'suite', before, p.suite, owner.caller());
       return console.log(`${alias} full suite: ${p.suite}`);
     }
     default: throw new Error('usage: atelier project init|status|role|trust|reporting|autonomy|suite ...');
@@ -705,9 +724,10 @@ function gate() {
   }
   if (typeof flags.quote !== 'string' || !flags.quote.trim()) throw new Error('--quote is required');
   if (action === 'reopen') {
-    project.setGate(p, phase, 'reopen', flags.quote);
-    events.emit(alias, 'gate', `${phase} reopened: "${flags.quote}"`);
-    return console.log(`${alias}: ${phase} reopened`);
+    // Only the owner reopens a gate (audit 2026-12-20, finding 3); anyone else's reopen waits in their Inbox.
+    if (owner.caller().role === 'owner') { owner.reopenGate(alias, phase, flags.quote); return console.log(`${alias}: ${phase} reopened`); }
+    owner.requestReopen(alias, phase, flags.quote);
+    return console.log(`${alias}: asked the owner to reopen ${phase}. It stays approved (its documents stay frozen) until they agree in the dashboard Inbox.`);
   }
   const next = owner.approveGate(alias, phase, flags.quote, { skip: action === 'skip', merge: typeof flags.merge === 'string' ? flags.merge : undefined });
   console.log(`${alias}: ${phase} ${action === 'skip' ? 'skipped' : 'approved'} · next: ${next}`);
@@ -1186,8 +1206,13 @@ function rulingCmd() {
 function holdoutCmd() {
   const [alias, action, from] = args;
   if (action !== 'set' || !from || typeof flags.command !== 'string') throw new Error('usage: atelier holdout <alias> set <folder-with-tests> --command "<cmd; tests appear under .atelier-holdout/>"');
-  owner.setHoldout(alias, path.resolve(from), flags.command);
-  console.log(`holdout tests stored outside the repo; specialists won't see them. Runs as: ${flags.command}`);
+  // Replacing the hidden tests is the owner's call (audit 2026-12-20, finding 3): anyone else's set waits in their Inbox.
+  if (owner.caller().role !== 'owner') {
+    const r = owner.requestHoldout(alias, path.resolve(from), flags.command);
+    return console.log(`asked the owner to store ${r.files.length} hidden test file${r.files.length === 1 ? '' : 's'} from ${r.from} (runs as: ${r.command}). Nothing changes until they approve it in the dashboard Inbox; if a file changes before then, they're asked again.`);
+  }
+  const r = owner.setHoldout(alias, path.resolve(from), flags.command);
+  console.log(`holdout tests stored outside the repo (${r.files} file${r.files === 1 ? '' : 's'}); specialists won't see them. Runs as: ${flags.command}\nThe originals are still in ${r.from}: delete that folder from the repo so specialists can't read them.`);
 }
 
 function request() {
