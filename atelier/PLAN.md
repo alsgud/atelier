@@ -13,6 +13,20 @@
 - Personal-scale process, one milestone, two design directions, phone-first on core screens, one code writer, numbers from one server summary — BRIEF "Assumptions"; owner can overrule at the brief gate
 - No cost history for this project yet — first tasks set the per-iteration numbers; size from `atelier costs atelier-ui` once the design task has run
 
+## Round 4 (proposed 2026-12-20): security first, then Tuesday's connector
+Owner A-31/A-32/A-34; audit docs/audit-2026-12-20-owner-path.md (finding numbers below). Redesign parked (A-32). Charter lines A-35. Outcomes AC-19..AC-24. ~$125, by 12-28.
+Roles to add on approval (finding 3 says role changes should show in the Inbox; told the owner in the round): backend (lib/**, bin/**, test/**, docs/**, prompts/**), systems (lib/sync.mjs, lib/tidy.mjs, cancel path). Suite to switch to `node --test test/*.test.mjs` (today only node --check).
+Split (files; order; slots: 3):
+- **n2un** research (running now, $12): passkey vs separate Windows account (C-16). Result goes to the owner as a question ask; the build is the next round.
+- **T1 C-13** backend, opus: stale deep link (4) + version on every queue item, server rejects mismatch (5). Files dashboard/app.js, lib/dashboard.mjs, lib/asks.mjs, lib/owner.mjs, tests. ~6 it, $16. Start at once.
+- **T5 C-17** systems, sonnet: push the checkout branch when simply ahead (17); commit leftover worktree work on cancel (18). Files lib/sync.mjs, lib/tidy.mjs, cancel in bin/atelier.mjs (cancel function only), tests. ~4 it, $10. Start at once.
+- **T2 C-14** backend, opus, --after T1: guard holdout set + gate reopen (request instead), CLI answers labelled by role, suite/setup/runenv/role changes shown in the Inbox (3). Files bin/atelier.mjs, lib/owner.mjs, lib/project.mjs, prompts/standing-orders.md, lib/dashboard.mjs queue. ~6 it, $16.
+- **T6a C-18** backend, --after T1: lib/inbox.mjs queue()/summary() extracted from dashboard.mjs with equality test (9); emit() gets v/project/actor/key + read({afterOffset}) cursor + rotation (8); OWNER_EVENT via actor (10). ~6 it, $15.
+- **T3 C-15** backend, --after T2,T6a: no token print/log, `atelier open` prints only to a real terminal, per-device server-side sessions with expiry + revocation, view signatures expire (1, 12); tailscale serve HTTPS setup script, run by the owner via --run after a dry run (7). ~7 it, $18.
+- **T6b C-18** backend, --after T6a: the MCP server, brief atelier/briefs/mcp-connector.md. ~6 it, $15.
+- Reviewer on each build task (~$3-4 each). Tests for assertOwner, /api/action auth + header, stale link (audit last list) go in T1/T2/T3.
+Later round: build the owner's pick from C-16 (passkey signing or separate account), plus findings 11, 13-16.
+
 ## Milestone M1: the redesign (~$120)
 Rough split (to be re-priced from real costs after the design task):
 - Design: directions + all screens — ~$25
