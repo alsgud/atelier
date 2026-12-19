@@ -24,6 +24,7 @@ import * as passcache from '../lib/passcache.mjs';
 import * as journal from '../lib/journal.mjs';
 import * as tidy from '../lib/tidy.mjs';
 import * as capacity from '../lib/capacity.mjs';
+import * as models from '../lib/models.mjs';
 import * as metrics from '../lib/metrics.mjs';
 
 const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for Claude Code
@@ -1288,8 +1289,6 @@ function lead(alias) {
       Stop: [{ hooks: [{ type: 'command', command: `atelier lead-stop ${alias}` }] }],
     },
     statusLine: { type: 'command', command: 'atelier statusline' },
-    // A stronger model the lead can consult when it chooses (Claude Code's advisor). config.leadAdvisor: a model, or 'off'.
-    ...(config().leadAdvisor !== 'off' && { advisorModel: config().leadAdvisor || 'claude-fable-5-2' }),
     permissions: {
       allow: [
         'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'Skill', 'ToolSearch',
@@ -1303,13 +1302,16 @@ function lead(alias) {
   const stopFlag = path.join(project.dir(alias), 'lead.stop');
   const restartFlag = path.join(project.dir(alias), 'lead.restart');
   fs.rmSync(stopFlag, { force: true });
+  // A stronger model the lead can consult when it chooses (Claude Code's advisor). config.leadAdvisor: a model, or
+  // 'off'. Left out while that model's allowance is used up (lib/models.mjs); back at the next launch after it resets.
+  const advisor = () => { const a = config().leadAdvisor === 'off' ? '' : config().leadAdvisor || 'claude-fable-5-2'; return a && !models.outUntil(a) ? a : ''; };
   const launch = first => {
     fs.rmSync(restartFlag, { force: true });
     writePrompt();
     const team = project.teamModel(alias);
     const claudeArgs = ['--remote-control', `${alias} lead`, '--permission-mode', 'dontAsk',
-      ...(team ? ['--model', team.id, ...(team.effort ? ['--effort', team.effort] : [])] : []),
-      '--append-system-prompt-file', promptFile, '--settings', JSON.stringify(settings),
+      ...(team ? ['--model', models.effective(team.id), ...(team.effort ? ['--effort', team.effort] : [])] : []),
+      '--append-system-prompt-file', promptFile, '--settings', JSON.stringify({ ...settings, ...(advisor() && { advisorModel: advisor() }) }),
       first ? 'Start your shift.' : 'Fresh restart: start your shift. Read atelier/PLAN.md and atelier/LEDGER.md first; nothing from before the restart is in your memory.'];
     const child = spawn('claude', claudeArgs, { cwd: repoPath, stdio: 'inherit', env: atelierEnv({ role: 'lead', project: alias }, '', repoPath) });
     fs.writeFileSync(path.join(project.dir(alias), 'lead.pid'), String(child.pid));
