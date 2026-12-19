@@ -457,10 +457,22 @@ function needsTerminal(args, title, { show = false } = {}) {
   if (process.stdin.isTTY) return false;
   if (process.platform !== 'win32') throw new Error(`atelier ${args.join(' ')} needs an interactive terminal; run it in a terminal window`);
   if (!args.every(a => /^[\w-]+$/.test(a))) throw new Error('unexpected characters in arguments');
-  spawn('cmd.exe', ['/c', `start "${title}" ${show ? '' : '/min '}cmd /k atelier ${args.join(' ')}`], {
-    detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
-  }).unref();
-  console.log(`opened "${title}" in a new terminal window. Keep it open while you use it from the Claude app.`);
+  if (show) {
+    spawn('cmd.exe', ['/c', `start "${title}" cmd /k atelier ${args.join(' ')}`], {
+      detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
+    }).unref();
+    console.log(`opened "${title}" in a new terminal window. Keep it open while you use it from the Claude app.`);
+    return true;
+  }
+  // The owner, 19 Dec: no terminal windows in the way, "only background". The session still gets a real console
+  // (claude needs one), but it's hidden: it never shows on screen or the taskbar. Use it from the Claude app.
+  // PowerShell returns as soon as the console is started; waiting for it is what keeps the start from being lost.
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command',
+    `Start-Process -WindowStyle Hidden -FilePath cmd.exe -ArgumentList '/k title ${title} && atelier ${args.join(' ')}'`], {
+    stdio: 'ignore', windowsHide: true, timeout: 30_000, env: { ...process.env, ATELIER_LEAD_OPENED: args[0] === 'lead' ? args[1] : '' },
+  });
+  if (r.status !== 0) throw new Error(`couldn't start "${title}" in the background`);
+  console.log(`started "${title}" in the background (no window). Use it from the Claude app.`);
   return true;
 }
 
@@ -1269,7 +1281,19 @@ function lead(alias) {
         body: `The first time Claude works in a folder it asks whether you trust it, and the lead can't start until you answer. Find the window called "${alias} lead" on your taskbar and choose "Yes, proceed". You only do this once per project.` });
     }
   }
-  if (needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) return;
+  // One lead per project: a second start (the supervisor and the owner at once, or two quick passes) does nothing.
+  const loopFile = path.join(project.dir(alias), 'lead.loop');
+  const held = (fs.existsSync(loopFile) && fs.readFileSync(loopFile, 'utf8').trim()) || '';
+  const starting = /^starting (\d+)$/.exec(held);
+  const opener = process.env.ATELIER_LEAD_OPENED === alias; // the hidden console this process's opener started
+  if (starting && !opener && Date.now() - Number(starting[1]) < 30_000) return console.log(`the ${alias} lead is already starting`);
+  if (!starting && Number(held) && Number(held) !== process.pid && alive(Number(held))) return console.log(`the ${alias} lead is already running (pid ${held})`);
+  if (needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
+    // The new console takes a few seconds to start its loop; hold the slot meanwhile so nothing else opens one.
+    fs.writeFileSync(loopFile, `starting ${Date.now()}`);
+    return;
+  }
+  fs.writeFileSync(loopFile, String(process.pid));
   const repoPath = resolveRepo(alias);
   if (!trusted) console.log(`\nClaude is about to ask whether you trust ${repoPath}. Choose "Yes, proceed" so the ${alias} lead can start.\n`);
   const promptFile = path.join(project.PROJECTS, `${alias}.lead.md`);
@@ -1316,7 +1340,7 @@ function lead(alias) {
     writePrompt();
     const team = project.teamModel(alias);
     const claudeArgs = ['--remote-control', `${alias} lead`, '--permission-mode', 'dontAsk',
-      ...(team ? ['--model', models.effective(team.id), ...(team.effort ? ['--effort', team.effort] : [])] : []),
+      ...(team ? ['--model', models.effective(team.id), ...(team.effort ? ['--effort', team.effort] : [])] : models.defaultArgs()),
       '--append-system-prompt-file', promptFile, '--settings', JSON.stringify({ ...settings, ...(advisor() && { advisorModel: advisor() }) }),
       first ? 'Start your shift.' : 'Fresh restart: start your shift. Read atelier/PLAN.md and atelier/LEDGER.md first; nothing from before the restart is in your memory.'];
     const child = spawn('claude', claudeArgs, { cwd: repoPath, stdio: 'inherit', env: atelierEnv({ role: 'lead', project: alias }, '', repoPath) });

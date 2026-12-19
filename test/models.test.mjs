@@ -36,3 +36,15 @@ test('the API reset time wins, and modelFallback can name another stand-in or tu
   fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ modelFallback: 'off' }));
   assert.equal(models.effective('claude-fable-5-2', NOW), 'claude-fable-5-2');
 });
+
+test('a run with no --model gets the stand-in while claude\'s own default (Fable) is out', () => {
+  fs.writeFileSync(path.join(root, 'config.json'), '{}');
+  fs.rmSync(path.join(root, 'model-limits.json'), { force: true });
+  const args = ['-p', 'do it'];
+  assert.equal(models.swapArgs(args), args, 'untouched while Fable is fine');
+  models.noteLimit(MSG, { now: Date.now() - 1000, resetsAt: Date.now() / 1000 + 3600 });
+  assert.deepEqual(models.swapArgs(args), ['--model', 'claude-opus-5-5', '-p', 'do it']);
+  assert.deepEqual(models.defaultArgs(), ['--model', 'claude-opus-5-5']);
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ claudeDefaultModel: 'claude-opus-5-5' }));
+  assert.equal(models.swapArgs(args), args, 'nothing to do when the default is not Fable');
+});
