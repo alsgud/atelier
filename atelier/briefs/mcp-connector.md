@@ -32,6 +32,8 @@ Dashboard link: build from the dashboard's configured address/port the same way 
 ## The hard rule
 No tool performs or requests an owner-only action. Nothing goes through `assertOwner`, nothing approves, rejects, answers, spends, extends, or changes a dial or setting. Nothing writes to `~/.atelier` at all (reads only). The answer to any decision is the dashboard link.
 
+Watch the hidden imports (found by xhja, 2026-12-20): `lib/idle.mjs` imports `runner.alive` and `lib/auditor.mjs` imports `runner` at top level, so `metrics.status` pulls in `lib/runner.mjs` transitively. Read item versions from `lib/versions.mjs` (task yapg), not `lib/owner.mjs`. The import-graph test must cover these transitive paths, and lib/mcp.mjs must avoid or isolate them.
+
 ## Tests (new `test/mcp.test.mjs`, header comment)
 - Throwaway `ATELIER_HOME` (mkdtemp) and `ATELIER_NO_TICK=1`, fixture project with cards, asks, events.
 - Spawn `node bin/atelier.mjs mcp`, do the handshake, list tools, call each tool, check the text.
