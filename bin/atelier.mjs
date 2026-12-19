@@ -27,6 +27,7 @@ import * as ledger from '../lib/ledger.mjs';
 import * as capacity from '../lib/capacity.mjs';
 import * as models from '../lib/models.mjs';
 import * as metrics from '../lib/metrics.mjs';
+import * as inbox from '../lib/inbox.mjs';
 
 const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for Claude Code
 
@@ -64,7 +65,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier guard                        (PreToolUse hook: enforces role ownership and frozen docs)
 
   atelier show <id>                    card, recent progress, open questions, last check
-  atelier digest                       phone-sized summary of everything
+  atelier digest [--json]              phone-sized summary of everything (--json: what waits on you, as the Inbox has it)
   atelier tick                         reconcile and start queued tasks
   atelier answer <id> "<text>"         answer the agent's question and requeue it
   atelier extend <id> [--iterations N] [--hours H]   more budget, requeue
@@ -290,15 +291,21 @@ function show(id) {
   console.log(`--- last check ---\n${tail('last-check.txt', 15)}`);
 }
 
+// What's waiting on the owner is lib/inbox.mjs's queue, the dashboard Inbox's own (audit 2026-12-20, finding 9):
+// before, this listed needs-you cards, which the Inbox doesn't (a question waits for the lead first) and which
+// missed gates, asks and findings. --json prints the summary and the items, read only, for Tuesday and scripts.
 function digest() {
+  const q = inbox.queue();
+  const waiting = inbox.summary({ queue: q });
+  if (flags.json) return console.log(JSON.stringify({ summary: waiting, queue: q }, null, 2));
   const all = cards.all();
   const by = s => all.filter(c => c.meta.status === s);
   const line = (m, extra = '') => `• ${m.id} ${m.title} [${repoAlias(m.repo)}]${extra}`;
   const out = [];
   const counts = cards.STATES.map(s => [s, by(s).length]).filter(([s, n]) => n && s !== 'done');
+  out.push(`${waiting.waiting ? `${waiting.waiting} waiting on you${waiting.needsNow ? ` (${waiting.needsNow} now)` : ''}` : 'Nothing waiting on you'} · ${waiting.decidedToday} decided today`);
   out.push(counts.length ? counts.map(([s, n]) => `${n} ${s}`).join(' · ') : 'Board is empty.');
-  const needs = by('needs-you');
-  if (needs.length) out.push('', 'Waiting on you:', ...needs.map(c => line(c.meta, ` — ${c.meta.reason}`)));
+  if (q.length) out.push('', 'Waiting on you (the dashboard Inbox):', ...q.map(x => `• ${x.title.split('\n')[0].slice(0, 120)} [${x.project}]${x.needs ? ' — now' : ''}`));
   const planned = by('planned');
   if (planned.length) out.push('', 'Plans awaiting approval:', ...planned.map(c => line(c.meta, ` — ${c.meta.role || 'builder'}, check \`${c.meta.check}\`, ${c.meta.iterations} it / ${c.meta.hours}h`)));
   const requested = by('requested');

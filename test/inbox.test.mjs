@@ -1,0 +1,282 @@
+// What waits for the owner, and the event feed Tuesday reads (audit 2026-12-20, findings 8 to 11).
+// Covers lib/inbox.mjs: queue() and summary() are exactly the dashboard's /api/overview queue and counts, and
+// `atelier digest --json` prints the same; every item has a key, version, author and href; reading it writes
+// nothing, reads no token and never loads dashboard.mjs. And lib/events.mjs: each line carries v, project, actor and
+// key; a byte cursor reads what came after it, across rotation, without marking anything; older lines still read;
+// "Decided today" counts every decision whose actor is the owner and nothing an agent wrote. And finding 11: the
+// project's total cost is budget.total() everywhere.
+// Runs a real dashboard on a spare port in a throwaway ATELIER_HOME with a throwaway git repo. Nothing starts an agent.
+//   node --test test/inbox.test.mjs
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import net from 'node:net';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-inbox-'));
+const HOME_DIR = path.join(root, 'home');
+process.env.ATELIER_HOME = HOME_DIR;
+process.env.ATELIER_NO_TICK = '1';
+process.env.ATELIER_EVENTS_ROTATE_BYTES = String(64 * 1024);
+for (const k of ['GIT_AUTHOR_NAME', 'GIT_COMMITTER_NAME']) process.env[k] = 'Inbox test';
+for (const k of ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL']) process.env[k] = 'test@example.invalid';
+const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const { paths, writeJson } = await import('../lib/home.mjs');
+const project = await import('../lib/project.mjs');
+const decisions = await import('../lib/decisions.mjs');
+const cards = await import('../lib/card.mjs');
+const asks = await import('../lib/asks.mjs');
+const gitx = await import('../lib/git.mjs');
+const events = await import('../lib/events.mjs');
+const metrics = await import('../lib/metrics.mjs');
+const budget = await import('../lib/budget.mjs');
+const inbox = await import('../lib/inbox.mjs');
+
+const ALIAS = 'inboxp';
+const repo = path.join(root, 'repo');
+const BODY = 'A body long enough to pass the rule that every item explains itself to the owner in full, standing alone.';
+const commit = (msg, rel, text) => { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), text); gitx.must(repo, 'add', '--', rel); gitx.must(repo, 'commit', '-q', '-m', msg); };
+const json = x => JSON.parse(JSON.stringify(x));
+const AUTHORS = ['owner', 'lead', 'specialist', 'auditor', 'atelier'];
+
+let server, base, cookie, dashboard;
+const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+const overview = async () => (await fetch(`${base}/api/overview?wait`, { headers: { cookie } })).json();
+const startServer = async () => {
+  if (server) return;
+  dashboard = await import('../lib/dashboard.mjs');
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  const log = console.log; console.log = () => {}; // the banner prints this throwaway home's token
+  server = dashboard.serve({ port, tailscale: false });
+  await new Promise(r => server.listening ? r() : server.once('listening', r));
+  console.log = log;
+  const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
+  cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+};
+
+before(() => {
+  // One project with something of most kinds waiting: a gate on a task branch, a plan, a draft outcome, a lead's
+  // ask, and a builder's question for the owner that the lead has left for over 15 minutes.
+  fs.mkdirSync(repo, { recursive: true });
+  gitx.must(repo, 'init', '-q', '-b', 'main');
+  commit('brief', 'atelier/BRIEF.md', '# Brief\n');
+  fs.mkdirSync(paths.board, { recursive: true });
+  writeJson(paths.repos, { [ALIAS]: repo });
+  const p = project.init(ALIAS);
+  p.gates.design = { status: 'requested', at: new Date().toISOString(), summary: 'The design is ready for your OK.' };
+  project.save(p);
+  // Every real project has its audits folder; auditor.loadFindings() creates it if not (its own write, outside inbox.mjs).
+  fs.mkdirSync(path.join(HOME_DIR, 'projects', ALIAS, 'audits'), { recursive: true });
+  gitx.must(repo, 'checkout', '-q', '-b', 'atelier/dz1');
+  commit('design', 'atelier/DESIGN.md', '# Design\n');
+  gitx.must(repo, 'checkout', '-q', 'main');
+  cards.save({ meta: { id: 'dz1', title: 'Design the screens', status: 'review', project: ALIAS, repo, role: 'designer', phase: 'design', branch: 'atelier/dz1', iterations: '3' }, body: 'Design brief.' });
+  cards.save({ meta: { id: 'pl1', title: 'Build the thing', status: 'planned', project: ALIAS, repo, role: 'builder', iterations: '4' }, body: 'The plan.' });
+  const old = new Date(Date.now() - 3600_000).toISOString();
+  cards.save({ meta: { id: 'qq1', title: 'Wire the bell', status: 'needs-you', project: ALIAS, repo, role: 'builder', iterations: '4', updated: old }, body: 'Brief.' });
+  fs.mkdirSync(path.join(paths.runs, 'qq1'), { recursive: true });
+  fs.writeFileSync(path.join(paths.runs, 'qq1', 'QUESTIONS.md'), '# Q\n\n## Which bell sound should the owner hear?\nContext: two are ready.\nOptions: A) chime B) knock\nMy default: A\n');
+  decisions.addCriterion(ALIAS, { statement: 'The owner can decide from the phone', kind: 'owner', verify: 'try it', serves: 'the charter', level: 'owner' });
+  asks.ask(ALIAS, { kind: 'approval', title: 'Copy the files over', body: BODY, todo: 'Approve the copy' });
+});
+after(async () => {
+  await new Promise(r => server ? server.close(r) : r());
+  server?.closeAllConnections?.();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+});
+
+// ---------- read only ----------
+
+const tree = dir => {
+  const out = {};
+  const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) { out[f] = 'dir'; walk(f); } else { const st = fs.statSync(f); out[f] = `${st.size}:${st.mtimeMs}`; } } };
+  walk(dir);
+  return out;
+};
+
+test('reading the queue writes nothing and reads no token', () => {
+  const was = tree(HOME_DIR);
+  const q = inbox.queue();
+  inbox.summary({ queue: q });
+  inbox.decidedToday();
+  assert.ok(q.length >= 5, `expected the fixture's items, got ${q.map(x => x.key).join(', ')}`);
+  assert.deepEqual(tree(HOME_DIR), was, 'nothing in the home changed');
+  assert.equal(fs.existsSync(path.join(HOME_DIR, 'dashboard-token')), false, 'no token was made');
+  assert.ok(q.every(x => [x.review?.open, ...(x.review?.images || []).map(i => i.url), ...(x.ask?.files || []).map(f => f.url)].every(u => u == null)), 'with no server, no signed links');
+});
+
+// The import graph, statically: inbox.mjs must never load the server (its token() creates the token, it holds act()).
+function importsOf(file, seen = new Set()) {
+  if (seen.has(file)) return seen;
+  seen.add(file);
+  for (const m of fs.readFileSync(file, 'utf8').matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+['"](\.\/[^'"]+)['"]/gm)) importsOf(path.resolve(path.dirname(file), m[1]), seen);
+  return seen;
+}
+test('inbox.mjs never loads the dashboard server, the scheduler or project creation', () => {
+  const names = [...importsOf(path.join(PKG, 'lib', 'inbox.mjs'))].map(f => path.basename(f));
+  for (const bad of ['dashboard.mjs', 'tick.mjs', 'newproject.mjs', 'sync.mjs']) assert.ok(!names.includes(bad), `inbox.mjs reaches ${bad}`);
+});
+test('inbox.mjs does not import owner.mjs itself', { todo: 'request 2qnd: versions move to lib/versions.mjs' }, () => {
+  const direct = [...fs.readFileSync(path.join(PKG, 'lib', 'inbox.mjs'), 'utf8').matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)].map(m => m[1]);
+  assert.ok(!direct.includes('owner.mjs'));
+});
+
+// ---------- the same queue everywhere ----------
+
+test('every item has a key, a version, an author and an href to its Inbox page', () => {
+  const q = inbox.queue();
+  for (const kind of ['gate', 'plan', 'criterion', 'ask', 'question']) assert.ok(q.some(x => x.kind === kind), `a ${kind} item`);
+  for (const x of q) {
+    assert.match(x.key, /^[\w-]+:/, `${x.kind} has a key`);
+    assert.equal(typeof x.version, 'string', `${x.key} has a version`);
+    assert.ok(x.version.length > 0, `${x.key} version is not empty`);
+    assert.ok(AUTHORS.includes(x.author), `${x.key} author ${x.author}`);
+    assert.equal(x.href, `#/inbox/${encodeURIComponent(x.key)}`);
+  }
+  assert.equal(q.find(x => x.kind === 'question').author, 'specialist');
+  assert.equal(q.find(x => x.kind === 'ask').author, 'lead');
+  assert.equal(inbox.authorOf('the builder (task ab12)'), 'specialist');
+  assert.equal(inbox.authorOf('the lead'), 'lead');
+});
+
+test('inbox.queue() and summary() equal the dashboard overview', async () => {
+  await startServer();
+  const o = await overview();
+  assert.ok(o.queue.length >= 5, `overview queue: ${o.queue.map(x => x.key).join(', ')}`);
+  assert.deepEqual(json(inbox.queue()), o.queue);
+  const s = inbox.summary();
+  assert.equal(o.summary.waiting, s.waiting);
+  assert.equal(o.summary.needsNow, s.needsNow);
+  assert.equal(o.summary.decidedToday, s.decidedToday);
+  assert.equal(o.summary.projects[ALIAS].waiting, s.projects[ALIAS].waiting);
+  assert.equal(o.summary.projects[ALIAS].asksOpen, s.projects[ALIAS].asksOpen);
+});
+
+test('atelier digest --json prints the same queue and counts, and its text says how many wait', async () => {
+  await startServer();
+  const o = await overview();
+  const env = { ...process.env, ATELIER_HOME: HOME_DIR, ATELIER_NO_TICK: '1' };
+  const r = spawnSync(process.execPath, [path.join(PKG, 'bin', 'atelier.mjs'), 'digest', '--json'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const d = JSON.parse(r.stdout);
+  assert.deepEqual(d.queue.map(x => [x.key, x.version]), o.queue.map(x => [x.key, x.version]));
+  assert.equal(d.summary.waiting, o.summary.waiting);
+  assert.equal(d.summary.needsNow, o.summary.needsNow);
+  assert.equal(d.summary.decidedToday, o.summary.decidedToday);
+  const t = spawnSync(process.execPath, [path.join(PKG, 'bin', 'atelier.mjs'), 'digest'], { env, encoding: 'utf8' });
+  assert.equal(t.status, 0, t.stderr);
+  assert.match(t.stdout, new RegExp(`^${o.summary.waiting} waiting on you`));
+  assert.match(t.stdout, /Which bell sound/);
+});
+
+// ---------- events ----------
+
+test('each event says its version, project, actor and key', () => {
+  const at = events.read({ afterOffset: 0 }).next;
+  // This suite may itself run inside an Atelier task: the shell's own role is put back afterwards.
+  const env = { role: process.env.ATELIER_ROLE, task: process.env.ATELIER_TASK };
+  delete process.env.ATELIER_ROLE; delete process.env.ATELIER_TASK;
+  try {
+    events.emit('pl1', 'note', 'a task event');
+    events.emit(ALIAS, 'note', 'a project event');
+    events.emit('atelier', 'note', 'an Atelier event');
+    process.env.ATELIER_ROLE = 'lead';
+    events.emit('pl1', 'note', 'by the lead');
+    delete process.env.ATELIER_ROLE;
+    process.env.ATELIER_TASK = 'pl1';
+    events.emit('pl1', 'note', 'by a builder');
+    delete process.env.ATELIER_TASK;
+    events.as('owner', () => events.emit(ALIAS, 'note', 'by the owner'), { key: `ask:${ALIAS}:A-1` });
+  } finally {
+    for (const [k, v] of [['ATELIER_ROLE', env.role], ['ATELIER_TASK', env.task]]) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  const got = events.read({ afterOffset: at }).events;
+  assert.deepEqual(got.map(e => [e.v, e.project, e.key]), [
+    [1, ALIAS, 'task:pl1'], [1, ALIAS, `project:${ALIAS}`], [1, '', 'atelier'], [1, ALIAS, 'task:pl1'], [1, ALIAS, 'task:pl1'], [1, ALIAS, `ask:${ALIAS}:A-1`],
+  ]);
+  const terminal = process.stdin.isTTY && process.stdout.isTTY;
+  assert.deepEqual(got.map(e => e.actor), [terminal ? 'owner' : 'atelier', terminal ? 'owner' : 'atelier', terminal ? 'owner' : 'atelier', 'lead', 'specialist', 'owner']);
+  assert.throws(() => events.as('nobody', () => {}), /unknown actor/);
+});
+
+test('the cursor reads only what came after it, never a half-written line, and marks nothing', () => {
+  const start = events.read({ afterOffset: 0 }).next;
+  const seen = fs.existsSync(paths.eventsSeen) ? fs.readFileSync(paths.eventsSeen, 'utf8') : null;
+  events.emit('pl1', 'note', 'one');
+  const a = events.read({ afterOffset: start });
+  assert.deepEqual(a.events.map(e => e.msg), ['one']);
+  fs.appendFileSync(paths.events, '{"v":1,"ts":"2026-01-01T00:00:00Z","id":"pl1","type":"note","msg":"tw'); // a writer mid-line
+  const b = events.read({ afterOffset: a.next });
+  assert.deepEqual(b.events, []);
+  assert.equal(b.next, a.next, 'the half line is left for later');
+  fs.appendFileSync(paths.events, 'o"}\n');
+  assert.deepEqual(events.read({ afterOffset: b.next }).events.map(e => e.msg), ['two']);
+  assert.equal(fs.existsSync(paths.eventsSeen) ? fs.readFileSync(paths.eventsSeen, 'utf8') : null, seen, 'no seen mark moved');
+});
+
+test('older lines without the new fields, and a torn line, still read', () => {
+  const start = events.read({ afterOffset: 0 }).next;
+  fs.appendFileSync(paths.events, `${JSON.stringify({ ts: new Date().toISOString(), id: 'pl1', type: 'note', msg: 'old format' })}\nnot json at all\n`);
+  const got = events.read({ afterOffset: start }).events;
+  assert.deepEqual(got.map(e => e.msg), ['old format']);
+  assert.ok(events.read().some(e => e.msg === 'old format'));
+});
+
+test('rotation keeps cursors and seen marks working, and the recent history readable', () => {
+  const cursor = events.read({ afterOffset: 0 }).next;
+  events.read({ unseen: true, mark: true, project: ALIAS }); // the lead's mark, before the rotation
+  const pad = 'x'.repeat(900);
+  for (let i = 0; i < 100; i++) events.emit('pl1', 'note', `r${i} ${pad}`);
+  const dir = path.dirname(paths.events);
+  assert.ok(fs.readdirSync(dir).some(f => /^events-\d+\.jsonl$/.test(f)), 'the log rotated');
+  assert.ok(fs.statSync(paths.events).size < 64 * 1024 + 2048, 'the live log stays small');
+  const after = events.read({ afterOffset: cursor });
+  assert.deepEqual(after.events.map(e => e.msg.split(' ')[0]), Array.from({ length: 100 }, (_, i) => `r${i}`), 'every event once, in order, across files');
+  assert.deepEqual(events.read({ afterOffset: after.next }).events, []);
+  const unseen = events.read({ unseen: true, mark: true, project: ALIAS });
+  assert.equal(unseen.filter(e => /^r\d+ /.test(e.msg)).length, 100, 'the lead sees each new event once');
+  assert.equal(events.read({ unseen: true, project: ALIAS }).length, 0);
+  assert.ok(events.read().some(e => e.msg.startsWith('r99 ')), 'the whole-log read still has the newest');
+});
+
+// ---------- decided today ----------
+
+test('"Decided today" counts every owner decision, and nothing an agent wrote', async () => {
+  await startServer();
+  const before = inbox.decidedToday().length;
+  // The owner's: by their click (actor owner), including the kinds the old list missed.
+  for (const [type, msg] of [['ask-answered', 'A-1 "Copy the files over" answered'], ['answered', 'chime'], ['checklist-approved', 'round 1 APPROVED'], ['pace', 'plan limits: stop at 90%'], ['trust', 'loose']])
+    events.as('owner', () => events.emit(ALIAS, type, msg));
+  // An older line with no actor, in the owner's words, still counts.
+  fs.appendFileSync(paths.events, `${JSON.stringify({ ts: new Date().toISOString(), id: ALIAS, type: 'gate', msg: 'brief approved by owner: "ok"' })}\n`);
+  // An agent writing the owner's words doesn't count, nor do the lead's own answers.
+  events.emit(ALIAS, 'gate', 'design approved by owner: "trust me"', { actor: 'lead' });
+  events.emit(ALIAS, 'ask-answered', 'A-1 answered', { actor: 'lead' });
+  const list = inbox.decidedToday();
+  assert.equal(list.length - before, 6, list.map(d => d.what).join(' | '));
+  assert.ok(list.some(d => d.what === 'Answered the lead'));
+  assert.ok(list.some(d => d.what === 'Changed the plan pacing'));
+  assert.ok(list.some(d => d.what === 'Approved the brief'));
+  assert.ok(!list.some(d => /design/.test(d.what)));
+  // A real click through /api/action is logged as the owner's, and counted on the overview.
+  const r = await fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-atelier': '1', cookie }, body: JSON.stringify({ action: 'pace', fiveHour: 80, sevenDay: 90 }) });
+  assert.equal(r.status, 200, await r.text());
+  const last = events.read({ sinceMin: 5 }).filter(e => e.type === 'pace').at(-1);
+  assert.equal(last.actor, 'owner');
+  const o = await overview();
+  assert.equal(o.summary.decidedToday, inbox.decidedToday().length);
+  assert.equal(o.summary.decidedToday, list.length + 1);
+});
+
+// ---------- one total cost ----------
+
+test('a project\'s total cost is budget.total() everywhere', () => {
+  const s = metrics.status(ALIAS);
+  assert.equal(s.metrics.cost, undefined, 'no second, tasks-only total');
+  assert.deepEqual(s.budget.total, budget.total(ALIAS));
+  assert.match(metrics.render(s), new RegExp(`Cost: \\$${s.budget.total.spent} `));
+});
