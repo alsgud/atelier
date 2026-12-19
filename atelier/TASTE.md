@@ -1,0 +1,23 @@
+# Taste: the owner's standing preferences
+
+One line each, in the owner's words where possible, with when they said it. Every brief includes this file; the reviewer sends back work that breaks it. Drawn from the charter, RULINGS.md and the owner's feedback (first written 20 Dec 2026).
+
+## Everything
+- Managing the team must cost me less time than doing the work myself (charter, 24 Oct)
+- Any agent being able to act as me is unacceptable: security comes first, before new features (20 Dec)
+- I decide in the dashboard Inbox, not the chat; put what you need from me there, with the thing shown (28 Oct, R-13)
+- One plain sentence per item, detail one click away; no jargon, ids or file names unless I ask (charter, 24 Oct)
+- Never walls of text, a sea of pills, boxes and badges, or technical detail up front (charter, 24 Oct)
+- Colour means something: lilac active, red needs you or wrong, green done; nothing else shouts (charter, 24 Oct)
+- Production grade, holds up next to Linear or Vercel; never looks like it's winging it (24 Oct, R-1)
+- Fast: switching screens is instant; "I can't even use the dashboard anymore" when it was slow (25 Oct, R-4)
+- Feel and motion matter: quick and purposeful, never decorative (25 Oct, R-3)
+- Dark first, N1 window mark with K1 North light colours, left sidebar (25-26 Oct, R-6, R-7)
+- The phone is a first-class screen, not a squeezed desktop; the iPhone top must be crisp, not blurry (charter; 3 Nov)
+
+## The Office
+- The charming heart of the dashboard: characters that feel alive, polished and smooth, never cheap (charter, 27 Oct, R-11)
+- Anonymous but personable: posture, small habits, their desk and light (28 Oct, R-15)
+- Nothing lifeless, sad, burdened or gloomy; no lamp-and-silhouette figures (28 Oct, R-17)
+- Balance between density and breathing room on PC and phone; desks never cropped into each other (29-30 Oct, R-20, R-21)
+- Character style: none of the 14 references really appeal; S3 cosy room dioramas for now (28 Oct, 20 Dec, R-12, R-22)
