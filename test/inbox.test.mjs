@@ -116,13 +116,41 @@ function importsOf(file, seen = new Set()) {
   for (const m of fs.readFileSync(file, 'utf8').matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+['"](\.\/[^'"]+)['"]/gm)) importsOf(path.resolve(path.dirname(file), m[1]), seen);
   return seen;
 }
-test('inbox.mjs never loads the dashboard server, the scheduler or project creation', () => {
+test('inbox.mjs never reaches owner actions, the server, the runner, the scheduler or project creation', () => {
   const names = [...importsOf(path.join(PKG, 'lib', 'inbox.mjs'))].map(f => path.basename(f));
-  for (const bad of ['dashboard.mjs', 'tick.mjs', 'newproject.mjs', 'sync.mjs']) assert.ok(!names.includes(bad), `inbox.mjs reaches ${bad}`);
+  assert.ok(names.includes('versions.mjs'), 'the walk follows imports (sanity: versions.mjs is reached)');
+  for (const bad of ['owner.mjs', 'dashboard.mjs', 'runner.mjs', 'tick.mjs', 'newproject.mjs', 'sync.mjs']) assert.ok(!names.includes(bad), `inbox.mjs reaches ${bad}`);
 });
-test('inbox.mjs does not import owner.mjs itself', { todo: 'request 2qnd: versions move to lib/versions.mjs' }, () => {
-  const direct = [...fs.readFileSync(path.join(PKG, 'lib', 'inbox.mjs'), 'utf8').matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)].map(m => m[1]);
-  assert.ok(!direct.includes('owner.mjs'));
+
+// inbox.mjs reads idle.json itself (idle.mjs loads the runner); it must say exactly what idle.forOwner() says.
+test('the team-idle item agrees with idle.forOwner()', async () => {
+  const idle = await import('../lib/idle.mjs');
+  const file = path.join(project.dir(ALIAS), 'idle.json');
+  const why = [{ text: 'two tasks are paused' }];
+  try {
+    for (const [mins, nudged] of [[45, true], [5, true], [45, false]]) {
+      writeJson(file, { since: new Date(Date.now() - mins * 60_000).toISOString(), nudged: nudged ? new Date().toISOString() : null, why });
+      const want = idle.forOwner(ALIAS), item = inbox.queue().find(x => x.kind === 'team-idle');
+      assert.equal(!!item, !!want, `${mins} min, nudged ${nudged}`);
+      if (want) assert.deepEqual([item.id, item.nudged, item.why], [want.since, want.nudged, want.why]);
+    }
+  } finally { fs.rmSync(file, { force: true }); }
+});
+
+// metrics.mjs reads findings itself (auditor.mjs loads the runner and its auditDir() makes the folder).
+test('metrics reads the same findings and hit rate as the auditor, and makes no audits folder', async () => {
+  const auditor = await import('../lib/auditor.mjs');
+  const file = path.join(project.dir(ALIAS), 'audits', 'findings.json');
+  const list = [{ id: 'F-1', status: 'open', severity: 'high' }, { id: 'F-2', status: 'confirmed' }, { id: 'F-3', status: 'dismissed' }, { id: 'F-4', status: 'confirmed' }];
+  try {
+    writeJson(file, list);
+    const s = metrics.status(ALIAS);
+    assert.deepEqual(s.findings, auditor.loadFindings(ALIAS));
+    assert.deepEqual(s.hit, auditor.hitRate(ALIAS));
+    assert.deepEqual(s.hit, { judged: 3, confirmed: 2 });
+  } finally { fs.rmSync(file, { force: true }); }
+  assert.deepEqual(metrics.findingsOf('no-such-project-xhja'), []);
+  assert.equal(fs.existsSync(path.join(project.PROJECTS, 'no-such-project-xhja')), false, 'no folder made');
 });
 
 // ---------- the same queue everywhere ----------
