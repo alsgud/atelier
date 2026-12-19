@@ -645,7 +645,7 @@ function staleNotice() {
   return `<div class="zero"><div class="empty" role="status"><span class="empty-mark"><span class="tick">${I('check')}</span>Nothing to decide here</span>`
     + '<h2 class="empty-title" id="ttl" tabindex="-1">Already decided, or changed since this link was sent.</h2>'
     + '<p>This item isn’t waiting on you any more, so nothing can be approved from this link. Anything that still needs you is in your Inbox.</p>'
-    + '<p><a href="#/inbox">Open your Inbox</a></p></div></div>';
+    + `<div class="links"><a href="#/inbox">${I('inbox')}Open your Inbox</a></div></div></div>`;
 }
 
 const Inbox = (() => {
@@ -1063,7 +1063,7 @@ const Inbox = (() => {
     // The pager counts the server's items, as the summary does: the outcomes split out of one batch are one item.
     const src = L.map(x => x.q?.from || x.id), i = src.indexOf(src[L.findIndex(x => x.id === S.open)]);
     const pos = new Set(src.slice(0, i + 1)).size, of = new Set(src).size;
-    const pager = L.length > 1 ? `<div class="pager"><span class="of num">${pos} of ${of}</span>
+    const pager = L.length > 1 ? `<div class="pager"><span class="of num">${i < 0 ? '' : `${pos} of ${of}`}</span>
       <button class="btn btn-ghost btn-icon btn-sm" data-go="-1" aria-label="Previous item">${I('chevron-left')}</button>
       <button class="btn btn-ghost btn-icon btn-sm" data-go="1" aria-label="Next item">${I('chevron-right')}</button>
       <span class="hint"><span class="kbd">J</span><span class="kbd">K</span> to move</span></div>` : '';
