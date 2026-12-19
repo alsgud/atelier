@@ -44,11 +44,15 @@ const AUTHORS = ['owner', 'lead', 'specialist', 'auditor', 'atelier'];
 
 let server, base, cookie, dashboard;
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+const canBind = port => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(port, '127.0.0.1', () => s.close(() => r(true))); });
+// The dashboard serves agent pages on port + 1 and forgets that port (as null) if it is taken. A taken port + 1
+// once made the server's overview and this process's inbox.queue() disagree on viewPort, so pick a free pair.
+const freePortPair = async () => { for (;;) { const p = await freePort(); if (p < 65535 && await canBind(p + 1)) return p; } };
 const overview = async () => (await fetch(`${base}/api/overview?wait`, { headers: { cookie } })).json();
 const startServer = async () => {
   if (server) return;
   dashboard = await import('../lib/dashboard.mjs');
-  const port = await freePort();
+  const port = await freePortPair();
   base = `http://127.0.0.1:${port}`;
   const log = console.log; console.log = () => {}; // the banner prints this throwaway home's token
   server = dashboard.serve({ port, tailscale: false });
