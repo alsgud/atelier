@@ -28,6 +28,18 @@ Split (files; order; slots: 3):
 - Reviewer on each build task (~$3-4 each). Tests for assertOwner, /api/action auth + header, stale link (audit last list) go in T1/T2/T3.
 Later round: build the owner's pick from C-16 (passkey signing or separate account), plus findings 11, 13-16.
 
+### Round 4 outcome (2026-12-20)
+All six lines built; C-16, C-17 accepted; C-13, C-14, C-15, C-18 with the owner. Owner picked **both, in stages** (R-23). Extra fixes landed outside the lines: 7s7m CRLF test, 5wgx main/GitHub catch-up, qyzk watch race, ek77 watch across log rotation, yapg/25hb/jg4v/55fy read-only paths, wxbj proof-link TTL, stfm reuse existing serve route.
+
+### Next round candidates (round 5, propose once round 4 is all accepted)
+- R-23 stage 1: passkey sign-in on the existing https address (:4443), owner iPhone device test first (~$45). Stage 2: agent Windows account (~$100). Stage 3: Face ID on risky approvals (~$30). Research: atelier/research/owner-action-protection.md.
+- Tuesday connector: warm status at start (first call ~16 s), docs point at `node lib/mcp.mjs`, verify the 2026-07-28 MCP handshake path, clearer latest-step text.
+- Inbox/events: dashboard clicks send `key`; Windows rotation race; server background events labelled owner; digest --json ~8 s; per-file view signatures in lib/inbox.mjs (8je6).
+- Sync: `problem ||=` hides a second problem; retried cancelled tasks resume on the saved-at-cancel commit.
+- Tests: repo test for tailscale-serve.ps1 (j8wa, stand-in test exists in runs/stfm).
+- Dashboard: 1440 toast covers the dock's primary button for 6 s.
+- Lead lesson: before landing a stopped task, check its worktree for uncommitted work (xhja).
+
 ## Milestone M1: the redesign (~$120)
 Rough split (to be re-priced from real costs after the design task):
 - Design: directions + all screens — ~$25
