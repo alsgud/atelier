@@ -23,6 +23,7 @@ const checklist = await import('../lib/checklist.mjs');
 const decisions = await import('../lib/decisions.mjs');
 const screen = await import('../lib/screen.mjs');
 const idle = await import('../lib/idle.mjs');
+const leadActivity = await import('../lib/lead-activity.mjs');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const tree = () => fs.readdirSync(home, { recursive: true }).map(String).sort();
@@ -44,6 +45,12 @@ test('reading a project with no folder creates nothing', () => {
   assert.equal(screen.granted(ALIAS, 't1'), false);
   assert.equal(idle.forOwner(ALIAS), null);
   assert.equal(idle.reasons(ALIAS), null);
+  assert.deepEqual(tree(), before);
+});
+
+test("reading the lead's activity on a project with no folder creates nothing", () => {
+  const before = tree();
+  assert.equal(leadActivity.forProject(ALIAS), null);
   assert.deepEqual(tree(), before);
 });
 
