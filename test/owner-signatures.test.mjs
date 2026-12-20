@@ -421,13 +421,21 @@ test('the window length is a setting; changing it needs a fresh Face ID, and 0 a
   assert.equal(r.body.graceUntil, null);
   assert.equal(status(d.id), 'draft');
   // Out of range is refused before any Face ID is asked for, and changes nothing.
-  for (const minutes of [600, -1, 2.5, 'soon', undefined]) {
+  for (const minutes of [721, 6000, -1, 2.5, 'soon', undefined]) {
     const bad = await act({ action: 'owner-grace', minutes });
-    plain(bad, 400, 'bad-value', /from 0 \(ask every time\) to 60 minutes/);
+    plain(bad, 400, 'bad-value', /from 0 \(ask every time\) to 720 minutes/);
     assert.equal(bad.body.signWith, undefined);
     assert.ok('graceUntil' in bad.body);
   }
   assert.equal(sigs.graceMinutes(), 0);
+  // The longest window, 12 hours, is accepted.
+  await setGrace(720);
+  assert.equal(sigs.graceMinutes(), 720);
+  // With no setting at all, one Face ID lasts 4 hours.
+  const { ownerGraceMinutes, ...rest } = JSON.parse(fs.readFileSync(paths.config, 'utf8'));
+  writeJson(paths.config, rest);
+  assert.equal(sigs.graceMinutes(), 240);
+  assert.equal(sigs.GRACE_DEFAULT, 240);
   // Back to 5: a Face ID now covers 5 minutes.
   await setGrace(5);
   const opening = await openWindow();
