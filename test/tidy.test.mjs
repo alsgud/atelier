@@ -1,6 +1,7 @@
 // Tidying after tasks: a landed task's worktree, branch and GitHub branch go; a cancelled one is archived as a tag
 // first; unmerged or just-finished work is left alone; proof media stays out of git. Runs in a throwaway
-// ATELIER_HOME with a local bare repo standing in for GitHub.
+// ATELIER_HOME with a local bare repo standing in for GitHub. The last test does all of it for a task in an agent's
+// own clone (ATELIER_AGENT_CLONES=1, lib/agentgit.mjs) and checks no owner git ever ran in that clone.
 //   node --test test/tidy.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,8 +14,13 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-tidy-'));
 process.env.ATELIER_HOME = path.join(root, 'home');
 process.env.ATELIER_NO_TICK = '1';
 fs.mkdirSync(path.join(process.env.ATELIER_HOME, 'board'), { recursive: true });
+// Where the agent clones go in the last test. Setting agentRoot alone turns nothing on.
+const agentRoot = path.join(root, 'agent');
+fs.mkdirSync(path.join(agentRoot, 'home', 'temp'), { recursive: true });
+fs.writeFileSync(path.join(process.env.ATELIER_HOME, 'config.json'), JSON.stringify({ agentRoot }));
 const tidy = await import('../lib/tidy.mjs');
 const cards = await import('../lib/card.mjs');
+const ag = await import('../lib/agentgit.mjs');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const git = (cwd, ...a) => { const r = spawnSync('git', a, { cwd, encoding: 'utf8' }); if (r.status) throw new Error(`git ${a.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
@@ -121,4 +127,74 @@ test('proof screenshots and recordings stay out of git and reach the run folder'
   assert.ok(fs.existsSync(path.join(wt, 'atelier/design/proof/clip.webm')), 'still on disk for pages in the worktree');
   assert.equal(fs.readFileSync(path.join(dir, 'evidence/from-worktree/atelier/design/review/shot.png'), 'utf8'), 'png');
   assert.equal(fs.readFileSync(path.join(dir, 'evidence/from-worktree/atelier/design/proof/clip.webm'), 'utf8'), 'webm');
+});
+
+test("a task in an agent's clone: media, saving at cancel and tidying run as the agent, and the owner takes the work", () => {
+  process.env.ATELIER_AGENT_CLONES = '1';
+  try {
+    const meta = { id: 'agt1', title: 'agt1', repo, project: 'proj', base: 'main', branch: 'atelier/agt1' };
+    const { worktree: wt } = ag.ensureCheckout(meta);
+    const L = ag.layout('proj');
+    const tg = ag.taskGit(meta, wt);
+    assert.ok(tg.agent);
+    tg.collect();
+    const m = { ...meta, worktree: wt };
+    assert.ok(tidy.inAgentClone(m) && !tidy.inAgentClone({ worktree: path.join(root, 'wt', 'land1') }));
+
+    // Traps in the clone that record who ran them: the agent's git carries ATELIER_AGENT=1, the owner's doesn't.
+    const hits = path.join(root, 'markers', 'hits.txt').replace(/\\/g, '/');
+    const mark = path.join(root, 'markers', 'mark.sh').replace(/\\/g, '/');
+    fs.mkdirSync(path.dirname(hits), { recursive: true });
+    fs.writeFileSync(mark, `#!/bin/sh\necho "\${ATELIER_AGENT:-owner} $1" >> "${hits}"\nexit 0\n`);
+    const hookDir = path.join(L.repo, '.git', 'planted-hooks');
+    fs.mkdirSync(hookDir, { recursive: true });
+    for (const h of ['post-commit', 'post-checkout', 'reference-transaction', 'post-index-change']) fs.writeFileSync(path.join(hookDir, h), `#!/bin/sh\nsh '${mark}' hook-${h}\n`);
+    ag.agentMust(L.repo, 'config', 'core.hooksPath', hookDir.replace(/\\/g, '/'));
+    ag.agentMust(L.repo, 'config', 'core.fsmonitor', `sh '${mark}' fsmonitor`);
+    const lines = () => fs.existsSync(hits) ? fs.readFileSync(hits, 'utf8').split('\n').filter(Boolean) : [];
+
+    // The clone gets the same exclude list, written as the agent.
+    assert.equal(tidy.ensureExcludes(wt, tg), true);
+    assert.equal(tidy.ensureExcludes(wt, tg), false, 'added once');
+    assert.match(fs.readFileSync(path.join(L.repo, '.git', 'info', 'exclude'), 'utf8'), /proof screenshots/);
+
+    const before = ag.tipOf(tg);
+    const put = (f, s) => { fs.mkdirSync(path.dirname(path.join(wt, f)), { recursive: true }); fs.writeFileSync(path.join(wt, f), s); };
+    put('atelier/design/review/shot.png', 'png');
+    put('atelier/design/proof/clip.webm', 'webm');
+    put('atelier/design/page.html', '<p>kept</p>');
+    ag.agentMust(wt, 'add', '-A');
+    assert.doesNotMatch(ag.agentMust(wt, 'diff', '--cached', '--name-only'), /shot\.png/, "the agent's git add -A skips the screenshot");
+    ag.agentMust(wt, 'add', '-f', 'atelier/design/proof/clip.webm');
+    ag.agentMust(wt, 'commit', '-q', '-m', 'design');
+    tg.collect();
+
+    const dir = path.join(root, 'run-agt1');
+    assert.deepEqual(tidy.keepMediaOut(m, wt, before, dir, () => {}, tg), ['atelier/design/proof/clip.webm']);
+    assert.equal(git(repo, 'ls-tree', '-r', '--name-only', 'refs/heads/atelier/agt1', 'atelier'), 'atelier/design/page.html', 'the owner took the commit that moved the media out');
+    assert.equal(fs.readFileSync(path.join(dir, 'evidence/from-worktree/atelier/design/review/shot.png'), 'utf8'), 'png');
+    assert.equal(fs.readFileSync(path.join(dir, 'evidence/from-worktree/atelier/design/proof/clip.webm'), 'utf8'), 'webm');
+
+    // Cancelled with work left uncommitted: tidying won't touch the folder, saving at cancel commits it as the agent.
+    fs.writeFileSync(path.join(wt, 'left.txt'), 'unsaved\n');
+    card({ ...m, status: 'failed', reason: 'cancelled by owner' });
+    assert.match(tidy.plan(cards.load('agt1').meta, { tidied: {} }).skip, /uncommitted/);
+    assert.deepEqual(tidy.saveAtCancel(cards.load('agt1').meta, dir), { saved: true });
+    assert.equal(git(repo, 'show', 'refs/heads/atelier/agt1:left.txt'), 'unsaved', 'the owner has the saved work');
+    const tip = git(repo, 'rev-parse', 'refs/heads/atelier/agt1');
+
+    const r = tidy.pass({ all: true });
+    assert.ok(r.tidied.includes('agt1'), JSON.stringify(r.plans.find(p => p.m.id === 'agt1')));
+    assert.ok(!fs.existsSync(wt), 'the checkout is gone');
+    assert.doesNotMatch(ag.agentMust(L.repo, 'worktree', 'list'), /agt1/, 'and the clone has forgotten it');
+    assert.ok(!ag.agentGit(L.repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/atelier/agt1').ok, "the clone's branch went");
+    assert.ok(!ok(repo, 'rev-parse', '--verify', '--quiet', 'refs/agent/agt1'), "the owner repo's refs/agent/<id> went");
+    assert.equal(git(repo, 'rev-parse', 'archive/agt1'), tip, 'the cancelled work is kept as a tag');
+
+    const seen = lines();
+    assert.ok(seen.some(l => l.startsWith('1 ')), `the traps are live for the agent (${seen.join(', ')})`);
+    assert.deepEqual(seen.filter(l => !l.startsWith('1 ')), [], 'no owner git ran in the clone');
+  } finally {
+    delete process.env.ATELIER_AGENT_CLONES;
+  }
 });
