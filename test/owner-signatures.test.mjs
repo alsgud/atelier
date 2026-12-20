@@ -94,6 +94,7 @@ before(async () => {
     base = `http://127.0.0.1:${port}`;
     const serveStatus = { Web: { [`${HOST}:4443`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } } };
     server = dashboard.serve({ port, tailscale: false, serveStatus });
+    server.keepAliveTimeout = 120_000; // as in test/inbox.test.mjs: no ECONNRESET from a reused socket on a busy PC
     if (await new Promise(r => server.listening ? r(true) : server.once('listening', () => r(true)).once('error', () => r(false)))) break;
   }
   console.log = log;
