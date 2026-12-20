@@ -82,3 +82,6 @@
 .s-pk { display: grid; gap: var(--space-3); margin-top: var(--space-6); }
 .s-sub { margin: 0; font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--text); }
 .s-pk .f-actions + .field-help { margin-top: calc(-1 * var(--space-1)); }
+/* How long one Face ID lasts: the picker sized to its words on a wide screen (its chevron stays inside), full width on the phone. */
+.s-grace .act-select { justify-self: start; }
+@media (max-width: 767px) { .s-grace .act-select { justify-self: stretch; } }
