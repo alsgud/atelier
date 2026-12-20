@@ -126,15 +126,76 @@ function Get-BridgeError($b) {
 # The Claude sign-in window. Start-Process -Credential hands the new program this window's own input and output,
 # which were the launcher's log pipe, so Claude saw no terminal, took itself for a -p run and quit (first run).
 # .NET with no redirection leaves those out, and an account switch always gets a console of its own.
-function Open-AgentWindow([string]$File, [string]$WorkDir, $Cred) {
+function Open-AgentWindow([string]$File, [string]$Arguments, [string]$WorkDir, $Cred) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = $File; $psi.WorkingDirectory = $WorkDir
+  $psi.FileName = $File; $psi.Arguments = $Arguments; $psi.WorkingDirectory = $WorkDir
   $psi.UseShellExecute = $false; $psi.CreateNoWindow = $false
   $psi.UserName = $Cred.UserName; $psi.Password = $Cred.Password; $psi.Domain = $env:COMPUTERNAME
   $psi.LoadUserProfile = $true
   $p = [System.Diagnostics.Process]::Start($psi)
   $p.WaitForExit()
   return $p.ExitCode
+}
+# On the second real run (2026-12-20) the Claude window closed with exit -1073741510 (its console was closed, or
+# Ctrl+C reached it) before the owner had signed in, and nothing said what to do. So Claude now runs inside this
+# small PowerShell script, in the test account's own window: if Claude quits before a sign-in is saved, the window
+# stays and offers to start it again. It writes what happened to $Result for the trial window to read.
+function Write-SignInScript([string]$path) {
+  Write-Text $path @'
+param([string]$Claude, [string]$Result)
+try { $Host.UI.RawUI.WindowTitle = 'Atelier trial: sign in to Claude here' } catch {}
+$saved = Join-Path $env:USERPROFILE '.claude\.credentials.json'   # where Claude Code keeps its sign-in on Windows
+while ($true) {
+  Write-Host ''
+  Write-Host "This window runs Claude Code as the throwaway test account $env:USERNAME, for the Atelier trial."
+  Write-Host '  1. If Claude asks whether to trust this folder, say yes.'
+  Write-Host '  2. Sign in with your usual Claude account. If no browser opens, copy the link Claude shows into your'
+  Write-Host '     own browser, then paste the code it gives you back here.'
+  Write-Host '  3. When Claude is ready for a prompt, type /exit. Do not log out: the trial uses this sign-in.'
+  Write-Host ''
+  & $Claude
+  $code = $LASTEXITCODE
+  if (Test-Path -LiteralPath $saved) {
+    Set-Content -LiteralPath $Result -Value "SIGNED-IN exit $code"
+    Write-Host 'You are signed in. This window closes in a few seconds; the trial carries on in its own window.'
+    Start-Sleep -Seconds 4
+    break
+  }
+  Set-Content -LiteralPath $Result -Value "NOT-SIGNED-IN exit $code"
+  Write-Host ''
+  Write-Host "Claude closed (exit $code) before your sign-in was saved."
+  Write-Host 'Press Enter to start Claude again in this window, or type s and press Enter to skip the sign-in check.'
+  $answer = Read-Host
+  if ($null -eq $answer -or $answer.Trim() -eq 's') { Set-Content -LiteralPath $Result -Value "SKIPPED exit $code"; break }
+}
+'@
+}
+# Open the sign-in window, and keep offering it again from the trial window until the test account has a saved
+# sign-in or the owner skips. Returns @{ signedIn; why } for check 9.
+function Invoke-SignIn([string]$ClaudeExe) {
+  $script = Join-Path $D.scripts 'signin.ps1'; Write-SignInScript $script
+  $result = Join-Path $D.scripts 'signin-result.txt'
+  $why = 'the sign-in window never opened'
+  for ($try = 1; $try -le 3; $try++) {
+    Remove-Item -LiteralPath $result -Force -ErrorAction SilentlyContinue
+    Say "  A Claude window opens now, as the test account (look on the taskbar if you don't see it). Sign in there, then type /exit."
+    Say '  If it closes before you have signed in, come back to this window: you can open it again or skip check 9.'
+    try { $exit = Open-AgentWindow $PS "-NoProfile -ExecutionPolicy Bypass -File $(Quote $script) -Claude $(Quote $ClaudeExe) -Result $(Quote $result)" $D.signin $S.cred }
+    catch { $why = "Windows could not open the window: $($_.Exception.Message)"; Say "  $why"; break }
+    $said = if (Test-Path -LiteralPath $result) { (Get-Content -LiteralPath $result -Raw).Trim() } else { '' }
+    $has = Invoke-AsAgent 'signed-in' "if (Test-Path -LiteralPath (Join-Path `$env:USERPROFILE '.claude\.credentials.json')) { 'YES' } else { 'NO' }"
+    if ($has -eq 'YES') { Say '  The Claude window closed and your sign-in was saved for the test account.'; return @{ signedIn = $true; why = '' } }
+    $how = if ($exit -eq -1073741510) { 'the window was closed, or Ctrl+C reached it' } else { "the window ended with exit $exit" }
+    if ($said -like 'SKIPPED*') { return @{ signedIn = $false; why = 'you chose to skip the sign-in' } }
+    $why = "the Claude window closed before your sign-in was saved ($how)"
+    Say "  $([char]::ToUpper($why[0]))$($why.Substring(1))."
+    if ($try -eq 3) { break }
+    Say '  To try again, press Enter here and sign in in the new window. To skip check 9 and carry on, type s and press Enter.'
+    $answer = try { Read-Host } catch { $null }
+    if ($null -eq $answer -or $answer.Trim() -eq 's') { $why += ', and you skipped trying again'; break }
+  }
+  Say '  Check 9 will be skipped; the rest of the trial carries on.'
+  return @{ signedIn = $false; why = $why }
 }
 # Run to the end and collect output. On timeout the whole tree is killed.
 function Invoke-Bridge([string]$File, [string]$Arguments, [string]$WorkDir, $Cred, [int]$TimeoutSec = 120) {
@@ -423,15 +484,16 @@ if (`$bad) { 'TOOLS ' + (`$bad -join '; ') } else { 'OK' }
     if ($r.code -eq 0 -and $r.out.Trim()) { Pass "It started and said: $($r.out.Trim())" }
     else { Fail "It did not start (exit $($r.code)). $($r.err.Trim())" }
   }
+  $S.signin = @{ signedIn = $false; why = 'the sign-in window was not opened' }
   if ($ClaudeLogin -and $Claude) {
-    Step "open a Claude window as the test account, working in the empty granted\signin: if it asks, trust the folder; sign in with your usual Claude account, then type /exit to come back here" {
-      $exit = Open-AgentWindow $agentClaude $D.signin $S.cred
-      Say "  the Claude window closed (exit $exit)"
+    Step "open a window as the test account (its own console, its profile loaded, working in the empty granted\signin) that runs Claude: trust the folder if asked, sign in with your usual Claude account, then type /exit. If Claude quits before the sign-in is saved, that window offers to start it again; if the window itself closes early, this window says so and offers to open it again (up to 3 times) or skip check 9" {
+      $S.signin = Invoke-SignIn $agentClaude
     }
   }
-  Check 'Claude Code signed in as the test account answers a prompt in stream-json, beside your own sessions' 'only with -ClaudeLogin: as the test account, claude -p "Reply with the single word ok" --output-format stream-json --verbose --max-turns 1; expect a result line with no error' {
+  Check 'Claude Code signed in as the test account answers a prompt in stream-json, beside your own sessions' 'only with -ClaudeLogin and a finished sign-in: as the test account, claude -p "Reply with the single word ok" --output-format stream-json --verbose --max-turns 1; expect a result line with no error' {
     if (-not $Claude) { return (Skip 'Claude Code was not found on this PC.') }
     if (-not $ClaudeLogin) { return (Skip 'Not tested: it needs you to sign in as the test account. Run again with -ClaudeLogin to test it.') }
+    if (-not $S.signin.signedIn) { return (Skip "Not tested: $($S.signin.why), so the test account has no Claude sign-in. Everything else in the trial is unaffected. To test it, run the trial again with -ClaudeLogin.") }
     $mine = @(Get-Process -Name claude -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$Me" }).Count
     $r = Invoke-Bridge $agentClaude '-p "Reply with the single word ok" --output-format stream-json --verbose --max-turns 1' $D.granted $S.cred 240
     $result = @(($r.out -split "`r?`n") | Where-Object { $_ -match '^\s*\{' } | ForEach-Object { try { $_ | ConvertFrom-Json } catch {} } | Where-Object { $_.type -eq 'result' }) | Select-Object -Last 1
