@@ -1466,13 +1466,16 @@ async function watchCmd() {
   const lockHolder = () => { try { return Number(fs.readFileSync(lock, 'utf8').trim()) || 0; } catch { return 0; } };
   process.on('exit', () => { if (lockHolder() === process.pid) fs.rmSync(lock, { force: true }); });
   process.stdout.on('error', () => process.exit(0));
-  endOlderWatches(alias);
+  const swept = endOlderWatches(alias);
   const leadPidFile = path.join(project.dir(alias), 'lead.pid');
   const myLead = fs.existsSync(leadPidFile) ? fs.readFileSync(leadPidFile, 'utf8').trim() : '';
   for (let n = 0; ; n++) {
     if (n || !once || offset === size0) await new Promise(r => setTimeout(r, 2000));
     // The sweep below can end the lock's last writer (start order and write order differ), so only a live holder
-    // wins. Yielding to a dead one left no watch at all, and the lead stopped hearing the owner.
+    // wins. Yielding to a dead one left no watch at all, and the lead stopped hearing the owner. Our own sweep must
+    // have finished first: it takes about 3 s, longer than the first wait, so a newer copy yielded to the older
+    // holder while its sweep was still ending that holder, and when the two landed together none was left.
+    await swept;
     const holder = lockHolder();
     if (holder && holder !== process.pid) {
       if (alive(holder)) { if (once) console.log('a newer watch took over; nothing to do, and don\'t start another'); process.exit(0); }
@@ -1513,16 +1516,25 @@ function watching(alias) {
 // together can't end each other. That needs both ages read from Windows (ties go to the pid): a start worked out
 // from process.uptime() runs late, so copies born milliseconds apart each took the other for older and both died.
 // The match is on node's whole command line, so a shell or prompt that merely mentions the watch is left alone.
+// Resolves when the sweep is over (or after 30 s, so a hung PowerShell can't stall the watch for good).
 function endOlderWatches(alias) {
-  if (process.platform !== 'win32') return;
+  if (process.platform !== 'win32') return Promise.resolve();
+  // ATELIER_WATCH_SWEEP_DELAY_MS: a test's stand-in for a listing slowed by load (test/one-watch.test.mjs).
   const script = `$a = [regex]::Escape($env:ATELIER_WATCH_ALIAS);
     $me = Get-CimInstance Win32_Process -Filter "ProcessId=${process.pid}"; if (-not $me) { exit }
+    if ($env:ATELIER_WATCH_SWEEP_DELAY_MS) { Start-Sleep -Milliseconds ([int]$env:ATELIER_WATCH_SWEEP_DELAY_MS) }
     Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
       Where-Object { ($_.CreationDate -lt $me.CreationDate -or ($_.CreationDate -eq $me.CreationDate -and $_.ProcessId -lt $me.ProcessId)) -and
         $_.CommandLine -match ('^"?[^"]*node(\\.exe)?"?\\s+"?[^"]*atelier\\.mjs"?\\s+watch\\s+' + $a + '\\s*$') } |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
   const env = { ...process.env, ATELIER_WATCH_ALIAS: alias };
-  spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { env, stdio: 'ignore', windowsHide: true }).on('error', () => {});
+  return new Promise(done => {
+    const timer = setTimeout(done, 30_000);
+    timer.unref();
+    const ps = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { env, stdio: 'ignore', windowsHide: true });
+    ps.on('error', () => { clearTimeout(timer); done(); });
+    ps.on('exit', () => { clearTimeout(timer); done(); });
+  });
 }
 
 function charterCmd() {
