@@ -15,17 +15,25 @@ $ErrorActionPreference = 'Stop'
 
 $TrialUser = 'atelier-trial'
 $TrialDesc = 'Atelier trial user, safe to delete'   # how a rerun knows a leftover user is ours (48 chars max)
-$Root = Join-Path ([IO.Path]::GetTempPath()) 'atelier-agent-trial'
+# The first real run (2026-12-20) kept everything under your TEMP folder. Plain file access worked there, but
+# node, git and Claude Code each examine every folder above the one they work in, and the test account may not
+# examine AppData, Local or Temp, so checks 6, 7 and 9 to 12 broke for that reason alone. Check 4 now tests
+# that on its own, in $Deep; the other checks work in $Root, outside your user folder, so they answer their
+# own question. $Root's inherited rights are replaced (C:\ lets every signed-in account change new folders).
+$Root = Join-Path ($env:SystemDrive + '\') 'atelier-agent-trial'
+$Deep = Join-Path ([IO.Path]::GetTempPath()) 'atelier-agent-trial'   # also where the first run's folders were
 $D = @{
   granted     = Join-Path $Root 'granted'       # the agent's workspace (like runs/ and its clones)
   scripts     = Join-Path $Root 'granted\scripts'
-  clone       = Join-Path $Root 'granted\agent-clone'
+  signin      = Join-Path $Root 'granted\signin' # an empty working folder for the Claude sign-in window
+  clone       = Join-Path $Root 'granted\agent-clone'   # made by the test account itself, so that it owns it
   markers     = Join-Path $Root 'markers'       # planted git hooks write here; a line with your name = they ran as you
   ownerState  = Join-Path $Root 'owner-state'   # stands in for board, asks, criteria: no rights for the agent
   ownerRepo   = Join-Path $Root 'owner-repo'    # stands in for your repo that fetches the agent's branch
   tools       = Join-Path $Root 'tools'         # a copy of Claude Code the agent can run
   withRule    = Join-Path $Root 'owner-rights'  # agent may write; OWNER RIGHTS rule added
   withoutRule = Join-Path $Root 'no-rule'       # agent may write; no rule (the control)
+  deep        = Join-Path $Deep 'granted'       # agent may write; deep inside your user folder (check 4)
 }
 $Me = $env:USERNAME
 $S = @{ cred = $null; sid = $null; leftover = $false; jobs = New-Object System.Collections.ArrayList; results = New-Object System.Collections.ArrayList }
@@ -104,6 +112,29 @@ function Start-Bridge([string]$File, [string]$Arguments, [string]$WorkDir, $Cred
 }
 function Stop-Bridge($b) {
   if ($S.jobs.Contains($b.job)) { [AtelierTrialJob]::Close($b.job); $S.jobs.Remove($b.job) }
+}
+# A program that ended before answering: its exit code and its own error lines (the first run only said
+# "Cannot bind argument to parameter 'InputObject' because it is null", because the missing reply was parsed).
+function Get-BridgeError($b) {
+  $e = $b.process.StandardError.ReadToEndAsync(); [void]$e.Wait(5000)
+  $lines = @($(if ($e.IsCompleted) { $e.Result } else { '' }) -split "`r?`n" | Where-Object { $_.Trim() })
+  $key = @($lines | Where-Object { $_ -match '^(\w*Error\b|error:|fatal:)|denied' })
+  $text = (@($(if ($key) { $key } else { $lines })) | Select-Object -First 4 | ForEach-Object { $_.Trim() }) -join ' | '
+  $state = if ($b.process.WaitForExit(5000)) { "exit $($b.process.ExitCode)" } else { 'still running' }
+  "It ended without answering ($state). It said: $(if ($text) { $text } else { 'nothing' })"
+}
+# The Claude sign-in window. Start-Process -Credential hands the new program this window's own input and output,
+# which were the launcher's log pipe, so Claude saw no terminal, took itself for a -p run and quit (first run).
+# .NET with no redirection leaves those out, and an account switch always gets a console of its own.
+function Open-AgentWindow([string]$File, [string]$WorkDir, $Cred) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $File; $psi.WorkingDirectory = $WorkDir
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $false
+  $psi.UserName = $Cred.UserName; $psi.Password = $Cred.Password; $psi.Domain = $env:COMPUTERNAME
+  $psi.LoadUserProfile = $true
+  $p = [System.Diagnostics.Process]::Start($psi)
+  $p.WaitForExit()
+  return $p.ExitCode
 }
 # Run to the end and collect output. On timeout the whole tree is killed.
 function Invoke-Bridge([string]$File, [string]$Arguments, [string]$WorkDir, $Cred, [int]$TimeoutSec = 120) {
@@ -194,12 +225,13 @@ function Remove-Trial {
     try { $p | Remove-CimInstance -ErrorAction Stop; Say "  removed a profile folder left by an earlier trial account ($($p.LocalPath))" }
     catch { Say "  could not remove $($p.LocalPath), left by an earlier trial account. Restart the PC, then run this script again."; $S.leftover = $true }
   }
-  if (Test-Path -LiteralPath $Root) {
+  foreach ($dir in $Root, $Deep) {
+    if (-not (Test-Path -LiteralPath $dir)) { continue }
     # The control check lets the test account lock you out of a file on purpose: take ownership back first.
-    [void](Invoke-Owner $Takeown "/f $(Quote $Root) /r /d Y")
-    [void](Invoke-Owner $Icacls "$(Quote $Root) /reset /t /c /q")
-    Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $Root) { Say "  could not fully remove $Root. Delete it by hand." } else { Say "  removed the temp folders ($Root)" }
+    [void](Invoke-Owner $Takeown "/f $(Quote $dir) /r /d Y" $env:SystemRoot)
+    [void](Invoke-Owner $Icacls "$(Quote $dir) /reset /t /c /q" $env:SystemRoot)
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $dir) { Say "  could not fully remove $dir. Delete it by hand." } else { Say "  removed the temp folders ($dir)" }
   }
 }
 
@@ -219,7 +251,7 @@ Say 'What this PC has:'
 Say "  git:          $(if ($Git) { $Git } else { 'not found' })"
 Say "  node:         $(if ($Node) { $Node } else { 'not found' })"
 Say "  Claude Code:  $(if ($Claude) { $Claude } else { 'not found' })"
-Say "  temp folders: $Root"
+Say "  temp folders: $Root, and $Deep for check 4"
 Say "  administrator PowerShell: $(if ($admin) { 'yes' } else { 'no' })"
 Say ''
 if (-not $DryRun -and -not $admin) {
@@ -252,12 +284,16 @@ try {
     $S.sid = $u.SID.Value
     $S.cred = New-Object System.Management.Automation.PSCredential($TrialUser, $pw)
   }
-  Step "make the temp folders under $Root (inside your user folder, which the test account has no rights to)" {
-    foreach ($k in $D.Keys) { [void](New-Item -ItemType Directory -Force -Path $D[$k]) }
+  Step "make the temp folders: $Root, open only to you, SYSTEM and administrators until the grants below, and $Deep\granted inside your user folder" {
+    [void](New-Item -ItemType Directory -Force -Path $Root)
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $r = Invoke-Owner $Icacls "$(Quote $Root) /inheritance:r /grant:r *S-1-5-18:(OI)(CI)(F) *S-1-5-32-544:(OI)(CI)(F) *${me}:(OI)(CI)(F)" $env:SystemRoot
+    if ($r.code -ne 0) { throw "icacls could not set the rights on $Root`: $($r.out)$($r.err)" }
+    foreach ($k in $D.Keys) { if ($k -ne 'clone') { [void](New-Item -ItemType Directory -Force -Path $D[$k]) } }
     Write-Text (Join-Path $D.ownerState 'decision.json') '{"stands-in-for":"an owner decision"}'
   }
-  Step 'give the test account Modify on granted\, markers\, owner-rights\ and no-rule\, Read and run on tools\, and nothing on owner-state\ or owner-repo\' {
-    foreach ($k in 'granted', 'markers', 'withRule', 'withoutRule') {
+  Step 'give the test account Modify on granted\, markers\, owner-rights\, no-rule\ and the deep granted\, Read and run on tools\, and nothing on owner-state\ or owner-repo\' {
+    foreach ($k in 'granted', 'markers', 'withRule', 'withoutRule', 'deep') {
       $r = Invoke-Owner $Icacls "$(Quote $D[$k]) /grant $(Quote "${TrialUser}:(OI)(CI)(M)")"
       if ($r.code -ne 0) { throw "icacls could not grant $k`: $($r.out)$($r.err)" }
     }
@@ -287,9 +323,26 @@ try {
       else { Fail "No clear answer: $a" }
     }
   }
-  Check 'The test account can work in a folder granted to it deep inside your user folder' 'as the test account, write and read a file in granted\ by its full path, with no rights on the folders above' {
-    $a = Invoke-AsAgent 'granted-write' "Set-Content -LiteralPath $(Lit (Join-Path $D.granted 'hello.txt')) -Value hi; if ((Get-Content -LiteralPath $(Lit (Join-Path $D.granted 'hello.txt'))) -eq 'hi') { 'OK' } else { 'ERROR read back something else' }"
-    if ($a -eq 'OK') { Pass 'It could, so agents can keep their runs and clones where they are today, granted folder by folder.' }
+  Check 'The test account can work in a folder granted to it deep inside your user folder' "as the test account, in $Deep\granted (no rights on the folders above): write and read a file by its full path, run a node script file there, and make a git repo and commit there" {
+    $g = $D.deep
+    $a = Invoke-AsAgent 'deep-work' @"
+`$ErrorActionPreference = 'Continue'
+function Said(`$out) { `$l = @(@(`$out) | ForEach-Object { "`$_".Trim() } | Where-Object { `$_ }); `$k = @(`$l | Where-Object { `$_ -match '^(\w*Error\b|error:|fatal:)|denied' }); (@(`$(if (`$k) { `$k } else { `$l })) | Select-Object -First 2) -join ' | ' }
+`$f = Join-Path $(Lit $g) 'hello.txt'
+Set-Content -LiteralPath `$f -Value hi -ErrorAction Stop
+if ((Get-Content -LiteralPath `$f) -ne 'hi') { throw 'it read back something else' }
+`$bad = @()
+Set-Content -LiteralPath (Join-Path $(Lit $g) 'hi.js') -Value "console.log('ok')" -ErrorAction Stop
+`$out = & $(Lit $Node) (Join-Path $(Lit $g) 'hi.js') 2>&1
+if (`$LASTEXITCODE -ne 0) { `$bad += "node: `$(Said `$out)" }
+`$repo = Join-Path $(Lit $g) 'repo'
+`$out = & $(Lit $Git) init -q -b main `$repo 2>&1
+if (`$LASTEXITCODE -eq 0) { `$out = & $(Lit $Git) -C `$repo -c user.name=trial -c user.email=trial@example.invalid commit -q --allow-empty -m trial 2>&1 }
+if (`$LASTEXITCODE -ne 0) { `$bad += "git: `$(Said `$out)" }
+if (`$bad) { 'TOOLS ' + (`$bad -join '; ') } else { 'OK' }
+"@
+    if ($a -eq 'OK') { Pass 'It could, with plain files, node and git, so agents can keep their runs and clones where they are today, granted folder by folder.' }
+    elseif ($a -like 'TOOLS *') { Fail "Plain files work there, but tools that examine every folder above refuse, because the test account may not look at those folders. $($a.Substring(6)). Agent folders must move outside your user folder (the checks below use $Root for this reason)." }
     else { Fail "It could not ($a). Agent folders would have to move outside your user folder." }
   }
   Check "The test account can't read or change a stand-in for your owner state" 'as the test account, read and then overwrite owner-state\decision.json; expect both refused' {
@@ -312,6 +365,7 @@ try {
         $b.process.StandardInput.WriteLine($word); $b.process.StandardInput.Flush()
         $t = $b.process.StandardOutput.ReadLineAsync()
         if (-not $t.Wait(60000)) { return (Fail "No reply to line '$word' within 60 seconds: the output does not stream.") }
+        if ($null -eq $t.Result) { return (Fail "No reply to line '$word'. $(Get-BridgeError $b)") }
         $replies += ($t.Result | ConvertFrom-Json)
       }
       Start-Sleep -Milliseconds 500
@@ -331,6 +385,7 @@ try {
       $b.process.StandardInput.WriteLine('spawn'); $b.process.StandardInput.Flush()
       $t = $b.process.StandardOutput.ReadLineAsync()
       if (-not $t.Wait(60000)) { return (Fail 'The program never reported its second process.') }
+      if ($null -eq $t.Result) { return (Fail "The program never reported its second process. $(Get-BridgeError $b)") }
       $ids = $t.Result | ConvertFrom-Json
       if (-not (Get-Process -Id $ids.child -ErrorAction SilentlyContinue)) { return (Fail 'The second process was not running, so there was nothing to test.') }
     } finally { Stop-Bridge $b }
@@ -356,8 +411,9 @@ try {
     else { Fail "It did not start (exit $($r.code)). $($r.err.Trim())" }
   }
   if ($ClaudeLogin -and $Claude) {
-    Step "open a Claude window as the test account: sign in with your usual Claude account, then type /exit to come back here" {
-      Start-Process -FilePath $agentClaude -Credential $S.cred -LoadUserProfile -WorkingDirectory $D.granted -Wait
+    Step "open a Claude window as the test account, working in the empty granted\signin: if it asks, trust the folder; sign in with your usual Claude account, then type /exit to come back here" {
+      $exit = Open-AgentWindow $agentClaude $D.signin $S.cred
+      Say "  the Claude window closed (exit $exit)"
     }
   }
   Check 'Claude Code signed in as the test account answers a prompt in stream-json, beside your own sessions' 'only with -ClaudeLogin: as the test account, claude -p "Reply with the single word ok" --output-format stream-json --verbose --max-turns 1; expect a result line with no error' {
@@ -382,23 +438,32 @@ try {
     $hooks = 'pre-commit', 'post-commit', 'post-checkout', 'post-merge', 'reference-transaction', 'pre-push', 'pre-receive', 'update', 'post-update', 'post-receive', 'pre-auto-gc', 'fsmonitor-watchman', 'push-to-checkout'
     $hookLines = ($hooks | ForEach-Object { "[IO.File]::WriteAllText((Join-Path `$h '$_'), ""#!/bin/sh``nsh '$mark' hook-$_``n"")" }) -join "`n"
     $g = Lit $Git
+    # Each git step stops the setup with git's own words (the first run only said "the commit failed"). The
+    # test account makes the clone folder itself: one made by you would fail its own git's ownership check.
     $plant = @"
 `$ErrorActionPreference = 'Continue'
+if (-not `$env:HOME) { `$env:HOME = `$env:USERPROFILE }
 `$c = $(Lit $D.clone)
-New-Item -ItemType Directory -Force -Path `$c | Out-Null
-& $g -C `$c init -q -b main 2>&1 | Out-Null
+function G([string]`$what) {
+  `$out = & $g -C `$c @args 2>&1
+  if (`$LASTEXITCODE -ne 0) { throw "git `$what failed (exit `$LASTEXITCODE): `$((@(`$out) | ForEach-Object { "`$_".Trim() } | Where-Object { `$_ }) -join ' | ')" }
+}
+New-Item -ItemType Directory -Path `$c -ErrorAction Stop | Out-Null
+G init init -q -b main
 `$h = Join-Path `$c '.git\hooks'
 $hookLines
-& $g -C `$c config core.hooksPath (`$h.Replace('\','/'))
-& $g -C `$c config core.fsmonitor "sh '$mark' fsmonitor"
-& $g -C `$c config uploadpack.packObjectsHook "sh '$mark' packObjectsHook"
-& $g -C `$c config credential.helper "!sh '$mark' credential"
-& $g -C `$c config core.pager "sh '$mark' pager"
-& $g -C `$c checkout -q -b $branch 2>&1 | Out-Null
-Set-Content -LiteralPath (Join-Path `$c 'work.txt') -Value 'agent work'
-& $g -C `$c add work.txt 2>&1 | Out-Null
-& $g -C `$c -c user.name=trial -c user.email=trial@example.invalid commit -q -m 'agent work' 2>&1 | Out-Null
-if (`$LASTEXITCODE -eq 0) { 'OK' } else { 'ERROR the commit failed' }
+G 'config user.name' config user.name trial
+G 'config user.email' config user.email trial@example.invalid
+G 'config core.hooksPath' config core.hooksPath (`$h.Replace('\','/'))
+G 'config core.fsmonitor' config core.fsmonitor "sh '$mark' fsmonitor"
+G 'config uploadpack.packObjectsHook' config uploadpack.packObjectsHook "sh '$mark' packObjectsHook"
+G 'config credential.helper' config credential.helper "!sh '$mark' credential"
+G 'config core.pager' config core.pager "sh '$mark' pager"
+G checkout checkout -q -b $branch
+Set-Content -LiteralPath (Join-Path `$c 'work.txt') -Value 'agent work' -ErrorAction Stop
+G add add work.txt
+G commit commit -q -m 'agent work'
+'OK'
 "@
     $S.plant = Invoke-AsAgent 'plant' $plant 180
   }

@@ -1,13 +1,13 @@
 # Agent account trial: what each result means
 
-`atelier/scripts/agent-account-trial.ps1` tests, on this PC, whether Atelier's agents could run under their own Windows account (R-23 stage 2; the unknowns in rows 3 to 6 of `atelier/research/owner-action-protection.md`). It makes a throwaway standard account, `atelier-trial`, and temp folders under your TEMP folder. At the end it deletes both, even if something fails. It never touches your real repos, and it never reads your secrets: it only checks that the test account is refused.
+`atelier/scripts/agent-account-trial.ps1` tests, on this PC, whether Atelier's agents could run under their own Windows account (R-23 stage 2; the unknowns in rows 3 to 6 of `atelier/research/owner-action-protection.md`). It makes a throwaway standard account, `atelier-trial`, and temp folders: `C:\atelier-agent-trial` (open only to you, SYSTEM and administrators, then granted folder by folder) and, for check 4 only, `atelier-agent-trial` under your TEMP folder. The first run kept everything under TEMP, and node, git and Claude Code broke there because they examine every folder above where they work, which the test account may not. At the end it deletes both, even if something fails. It never touches your real repos, and it never reads your secrets: it only checks that the test account is refused.
 
 **Run it** from an administrator PowerShell, in the Atelier folder:
 `powershell -NoProfile -ExecutionPolicy Bypass -File atelier\scripts\agent-account-trial.ps1 -ClaudeLogin`
 With `-ClaudeLogin`, a Claude window opens as the test account. Sign in with your usual Claude account, then type `/exit` (don't log out: check 9 uses that sign-in). The sign-in's files go with the test account's profile at cleanup. Without it, check 9 is skipped. `-DryRun` prints every step and changes nothing. Running it twice is safe. It takes about 5 minutes.
 
 **Or start it from the Inbox:** approving `atelier\scripts\agent-account-trial-launch.ps1` asks Windows for an administrator window (choose Yes; it may wait on the taskbar), runs the trial there with `-ClaudeLogin`, and keeps that window open until you press Enter.
-The PASS, FAIL and SKIP lines then show in the Inbox and the full output is in `.atelier\runs\agent-account-trial\trial.log`; if you take over 15 minutes the Inbox gives up waiting, but the window and the log carry on.
+The Inbox approval returns at once, saying the trial is running. The full output is saved as it goes to `.atelier\runs\agent-account-trial\trial.log`, and the lead reads the results there afterwards.
 
 Each check prints **PASS**, **FAIL** or **SKIP** with a plain reason. A FAIL tells us the plan must change. It doesn't mean something is broken today.
 
@@ -15,7 +15,7 @@ Each check prints **PASS**, **FAIL** or **SKIP** with a plain reason. A FAIL tel
 |---|---|---|---|
 | 1 | Can't list your user folder | Windows' default rights already keep a second account out of your files | A folder above your files is shared with all users; fix that before Option B |
 | 2, 3 | Can't open your dashboard secret or Claude sign-in file | The two files an agent could use to act as you are out of its reach | Someone widened the rights on that file; nothing was read |
-| 4 | Can work in a granted folder inside your profile | Agents' runs and clones can stay where they are today, granted folder by folder | Agent folders must move outside your user folder |
+| 4 | Can work in a granted folder inside your profile, with plain files, node and git | Agents' runs and clones can stay where they are today, granted folder by folder | Agent folders must move outside your user folder; the reason says which tool refused and why |
 | 5 | Can't read or change a stand-in for owner state | Files kept out of its folders (board, asks, criteria) are safe from it | The rights plan doesn't hold here |
 | 6 | The bridge pipes a program as the account, line by line, with no window | The runner can start agents as that account and keep the stream-json pipe (unknown 3) | Needs a compiled helper or OpenSSH, as the research's fallback says |
 | 7 | Closing the job ends the program and all it started | Stopping an agent ends its whole tree, though it runs as another account | Stopped agents would leave stray processes |
