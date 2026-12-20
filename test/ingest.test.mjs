@@ -12,7 +12,8 @@
 // screen requests from tasks only; audit fixed; overrules; project changes kept as pending proposals, never applied;
 // card add, extend and approve with the CLI's checks (a planned task stays the owner's); ask replies and withdrawals;
 // a forged variant of each refused; the view republished after an ingest once the agent account is set; tick() and
-// spawnDetached do nothing in agent mode.
+// spawnDetached do nothing in agent mode. Request qmer: under the account, a run whose receipts\ is missing (or a
+// junction) is refused unread, and ingest never makes receipts\ or the run folder itself.
 //   node --test test/ingest.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -619,9 +620,44 @@ test('once the agent account is set, each ingest republishes the agents\' view',
   assert.equal(fs.existsSync(VIEW), false, 'nothing is published before the agent account is set up');
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ agentAccount: 'atelier-agent', agentRoot: AGENT }));
   try {
+    // Under the account the runner makes receipts\ before the first iteration (request qmer); stand in for it.
+    fs.mkdirSync(path.join(runOf('vw01'), 'receipts'), { recursive: true });
     const r = ok('vw01', { v: 1, kind: 'request', to: 'lead', text: 'Show me in the view.' });
     assert.ok(fs.existsSync(path.join(VIEW, 'board', `${r.ref}.md`)), 'the new card is in the view at once');
   } finally { fs.rmSync(path.join(HOME, 'config.json'), { force: true }); }
+});
+
+// Request qmer: under the account the runner makes the run folder and seals receipts\ before the agent first runs.
+// Ingest never makes either, or the agent could make receipts\ first and own it.
+test('under the agent account, ingest refuses a run whose receipts\\ is missing and never makes the run folder', () => {
+  task('rc01', 'alpha', 'backend');
+  task('rc02', 'alpha', 'backend');
+  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ agentAccount: 'atelier-agent', agentRoot: AGENT }));
+  try {
+    const name = drop('rc01', { v: 1, kind: 'request', to: 'lead', text: 'Made before the runner sealed anything.' });
+    const before = board().length;
+    const r = run('rc01');
+    assert.equal(r.length, 1);
+    assert.equal(r[0].ok, false);
+    assert.match(r[0].reason, /receipts\\ is missing/);
+    assert.ok(!fs.existsSync(path.join(runOf('rc01'), 'receipts')), 'ingest did not make receipts\\');
+    assert.ok(fs.existsSync(path.join(runOf('rc01'), 'out', name)), 'the drop was left unread where it was');
+    assert.equal(board().length, before, 'nothing was recorded');
+    // A junction where receipts\ should be is refused the same way.
+    const elsewhere = path.join(root, 'not-receipts');
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.symlinkSync(elsewhere, path.join(runOf('rc01'), 'receipts'), 'junction');
+    assert.match(run('rc01')[0].reason, /receipts\\ is missing or is a link/);
+    assert.deepEqual(fs.readdirSync(elsewhere), [], 'nothing was written through the junction');
+    // No run folder at all: nothing happens and nothing is made.
+    assert.deepEqual(run('rc02'), []);
+    assert.ok(!fs.existsSync(runOf('rc02')), 'ingest did not make the run folder');
+  } finally { fs.rmSync(path.join(HOME, 'config.json'), { force: true }); }
+  // With the account off, as before: ingest makes receipts\ itself and the drop lands.
+  fs.rmSync(path.join(runOf('rc01'), 'receipts'));
+  const r = run('rc01');
+  assert.equal(r[0].ok, true, r[0].reason);
+  assert.ok(fs.existsSync(path.join(runOf('rc01'), 'receipts', `${r[0].name.replace(/\.json$/, '')}.json`)));
 });
 
 test('in agent mode tick() schedules nothing and spawnDetached starts nothing', () => {
