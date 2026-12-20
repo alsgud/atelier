@@ -332,6 +332,34 @@ test('a folder squatting a receipt name still leaves a log line, counts toward t
   assert.equal(ingest.ingestRun(runOf('aqat')).filter(x => x.ok).length, 0);
 });
 
+test('a read-only file squatting a receipt name gets a receiptFailed line at once, without seconds of retries', () => {
+  task('rofq', 'alpha', 'backend');
+  const receipts = path.join(runOf('rofq'), 'receipts');
+  fs.mkdirSync(receipts, { recursive: true });
+  const names = [];
+  for (let i = 0; i < 8; i++) {
+    const name = `ro${i}.json`;
+    const squat = path.join(receipts, name);
+    fs.writeFileSync(squat, '{"squatted":true}');
+    fs.chmodSync(squat, 0o444);
+    names.push(drop('rofq', { v: 1, kind: 'event', type: 'note', text: `read-only ${i}` }, name));
+  }
+  const t0 = Date.now();
+  let r;
+  try {
+    assert.doesNotThrow(() => { r = ingest.sweep(AGENT); });
+    const took = Date.now() - t0;
+    assert.ok(took < 1000, `8 squatted receipts took ${took} ms; each rename must be tried once, not retried`);
+    assert.equal(r.filter(x => names.includes(x.name) && x.ok).length, 8);
+    const lines = fs.readFileSync(path.join(ingest.INGESTED, 'rofq', 'log.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+    assert.equal(lines.filter(l => !l.receiptFailed).length, 8, 'every item has its own log line');
+    assert.equal(lines.filter(l => l.receiptFailed).length, 8, 'and each failed receipt is logged');
+    assert.deepEqual(fs.readdirSync(receipts).filter(f => f.endsWith('.tmp')), [], 'no temp file is left behind');
+  } finally {
+    for (const name of names) fs.chmodSync(path.join(receipts, name), 0o666); // so the cleanup can remove them
+  }
+});
+
 test('files still being written (.tmp) are left alone, and the sweep finds every run', () => {
   drop('abcd', '{"v":1', '1000-half.json.tmp');
   drop('wxyz', { v: 1, kind: 'event', type: 'note', text: 'swept' });
