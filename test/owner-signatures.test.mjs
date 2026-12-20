@@ -4,7 +4,8 @@
 // Covers: before any passkey a risky action works on the session and says needsPasskey; after one, a valid signature
 // over the item acts and appends the signed record; no signature, a signature for another item, an old version, a
 // replayed challenge, an expired one, and plain http are each refused with a plain reason and change nothing; a
-// low-risk action is unchanged (no signature, no record).
+// low-risk action is unchanged (no signature, no record); a signed approval sent without its version acts on the
+// signed version instead of failing after its record is written.
 //   node --test test/owner-signatures.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -248,4 +249,17 @@ test('an ask that runs a command needs Face ID; a plain answer and low-risk acti
   assert.equal(note.status, 200, JSON.stringify(note.body));
   assert.equal(note.body.needsPasskey, undefined);
   assert.equal(recordCount(), 2);
+});
+
+test('a signed approval sent without its version uses the signed one, so it never leaves a record for something not done', async () => {
+  const cmd = asks.ask(ALIAS, { kind: 'approval', title: 'Run the check', todo: 'Approve running the check', body: 'A body long enough to pass the rule that every item explains itself to the owner in full, standing alone.', run: { command: 'node --version' } });
+  const before = recordCount();
+  const r = await act({ action: 'ask-answer', project: ALIAS, id: cmd.id, verdict: 'approve' });
+  plain(r, 403, 'needs-face-id', /Face ID/);
+  const faceId = await signed(r.body.signWith);
+  const ok = await act({ action: 'ask-answer', project: ALIAS, id: cmd.id, verdict: 'approve', faceId });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.notEqual(asks.all(ALIAS).find(a => a.id === cmd.id).status, 'open');
+  assert.equal(recordCount(), before + 1);
+  assert.equal(sigs.records().at(-1).version, r.body.signWith.version);
 });
