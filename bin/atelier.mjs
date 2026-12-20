@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, resolveRepo, repoAlias, runDir, AGENT, AGENT_HOME } from '../lib/home.mjs';
+import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, resolveRepo, repoAlias, runDir, agentRunFolder, AGENT, AGENT_HOME } from '../lib/home.mjs';
 import * as cards from '../lib/card.mjs';
 import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
@@ -613,9 +613,9 @@ function list() {
 
 function show(id) {
   const card = cards.load(id);
-  const dir = runDir(id);
+  const dir = runDir(id), work = agentRunFolder(id);
   console.log(cards.serialize(card));
-  const tail = (f, n) => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8').trim().split('\n').slice(-n).join('\n') : '(none)';
+  const tail = (f, n, d = work) => fs.existsSync(path.join(d, f)) ? fs.readFileSync(path.join(d, f), 'utf8').trim().split('\n').slice(-n).join('\n') : '(none)';
   console.log(`--- progress (latest) ---\n${tail('PROGRESS.md', 25)}\n`);
   console.log(`--- decisions ---\n${tail('DECISIONS.md', 15)}\n`);
   // The agent's questions without anything posing as an answer, then the real answers from the owner-side store.
@@ -623,7 +623,7 @@ function show(id) {
   console.log(`--- questions ---\n${asked || '(none)'}\n`);
   const said = inbox.answers(id);
   if (said.length) console.log(`--- answers ---\n${said.slice(-5).map(a => `ANSWER from ${a.label} (${a.at.slice(0, 16).replace('T', ' ')}): ${a.text}`).join('\n')}\n`);
-  console.log(`--- last check ---\n${tail('last-check.txt', 15)}`);
+  console.log(`--- last check ---\n${tail('last-check.txt', 15, dir)}`);
 }
 
 // Tuesday's read-only connector. It runs lib/mcp.mjs in its own process: this file loads the runner, the scheduler

@@ -130,6 +130,48 @@ test('the dashboard shows both sides: the agent\'s notes and proof, the runner\'
   assert.equal(await r.text(), 'png');
 });
 
+// Request ushd: every other reader of the agent's notes reads the agent side too, not ~/.atelier/runs.
+test('the Inbox, the lead\'s proof, the connector and `atelier show` read the agent side', async () => {
+  fs.writeFileSync(path.join(agentRun, 'QUESTIONS.md'), '# Questions\n\n## Should the badge be lilac?\nContext: the design says lilac means active.\n');
+  const inbox = await import('../lib/inbox.mjs');
+  assert.deepEqual(inbox.openQuestion(ID), { title: 'Should the badge be lilac?', body: 'Context: the design says lilac means active.' });
+  assert.match(inbox.evidenceFor(ID).notes, /stand-in run/);
+  const asks = await import('../lib/asks.mjs');
+  assert.deepEqual(asks.collect({ task: ID }).map(p => [p.src, p.name]), [[path.join(agentRun, 'evidence', 'shot.png'), `${ID}-shot.png`]]);
+  const mcp = await import('../lib/mcp.mjs');
+  const told = mcp.callTool('task', { id: ID }, { base });
+  assert.equal(told.isError, false, told.content[0].text);
+  assert.match(told.structuredContent.latest.text, /stand-in agent was here/);
+  const shown = spawnSync(process.execPath, [CLI, 'show', ID], { env: process.env, encoding: 'utf8', windowsHide: true });
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.match(shown.stdout, /--- progress \(latest\) ---[\s\S]*stand-in agent was here/);
+  assert.match(shown.stdout, /--- questions ---[\s\S]*Should the badge be lilac\?/);
+  assert.match(shown.stdout, /--- last check ---\nPASS/, 'the last check still comes from the runner\'s side');
+});
+
+test('with agentRoot unset, the dashboard reads a task\'s notes and proof from ~/.atelier/runs, as before', async () => {
+  const cfg = paths.config, saved = fs.readFileSync(cfg, 'utf8');
+  const id = 'ar2', run = path.join(home, 'runs', id);
+  fs.writeFileSync(path.join(home, 'board', `${id}.md`), `---\nid: ${id}\ntitle: One folder\nstatus: review\nrepo: ${repo}\nbase: main\niterations: 1\nhours: 1\n---\n\nOne run folder.\n`);
+  fs.mkdirSync(path.join(run, 'evidence'), { recursive: true });
+  fs.writeFileSync(path.join(run, 'PROGRESS.md'), '# Progress\n\n- Wrote it in the one folder.\n');
+  fs.writeFileSync(path.join(run, 'last-check.txt'), 'PASS one folder\n');
+  fs.writeFileSync(path.join(run, 'evidence', 'EVIDENCE.md'), '# Evidence\n\nProof in the one folder.\n');
+  fs.writeFileSync(path.join(run, 'evidence', 'one.png'), 'one');
+  try {
+    writeJson(cfg, {});
+    const t = await (await fetch(`${base}/api/task/${id}?wait`, { headers: { cookie } })).json();
+    assert.match(t.progress, /Wrote it in the one folder/);
+    assert.match(t.lastCheck, /^PASS one folder/);
+    assert.match(t.evidence.notes, /Proof in the one folder/);
+    const one = t.evidence.files.find(f => f.name === 'one.png');
+    const r = await fetch(`${viewBase}${one.url}`);
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), 'one');
+    assert.ok(!fs.existsSync(path.join(agentRoot, 'runs', id)), 'nothing is made on an agent side');
+  } finally { fs.writeFileSync(cfg, saved); }
+});
+
 test('with agentRoot unset, the agent side is the run folder in ~/.atelier, as before', () => {
   const cfg = paths.config;
   const saved = fs.readFileSync(cfg, 'utf8');
