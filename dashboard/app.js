@@ -2857,6 +2857,23 @@ const Settings = (() => {
     return `This version was installed ${today ? 'today' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} at ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. `;
   };
 
+  // The agents' own Windows account and its Claude sign-in (overview.agentAccount; agent-account design, step 9):
+  // one line, its dot coloured by meaning (green signed in, red needs you, none while it simply isn't in use yet),
+  // and one quiet line of what to do. An older server sends nothing, and the section stays out.
+  const acctLine = a => {
+    const tasks = n => `${n} task${n === 1 ? ' is' : 's are'} running now`;
+    const S = {
+      none: ['', 'Agents run as you.', 'Their own Windows account keeps your secrets and approvals out of their reach. It’s a one-time setup on your PC.'],
+      ready: ['', 'Agents still run as you. Their own account is set up.', `Switching over waits for running tasks to finish${a.running ? ` (${tasks(a.running)})` : ''}.`],
+      'signed-in': ['done', 'Agents run as their own account, signed in to your Claude plan.', a.signedAt ? `Sign-in last renewed ${esc(longAgo(a.signedAt))}.` : ''],
+      'signed-out': ['needs', 'The agents’ account isn’t signed in to Claude yet.', 'Agents can’t run until it is. Sign in once on your PC, in the window opened as the agents’ account.'],
+      expired: ['needs', 'The agents’ Claude sign-in has expired.', `Agents can’t run until you sign in again on your PC, in the window opened as the agents’ account.${a.since ? ` It stopped working ${esc(longAgo(a.since))}.` : ''}`],
+    }[a.state];
+    if (!S) return '';
+    const [dot, line, help] = S;
+    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}`;
+  };
+
   // ── Every project ──
   function global() {
     const C = counts(), plan = C?.plan || {}, pace = state.pace || {}, t = state.atelierToday || {};
@@ -2883,6 +2900,7 @@ const Settings = (() => {
         'Kept in this browser only.'],
       ['device', 'Devices', `${devsHtml()}<div class="s-pair" id="s-pair">${pairHtml()}</div>`,
         'Each device signs in once and stays signed in until 30 days after it was last used. To add your phone, turn on Tailscale there, then get a code here.'],
+      ...(state.agentAccount ? [['agents', 'Agents’ account', acctLine(state.agentAccount)]] : []),
       ['projects', 'Each project', rows ? `<div class="p-rows">${rows}</div>` : `<p class="s-p">No projects yet. <a class="link" href="#/new">Start one</a>.</p>`,
         'Approvals, gating, money, shipping and the team are set per project.'],
       ['about', 'About', `<p class="s-p">${installed()}The dashboard reloads itself when a new version is installed.</p>`],
