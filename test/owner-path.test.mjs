@@ -49,7 +49,13 @@ const portFree = p => new Promise(r => { const s = net.createServer().once('erro
 const freePair = async () => { for (;;) { const p = await freePort(); if (p < 65535 && await portFree(p + 1)) return p; } };
 let banner = '', viewBase = '';
 const post = (body, headers = { 'x-atelier': '1', cookie }) => fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
-const queue = async () => (await (await fetch(`${base}/api/overview?wait`, { headers: { cookie } })).json()).queue || [];
+// The dashboard answers from a read up to 5 s old (up to 30 s while it rebuilds), rebuilt at once after any
+// action. A change made here or by a CLI process doesn't count as one, so a refused no-op action stands in for the
+// owner's next tap: every Inbox read sees the files as they are now, however long the test took to get there.
+const queue = async () => {
+  assert.equal((await post({ action: 'run-change-seen', project: ALIAS, id: 'nothing', version: 'x' })).status, 409);
+  return (await (await fetch(`${base}/api/overview?wait`, { headers: { cookie } })).json()).queue || [];
+};
 const item = async (kind, id) => (await queue()).find(q => q.kind === kind && (id === undefined || q.id === id || q.phase === id));
 
 before(async () => {
@@ -290,9 +296,6 @@ const LEAD = { ATELIER_ROLE: 'lead' }, BUILDER = { ATELIER_ROLE: 'builder', ATEL
 const asAgent = fn => { process.env.ATELIER_TASK = 'someagent'; try { return fn(); } finally { delete process.env.ATELIER_TASK; } };
 const drafts = path.join(root, 'drafts');
 const storeFile = () => path.join(decisions.holdoutDir(ALIAS), 'holdout.json');
-// The dashboard answers from a read up to 5 s old, rebuilt at once after any action. A CLI change made in another
-// process doesn't count as one, so a refused no-op action stands in for the owner's next tap.
-const fresh = async () => { await post({ action: 'run-change-seen', project: ALIAS, id: 'nothing', version: 'x' }); };
 
 test('holdout set from an agent changes nothing: the hidden tests, and the folder they came from, stay as they are', async () => {
   fs.mkdirSync(drafts, { recursive: true });
@@ -305,7 +308,6 @@ test('holdout set from an agent changes nothing: the hidden tests, and the folde
     assert.ok(!fs.existsSync(storeFile()), 'nothing is stored');
     assert.ok(fs.existsSync(path.join(drafts, 'a.test.mjs')), 'the source folder is never removed');
   }
-  await fresh();
   const q = await item('holdout');
   assert.ok(q, 'the request waits in the Inbox');
   assert.deepEqual(q.files, ['a.test.mjs']);
@@ -363,7 +365,6 @@ test('gate reopen from an agent is a request: the gate stays approved until the 
   assert.match(asked.msg, /^brief, asked by the builder\b/);
 
   // The owner keeps it: still approved, the request cleared.
-  await fresh();
   let q = await item('gate-reopen', 'brief');
   assert.ok(q, 'the request is in the Inbox');
   assert.equal(q.why, 'me too');
@@ -376,7 +377,6 @@ test('gate reopen from an agent is a request: the gate stays approved until the 
 
   // Asked again, the owner reopens it.
   cli(LEAD, 'gate', ALIAS, 'brief', 'reopen', '--quote', 'the spec needs a new section');
-  await fresh();
   q = await item('gate-reopen', 'brief');
   const ok = await post({ action: 'gate-reopen', project: ALIAS, phase: 'brief', verdict: 'reopen', quote: 'go ahead', version: q.version });
   assert.equal(ok.status, 200, await ok.text());
@@ -419,7 +419,7 @@ test('a role change is one sentence about that role, saying what it can now do',
 });
 
 test('changes to the suite, setup, run settings and roles show in the Inbox: what, old → new, and who', async () => {
-  const runs = async () => { await fresh(); return (await queue()).filter(x => x.kind === 'run-change' && x.project === ALIAS); };
+  const runs = async () => (await queue()).filter(x => x.kind === 'run-change' && x.project === ALIAS);
   const ok = (...argv) => { const r = cli(LEAD, ...argv); assert.equal(r.status, 0, r.stderr); };
   ok('project', 'suite', ALIAS, 'node --test test/*.test.mjs');
   ok('project', 'suite', ALIAS, 'node --test test/one.test.mjs');

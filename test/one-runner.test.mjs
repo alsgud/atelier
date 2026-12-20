@@ -18,16 +18,16 @@ const start = (...args) => spawn(process.execPath, [CLI, ...args], { env: env(),
 const exited = child => new Promise(r => child.on('close', r));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const git = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', windowsHide: true });
-// Runners start a tick of their own as they exit; wait for any of those to finish first.
+const newHome = dir => { for (const d of ['board', 'runs', 'worktrees', 'lessons', 'foreman']) fs.mkdirSync(path.join(dir, d), { recursive: true }); return dir; };
+// The tick and stop tests each get a home of their own. In the shared one, the runner tests' detached ticks can
+// still hold tick.lock, and the cards they leave marked 'running' fill the two slots, so a tick left the card a
+// test had just queued as 'queued'. Nothing from an earlier test knows a new home.
+const ownHome = () => { home = newHome(fs.mkdtempSync(path.join(root, 'home-'))); };
 function tickNow() {
-  for (let i = 0; i < 100; i++) {
-    const r = cli('tick');
-    if (!/another tick is running/.test(r.stdout)) return r;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
-  }
-  throw new Error('tick never got its turn');
+  const r = cli('tick');
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /another tick is running/);
 }
-const waitTickFree = () => { const lock = path.join(home, 'tick.lock'); for (let i = 0; i < 100 && fs.existsSync(lock); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); };
 
 function card(id, fields = {}) {
   const meta = { id, title: id, status: 'queued', repo, base: 'main', autonomy: 'branch', where: 'local', check: SLOW_CHECK, iterations: 1, hours: 1, ...fields };
@@ -60,9 +60,8 @@ const runnerTest = (name, fn) => test(name, async () => {
 
 before(() => {
   root =fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-one-runner-'));
-  home = path.join(root, 'home');
+  home = newHome(path.join(root, 'home'));
   repo = path.join(root, 'repo');
-  for (const d of ['board', 'runs', 'worktrees', 'lessons', 'foreman']) fs.mkdirSync(path.join(home, d), { recursive: true });
   fs.mkdirSync(repo);
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.invalid');
@@ -129,30 +128,28 @@ runnerTest('a stopped task stays stopped when its late runner finally starts', a
 });
 
 test('tick: a queued task whose runner is alive is adopted, not started again', () => {
+  ownHome();
   card('adopt');
   fs.writeFileSync(lockFile('adopt'), String(process.pid));
   tickNow();
   assert.equal(field('adopt', 'status'), 'running');
   assert.equal(field('adopt', 'pid'), String(process.pid));
   assert.equal(starts('adopt'), 0);
-  fs.rmSync(lockFile('adopt'));
-  card('adopt', { status: 'done' });
 });
 
 test('tick: a dead pid on the card with a live runner is corrected, not marked stalled', () => {
+  ownHome();
   const old = new Date(Date.now() - 10 * 60_000).toISOString();
   card('hop', { status: 'running', pid: 999999, heartbeat: old, updated: old });
   fs.writeFileSync(lockFile('hop'), String(process.pid));
   tickNow();
   assert.equal(field('hop', 'status'), 'running');
   assert.equal(field('hop', 'pid'), String(process.pid));
-  fs.rmSync(lockFile('hop'));
-  card('hop', { status: 'done' });
 });
 
 test('tick: a slow tick keeps its lock past a minute while it is alive', () => {
+  ownHome();
   const lock = path.join(home, 'tick.lock');
-  waitTickFree();
   fs.writeFileSync(lock, String(process.pid));
   const old = new Date(Date.now() - 2 * 60_000);
   fs.utimesSync(lock, old, old);
@@ -162,9 +159,9 @@ test('tick: a slow tick keeps its lock past a minute while it is alive', () => {
 });
 
 test('tick: a lock left by a dead tick is taken over', () => {
+  ownHome();
   const lock = path.join(home, 'tick.lock');
   const gone = spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
-  waitTickFree();
   fs.writeFileSync(lock, gone);
   assert.doesNotMatch(cli('tick').stdout, /another tick is running/);
   assert.equal(fs.existsSync(lock), false);
@@ -173,6 +170,7 @@ test('tick: a lock left by a dead tick is taken over', () => {
 test('stop ends the real runner even when the card only knows a dead pid', async () => {
   const sleeper = spawn(process.execPath, ['-e', 'setTimeout(()=>{},60000)'], { windowsHide: true, stdio: 'ignore' });
   await sleep(300);
+  ownHome();
   card('halt', { status: 'running', pid: 999999, heartbeat: new Date().toISOString() });
   fs.writeFileSync(lockFile('halt'), String(sleeper.pid));
   const t0 = Date.now();
