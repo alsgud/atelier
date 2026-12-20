@@ -27,8 +27,9 @@ $HideKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialA
 # the rule too: the owner side reads the lead's transcript from home\claude.
 $Folders = @(
   @{ name = 'tools';         rights = '(OI)(CI)(RX)'; rule = $false; what = "the agents' copy of the Atelier CLI and the shim on their Path" }
-  @{ name = 'tools\bin';     rights = $null;          rule = $false; what = 'the shim (atelier.cmd)' }
+  @{ name = 'tools\bin';     rights = $null;          rule = $false; what = 'the shims (atelier.cmd, claude.cmd)' }
   @{ name = 'tools\atelier'; rights = $null;          rule = $false; what = 'one folder per published commit' }
+  @{ name = 'tools\claude';  rights = $null;          rule = $false; what = 'the copy of your claude.exe' }
   @{ name = 'base';          rights = '(OI)(CI)(RX)'; rule = $false; what = "bare copies of each project's base branches, which you push into" }
   @{ name = 'clones';        rights = '(OI)(CI)(M)';  rule = $true;  what = "the agents' own git clones and checkouts" }
   @{ name = 'runs';          rights = '(OI)(CI)(M)';  rule = $true;  what = "each run's progress, evidence and out\ drop folder" }
@@ -309,11 +310,12 @@ try {
   Step "seal receipts\ in every run folder already under $Root\runs: $User may read it, only you write it" {
     foreach ($r in @(Get-ChildItem -LiteralPath (Join-Path $Root 'runs') -Directory -ErrorAction SilentlyContinue)) { Set-ReceiptsRights (Join-Path $r.FullName 'receipts') }
   }
-  Step "publish the agents' copy of the Atelier CLI (your last commit, never uncommitted edits) into $Root\tools\atelier and point tools\bin\atelier.cmd at it" {
+  Step "publish the agents' copy of the Atelier CLI (your last commit, never uncommitted edits) into $Root\tools\atelier and point tools\bin\atelier.cmd at it, and a copy of your claude.exe into $Root\tools\claude with tools\bin\claude.cmd" {
     $r = Invoke-Owner $Node "$(Quote $Cli) setup agent-account publish --root $(Quote $Root)" $Atelier
     if ($r.code -ne 0) { throw "publishing the CLI copy failed: $(($r.out + $r.err).Trim())" }
     $S.publish = ($r.out.Trim() -split "`r?`n" | Select-Object -Last 1) | ConvertFrom-Json
     Say "      published $($S.publish.sha.Substring(0, 8)); the agents' Path is $($S.publish.path)"
+    if ($S.publish.claude) { Say '      published claude for the agents' } else { Say "      claude was NOT published: $($S.publish.claudeError)" }
   }
   Step "make the self-check's own run folder $Run (with out\, a sealed receipts\, and scripts\); it is removed at the end" {
     foreach ($d in 'out', 'scripts') { [void](New-Item -ItemType Directory -Force -Path (Join-Path $Run $d)) }
