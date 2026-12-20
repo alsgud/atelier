@@ -413,6 +413,7 @@ test('the window length is a setting; changing it needs a fresh Face ID, and 0 a
   await setGrace(0);
   assert.equal(JSON.parse(fs.readFileSync(paths.config, 'utf8')).ownerGraceMinutes, 0);
   assert.equal(sigs.graceMinutes(), 0);
+  assert.equal((await overview(cookie)).graceMinutes, 0);
   await openWindow();
   const d = await draft('zero asks');
   const r = await act(d.body);
