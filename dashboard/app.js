@@ -1561,7 +1561,7 @@ function graceRedraw() {
 }
 function faceRisky(b, ask) {
   switch (b && b.action) {
-    case 'gate-approve': case 'gate-skip': case 'charter-approve': case 'criterion': case 'criteria-approve-all': case 'plan-approve': return true;
+    case 'gate-approve': case 'gate-skip': case 'charter-approve': case 'criterion': case 'criteria-approve-all': case 'plan-approve': case 'agent-account': return true;
     case 'gate-reopen': return b.verdict !== 'keep';
     case 'ask-answer': return !!ask && !ask.reply && !!(ask.run || (b.verdict === 'approve' && ask.plans?.length));
     default: return false;
@@ -2871,7 +2871,11 @@ const Settings = (() => {
     }[a.state];
     if (!S) return '';
     const [dot, line, help] = S;
-    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}`;
+    // The switch-over, once the server can do it (a.canSwitch): one step on, one step back (confirmed) when on.
+    const btn = !a.canSwitch ? '' : a.state === 'ready'
+      ? `<button class="btn btn-primary" type="button" data-sa="acct-on">${I('play')}Switch agents to their own account</button>`
+      : a.state === 'none' ? '' : `<button class="btn btn-secondary" type="button" data-sa="acct-off">${I('refresh')}Run agents as you again…</button>`;
+    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${btn ? `<div class="f-actions">${btn}</div>` : ''}`;
   };
 
   // ── Every project ──
@@ -3120,6 +3124,9 @@ const Settings = (() => {
       await act(body, done);
       if (b.isConnected) { b.disabled = false; b.removeAttribute('aria-busy'); b.innerHTML = was; }
     };
+    // The version is what the page showed (agents on their own account or not), so a stale click changes nothing.
+    if (b.dataset.sa === 'acct-on') go({ action: 'agent-account', on: true, version: 'false' }, 'Switching over. New tasks wait for the running ones to finish, then agents run as their own account', 'Switching…');
+    if (b.dataset.sa === 'acct-off' && confirm('Run agents as you again? They can reach your files and secrets again, as before the switch. You can switch back here.')) go({ action: 'agent-account', on: false, version: 'true' }, 'Agents run as you again', 'Switching back…');
     if (b.dataset.sa === 'restart') go({ action: 'lead-restart', project: a }, `Restarting the lead for ${a} with a fresh start`, 'Restarting…');
     if (b.dataset.sa === 'close' && confirm(`Close ${a}? Its lead stops, nothing more is pushed, and it leaves your Inbox. You can reopen it here.`)) go({ action: 'project-close', project: a }, `Closed ${a}`, 'Closing…');
     if (b.dataset.sa === 'reopen') go({ action: 'project-close', project: a, reopen: true }, `Reopened ${a}. Start its lead when you want it working.`, 'Reopening…');
