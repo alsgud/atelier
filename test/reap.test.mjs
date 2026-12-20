@@ -25,7 +25,7 @@ const ago = min => NOW - min * 60_000;
 const NODE = '"C:\\Program Files\\nodejs\\node.exe"';
 const CLI = 'C:\\Users\\o\\Documents\\atelier\\bin\\atelier.mjs';
 const NPM_CLI = 'C:\\Users\\o\\AppData\\Roaming\\npm/node_modules/atelier/bin/atelier.mjs';
-const AGENT_CLAUDE = 'claude --model claude-opus-5-5 -p --output-format stream-json --verbose --append-system-prompt-file C:\\Users\\o\\Documents\\atelier\\prompts\\standing-orders.md --settings "{}"';
+const AGENT_CLAUDE = 'claude --model claude-opus-5-5 -p --output-format stream-json --verbose --append-system-prompt-file C:\\Users\\o\\Documents\\atelier\\prompts\\standing-orders.md --settings "{}" --mcp-config=C:\\Users\\o\\.atelier\\runs\\x\\mcp.json';
 const ACCOUNT_CLAUDE = '"C:\\atelier-agent\\tools\\bin\\claude.exe" -p --output-format stream-json --append-system-prompt-file C:\\atelier-agent\\tools\\atelier\\9b536410c4dfec0e8de65871e0e0c009280fd55a\\prompts\\standing-orders.md';
 const LEAD_CLAUDE = 'claude --remote-control "ui lead" --permission-mode dontAsk --append-system-prompt-file C:\\Users\\o\\.atelier\\projects\\ui.lead.md';
 const MCP = 'C:\\Windows\\system32\\cmd.exe /d /s /c playwright-mcp --headless --isolated --config C:\\Users\\o\\Documents\\atelier\\lib\\playwright-gpu.json';
@@ -109,6 +109,30 @@ test('agents a dead runner left (as the owner or the agent account) are ended; t
   // The MCP server under the dead runner's claude is not ended in a tree kill: spared, and the rest go one by one.
   const t = r.targets.find(x => x.pid === 440);
   assert.deepEqual(t.spared, [441]);
+});
+
+// The shapes a live agent with playwright has on this PC (Get-CimInstance, 21 Dec): its claude carries --mcp-config,
+// and the server is npx's shell and node, then playwright-mcp's shell and node.
+const NPX_SHELL = 'C:\\Windows\\system32\\cmd.exe /d /e:on /v:off /s /c "npx ^"-y^" ^"@playwright/mcp@0.0.83^" ^"--headless^""';
+const NPX_NODE = '"C:\\Program Files\\nodejs\\\\node.exe"  "C:\\Program Files\\nodejs\\\\node_modules\\npm\\bin\\npx-cli.js" "-y" "@playwright/mcp@0.0.83" "--headless"';
+const MCP_NODE = '"node"   "C:\\Users\\o\\AppData\\Local\\npm-cache\\_npx\\381c\\node_modules\\.bin\\\\..\\@playwright\\mcp\\cli.js" --headless --isolated';
+const mcpChain = (claude, base) => [p(base, claude, 'cmd.exe', NPX_SHELL), p(base + 1, base, 'node.exe', NPX_NODE), p(base + 2, base + 1, 'cmd.exe', MCP), p(base + 3, base + 2, 'node.exe', MCP_NODE)];
+
+test('an agent claude with --mcp-config is not an MCP server: it goes with a cancelled runner, and when orphaned', () => {
+  for (const x of [NPX_SHELL, NPX_NODE, MCP, MCP_NODE]) assert.equal(reap.isProtected({ name: 'node.exe', cmd: x }), true, x);
+  assert.equal(reap.isProtected({ name: 'claude.exe', cmd: AGENT_CLAUDE }), false);
+  // A cancelled task's runner takes its claude with it; only the MCP server under the claude is spared.
+  const cancelled = [...base(), p(500, 0, 'node.exe', `${NODE} ${CLI} run gone1`), p(501, 500, 'claude.exe', AGENT_CLAUDE),
+    p(503, 501, 'cmd.exe', 'cmd /c npm test'), ...mcpChain(501, 510)];
+  const r = classify(cancelled, { board: board({ id: 'gone1', status: 'failed', reason: 'cancelled by the lead' }) });
+  assert.deepEqual(pids(r), [500]);
+  assert.deepEqual(r.targets[0].tree.sort(), [501, 503]);
+  assert.deepEqual(r.targets[0].spared, [510]);
+  // Its runner already gone: the orphaned claude is ended.
+  const orphan = [...base(), p(501, 888, 'claude.exe', AGENT_CLAUDE), ...mcpChain(501, 510)];
+  const o = classify(orphan);
+  assert.deepEqual(pids(o), [501]);
+  assert.deepEqual(o.targets[0].spared, [510]);
 });
 
 test('a runner\'s descendant seen in one sweep is ended once its runner has gone; a stranger with the same pid is not', () => {
