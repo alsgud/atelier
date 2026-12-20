@@ -5,6 +5,7 @@ One line each, in the owner's words where possible, with when they said it. Ever
 ## Everything
 - Managing the team must cost me less time than doing the work myself (charter, 24 Oct)
 - Any agent being able to act as me is unacceptable: security comes first, before new features (20 Dec)
+- Colour: lilac is active, red is needs-you or wrong, green is done; nothing else shouts, no amber/blue/pink labels (charter; confirmed again via audit F-29, 21 Dec)
 - Leftover Atelier processes "should automatically always close": nothing Atelier started may linger and slow the PC (21 Dec)
 - Security mustn't nag: Face ID or the PIN every single approval is "annoying"; one check should cover a short while on that device (20 Dec); 15 minutes is too short, "maybe hours" (20 Dec)
 - I decide in the dashboard Inbox, not the chat; put what you need from me there, with the thing shown (28 Oct, R-13)
