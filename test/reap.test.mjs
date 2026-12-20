@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-reap-')));
 process.env.ATELIER_HOME = path.join(root, 'home');
@@ -183,5 +184,17 @@ test('tickPass: at most one sweep every few minutes, and never from a throwaway 
   assert.equal(reap.tickPass({ spawn, force: true }), true);
   assert.equal(reap.tickPass({ spawn, force: true }), false);
   assert.equal(reap.tickPass({ spawn, force: true, now: Date.now() + reap.PACE_MS + 1000 }), true);
-  assert.deepEqual(spawned, [['reap'], ['reap']]);
+  assert.deepEqual(spawned, [[], []]);
+});
+
+// What tick starts: the file itself as a script. --dry-run reads the real process list (one listing) but ends nothing
+// and writes nothing, so this is safe to run on any PC.
+test('node lib/reap.mjs --dry-run reports without ending or remembering anything', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = fileURLToPath(new URL('../lib/reap.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [script, '--dry-run'], { encoding: 'utf8', env: { ...process.env }, timeout: 90_000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^Looked at \d+ programs\./);
+  assert.equal(fs.existsSync(path.join(paths.runs, 'reap.json')), false);
+  assert.equal(fs.existsSync(path.join(paths.runs, 'reap.log')), false);
 });
