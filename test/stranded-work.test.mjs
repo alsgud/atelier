@@ -74,7 +74,7 @@ test('a diverged checkout branch is left alone and reported once', () => {
   syncProject('split', []);
   assert.equal(git(origin, 'rev-parse', 'main'), theirs, 'never forced');
   const told = eventsFor('split', 'push-failed');
-  assert.equal(told.length, 1);
+  assert.equal(told.length, 1, JSON.stringify(told.map(e => e.msg)));
   assert.match(told[0].msg, /main here and on GitHub have both moved/);
 });
 
