@@ -1566,7 +1566,7 @@ function graceRedraw() {
 }
 function faceRisky(b, ask) {
   switch (b && b.action) {
-    case 'gate-approve': case 'gate-skip': case 'charter-approve': case 'criterion': case 'criteria-approve-all': case 'plan-approve': case 'agent-account': return true;
+    case 'gate-approve': case 'gate-skip': case 'charter-approve': case 'criterion': case 'criteria-approve-all': case 'plan-approve': case 'agent-account': case 'agent-signin': return true;
     case 'gate-reopen': return b.verdict !== 'keep';
     case 'ask-answer': return !!ask && !ask.reply && !!(ask.run || (b.verdict === 'approve' && ask.plans?.length));
     default: return false;
@@ -2883,7 +2883,12 @@ const Settings = (() => {
     const btn = !a.canSwitch || switching ? '' : a.state === 'ready'
       ? `<button class="btn btn-primary" type="button" data-sa="acct-on">${I('play')}Switch agents to their own account</button>`
       : a.state === 'none' ? '' : `<button class="btn btn-secondary" type="button" data-sa="acct-off">${I('refresh')}Run agents as you again…</button>`;
-    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${btn ? `<div class="f-actions">${btn}</div>` : ''}`;
+    // Signing in again after an expiry: the button, then what its run is doing or said (a.signin).
+    const s = a.signin;
+    const signIn = a.state !== 'expired' || s?.running ? ''
+      : `<button class="btn btn-primary" type="button" data-sa="acct-signin" data-since="${esc(a.since || '')}">${I('play')}Sign the agents in again</button>`;
+    const said = !s ? '' : `<p class="field-help" role="status">${s.running ? 'A sign-in window is opening on your PC as the agents’ account. Sign in there, then type /exit.' : esc(cap1(s.result || ''))}</p>`;
+    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${said}${signIn || btn ? `<div class="f-actions">${signIn}${btn}</div>` : ''}`;
   };
 
   // ── Every project ──
@@ -3133,6 +3138,7 @@ const Settings = (() => {
       if (b.isConnected) { b.disabled = false; b.removeAttribute('aria-busy'); b.innerHTML = was; }
     };
     // The version is what the page showed (agents on their own account or not), so a stale click changes nothing.
+    if (b.dataset.sa === 'acct-signin') go({ action: 'agent-signin', version: b.dataset.since }, 'Opening a sign-in window on your PC', 'Opening…');
     if (b.dataset.sa === 'acct-on') go({ action: 'agent-account', on: true, version: 'false' }, 'Switching over. New tasks wait for the running ones to finish, then agents run as their own account', 'Switching…');
     if (b.dataset.sa === 'acct-off' && confirm('Run agents as you again? They can reach your files and secrets again, as before the switch. You can switch back here.')) go({ action: 'agent-account', on: false, version: 'true' }, 'Agents run as you again', 'Switching back…');
     if (b.dataset.sa === 'restart') go({ action: 'lead-restart', project: a }, `Restarting the lead for ${a} with a fresh start`, 'Restarting…');

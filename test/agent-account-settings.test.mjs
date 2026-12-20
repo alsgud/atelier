@@ -140,3 +140,65 @@ test('switching over: owner.setAgentAccount does it, or a plain refusal that cha
   assert.notEqual(missing.status, 200);
   assert.equal(config().agentAccount, undefined);
 });
+
+// The sign-in button (request cgtb): owner.signInAgents runs the sign-in script, here a stand-in, so no window opens.
+const onWindows = { skip: process.platform !== 'win32' && 'Windows only' };
+const expire = () => {
+  cfg({ agentAccount: 'atelier-agent' });
+  fs.writeFileSync(signin, 'old');
+  const old = new Date(Date.now() - 60 * 60e3);
+  fs.utimesSync(signin, old, old);
+  fs.rmSync(owner.SIGNIN_RUN, { force: true });
+  const since = new Date(Date.now() - 10 * 60e3).toISOString();
+  writeJson(signinState, { since, task: 't1' });
+  return since;
+};
+const standIn = body => { const f = path.join(root, 'stand-in.ps1'); fs.writeFileSync(f, `${body}\n`); return f; };
+const signIn = script => new Promise(done => {
+  assert.equal(owner.asOwner(() => owner.signInAgents({ script, done })), 'opening');
+});
+
+test('the sign-in button: a new sign-in file clears the expiry and shows the RESULT line', onWindows, async () => {
+  expire();
+  // The script must find no sign-in file, or the real one would open no window.
+  const run = signIn(standIn(`if (Test-Path -LiteralPath '${signin}') { exit 9 }
+Set-Content -LiteralPath '${signin}' -Value new
+Write-Host "RESULT: the sign-in was saved and the lead's folder is trusted. Nothing runs as the agent account yet."`));
+  assert.deepEqual(dash.agentAccountState().signin, { running: true });
+  assert.throws(() => owner.asOwner(() => owner.signInAgents({ script: 'unused' })), /already on its way/);
+  await run;
+  const s = dash.agentAccountState();
+  assert.equal(s.state, 'signed-in');
+  assert.deepEqual(s.signin, { ok: true, result: "the sign-in was saved and the lead's folder is trusted." });
+  assert.equal(fs.existsSync(`${signin}.expired`), false);
+});
+
+test('the sign-in button: no new sign-in puts the old file back and stays expired', onWindows, async () => {
+  expire();
+  await signIn(standIn(`Write-Host 'RESULT: the sign-in was NOT saved. It is safe to approve this again.'; exit 1`));
+  const s = dash.agentAccountState();
+  assert.equal(s.state, 'expired');
+  assert.deepEqual(s.signin, { ok: false, result: 'the sign-in was NOT saved. It is safe to try again.' });
+  assert.equal(fs.readFileSync(signin, 'utf8'), 'old');
+});
+
+test('the sign-in button: a window left open keeps the old file aside, so it can\'t pass for a new sign-in', onWindows, async () => {
+  expire();
+  await signIn(standIn(`Write-Host 'RESULT: the window is still open. Finish there; the lead can check the result afterwards with -Report.'; exit 3`));
+  const s = dash.agentAccountState();
+  assert.equal(s.state, 'expired');
+  assert.equal(s.signin.result, 'the window is still open. Finish there.');
+  assert.equal(fs.existsSync(signin), false);
+});
+
+test('the sign-in button: owner only, and only while expired', async () => {
+  const since = expire();
+  assert.throws(() => owner.signInAgents({ script: 'unused' }));
+  assert.equal(fs.readFileSync(signin, 'utf8'), 'old', 'a refusal moves nothing');
+  fs.utimesSync(signin, new Date(), new Date()); // signed in again since the page was drawn
+  const r = await act({ action: 'agent-signin', version: since });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.equal(r.body.code, 'gone');
+  assert.throws(() => owner.asOwner(() => owner.signInAgents({ script: 'unused' })), /hasn’t expired/);
+  cfg({});
+});
