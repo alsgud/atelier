@@ -84,7 +84,10 @@ before(async () => {
 after(async () => {
   await new Promise(r => server ? server.close(r) : r());
   server?.closeAllConnections?.();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  // Windows: a process still winding down (git, a child of the dashboard) can hold the folder past the retries.
+  // A leftover temp folder is not a test failure.
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  catch (e) { if (!['EPERM', 'EBUSY', 'ENOTEMPTY'].includes(e.code)) throw e; }
 });
 
 // ---------- assertOwner / asOwner ----------
