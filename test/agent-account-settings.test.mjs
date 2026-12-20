@@ -141,10 +141,40 @@ test('switching over: owner.setAgentAccount does it, or a plain refusal that cha
   assert.equal(config().agentAccount, undefined);
 });
 
+// Task nhq5: the switch-over set agentAccount but never agentRoot, so agents were sent to ~/.atelier for their notes.
+// No extra config write is needed: home.agentRoot() falls back to the default root. Off puts config back exactly.
+test('switching over without agentRoot: agents keep notes on their own side, and off restores config exactly', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const { agentRoot, agentRunFolder, readJson, DEFAULT_AGENT_ROOT } = await lib('home.mjs');
+  const before = { maxParallel: 3, defaults: { base: 'main' } };
+  writeJson(paths.config, before); // no agentRoot, as on the owner's PC
+  fs.writeFileSync(credFile, '<saved password>');
+  assert.equal(owner.asOwner(() => owner.setAgentAccount(true)), 'on', 'nothing runs, so the switch is at once');
+  assert.equal(config().agentAccount, 'atelier-agent');
+  assert.equal(readJson(paths.config, {}).agentRoot, undefined, 'no extra config write');
+  assert.equal(agentRoot(), path.resolve(DEFAULT_AGENT_ROOT));
+  assert.equal(agentRunFolder('t1'), path.join(path.resolve(DEFAULT_AGENT_ROOT), 'runs', 't1'));
+  assert.equal(paths.lessons, path.join(path.resolve(DEFAULT_AGENT_ROOT), 'lessons'));
+
+  // Run as the agent account itself (the runner's check is), turning it off is refused and changes nothing.
+  if (os.userInfo().username.toLowerCase() === 'atelier-agent') {
+    assert.throws(() => owner.asOwner(() => owner.setAgentAccount(false)), /needs the owner/);
+    assert.equal(readJson(paths.config, {}).agentAccount, 'atelier-agent', 'an agent cannot switch itself off');
+    writeJson(paths.config, { ...readJson(paths.config, {}), agentAccount: 'atelier-agent-test-nobody' }); // the same switch, under a name this process isn't
+  }
+  assert.equal(owner.asOwner(() => owner.setAgentAccount(false)), 'off');
+  assert.deepEqual(readJson(paths.config, {}), before, 'config is exactly as before the switch');
+  assert.equal(agentRoot(), '');
+  assert.equal(agentRunFolder('t1'), path.join(paths.runs, 't1'));
+  assert.equal(paths.lessons, path.join(process.env.ATELIER_HOME, 'lessons'));
+  cfg({});
+});
+
 // The sign-in button (request cgtb): owner.signInAgents runs the sign-in script, here a stand-in, so no window opens.
 const onWindows = { skip: process.platform !== 'win32' && 'Windows only' };
+// Not the real account's name: the runner runs this suite as the atelier-agent Windows user, and to that user every
+// owner action is refused (home.agentProcess), rightly. These tests are about the button, not who may press it.
 const expire = () => {
-  cfg({ agentAccount: 'atelier-agent' });
+  cfg({ agentAccount: 'atelier-agent-test-nobody' });
   fs.writeFileSync(signin, 'old');
   const old = new Date(Date.now() - 60 * 60e3);
   fs.utimesSync(signin, old, old);

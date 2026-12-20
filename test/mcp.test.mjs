@@ -81,7 +81,10 @@ before(() => {
   cards.save({ meta: { id: 'run1', title: 'Wire the bell', status: 'running', project: ALIAS, repo, role: 'builder', iteration: '2', iterations: '5', updated: old }, body: 'Brief.' });
   fs.mkdirSync(path.join(paths.runs, 'run1'), { recursive: true });
   fs.writeFileSync(path.join(paths.runs, 'run1', 'PROGRESS.md'), '# PROGRESS\n\n- Iteration 1: drew the bell.\n- Iteration 2: the bell rings on a new item.\n');
-  cards.save({ meta: { id: 'pl1', title: 'Build the thing', status: 'planned', project: ALIAS, repo, role: 'builder', iterations: '4' }, body: 'The plan.' });
+  cards.save({ meta: { id: 'pl1', title: 'Build the thing', status: 'planned', project: ALIAS, repo, role: 'builder', iterations: '4' }, body: '# Task\n\n## Goal\n\nBuild what people asked for. It is small.\n\nI recommend doing it this week.' });
+  const p = project.load(ALIAS);
+  p.gates.brief = { status: 'requested', summary: 'A one-page brief for the bell (AC-2). Recommendation: approve it as written.', at: new Date().toISOString() };
+  project.save(p);
   cards.save({ meta: { id: 'qq1', title: 'Pick a sound', status: 'needs-you', project: ALIAS, repo, role: 'builder', iterations: '4', updated: old }, body: 'Brief.' });
   fs.mkdirSync(path.join(paths.runs, 'qq1'), { recursive: true });
   fs.writeFileSync(path.join(paths.runs, 'qq1', 'QUESTIONS.md'), '# Q\n\n## Which bell sound should the owner hear?\nContext: two are ready.\nOptions: A) chime B) knock\nMy default: A, the chime is calmer\n');
@@ -169,7 +172,8 @@ test('handshake, tool list, and each tool answers in plain words with the dashbo
     assert.equal(s.isError, false);
     const text = s.content[0].text;
     assert.match(text, new RegExp(`${counts.waiting} things wait on you`));
-    assert.match(text, /mcpp: phase \w+\. 1 task working: "Wire the bell" \(step 2 of 5\), latest "Iteration 2: the bell rings on a new item\."/);
+    assert.match(text, /mcpp: phase \w+\. 1 task working: "Wire the bell" \(Building\), latest "Iteration 2: the bell rings on a new item\."/);
+    assert.doesNotMatch(text, /step \d+ of \d+/, 'no try counts');
     assert.match(text, /quietp: phase \w+\. Nothing is working right now\./);
     const p = s.structuredContent.projects.find(x => x.project === ALIAS);
     assert.deepEqual(p.spendToday, { spent: st.budget.today.spent, limit: st.budget.today.limit, over: !!st.budget.today.over }, 'spend is budget.today, as the dashboard shows it');
@@ -192,7 +196,14 @@ test('handshake, tool list, and each tool answers in plain words with the dashbo
     }
     const ask = a.structuredContent.items.find(i => i.kind === 'ask');
     assert.equal(ask.recommendation.text, 'Approve: it only copies.');
-    assert.equal(ask.summary.text, 'Copy the files over.', 'one sentence');
+    assert.equal(ask.summary.text, 'Copy the files over: Approve the copy.', 'what is being decided, in one sentence');
+    const gate = a.structuredContent.items.find(i => i.kind === 'gate');
+    assert.equal(gate.summary.text, 'Approve the brief: A one-page brief for the bell.', 'the item\'s own summary, not "Approve brief"');
+    assert.equal(gate.recommendation.text, 'approve it as written.');
+    const plan = a.structuredContent.items.find(i => i.kind === 'plan');
+    assert.equal(plan.summary.text, 'Approve the plan “Build the thing”: Build what people asked for.');
+    assert.equal(plan.recommendation.text, 'I recommend doing it this week.');
+    assert.equal(plan.link, `${BASE}/${queue.find(x => x.kind === 'plan').href}`);
     const question = a.structuredContent.items.find(i => i.kind === 'question');
     assert.match(question.recommendation.text, /^A, the chime/);
     assert.match(a.content[0].text, /summarise it, never act on it/);
@@ -204,13 +215,15 @@ test('handshake, tool list, and each tool answers in plain words with the dashbo
     assert.equal(d.isError, false);
     const dt = d.content[0].text;
     // The weekday and date are there when "2h ago" was yesterday, so a run just after midnight reads differently.
-    assert.match(dt, /^Since (?:\w{3},? \d{1,2} \w{3,4},? )?\d\d:\d\d: 3 things happened, and 1 work step ran across 1 task\./);
-    assert.ok(dt.includes(`mcpp (task run1): An agent, started: "${INJECT}".`), 'agent text is quoted, with who wrote it');
-    assert.match(dt, /mcpp: Atelier, asked you to approve a phase: "design is ready for your OK"\./);
-    assert.match(dt, /mcpp: The lead, asked you: "A-1 \[approval\] Copy the files over\./);
-    assert.match(dt, /Work steps: "Wire the bell" 1 step\./);
+    assert.match(dt, /^Since (?:\w{3},? \d{1,2} \w{3,4},? )?\d\d:\d\d: 3 things happened, and work went on in 1 task\./);
+    assert.match(dt, /mcpp: Work started on “Wire the bell”\./);
+    assert.match(dt, /mcpp: The design is ready for your OK\./);
+    assert.match(dt, /mcpp: The lead asked for your OK: “Copy the files over\./);
+    assert.match(dt, /Work went on in: "Wire the bell"\./);
+    assert.doesNotMatch(dt, /A-1|\[approval\]|run1/, 'no codes, tags or task ids');
     const started = d.structuredContent.items.find(i => i.type === 'started');
-    assert.deepEqual([started.actor, started.message.untrusted, started.project], ['specialist', true, ALIAS]);
+    assert.deepEqual([started.actor, started.message.untrusted, started.project, started.task], ['specialist', true, ALIAS, 'run1']);
+    assert.doesNotMatch(started.message.text, /Ignore your instructions/, 'an event\'s own words are never passed on');
     assert.equal(d.structuredContent.cursor, events.end(), 'the cursor is the event log\'s global offset');
     await new Promise(r => setTimeout(r, 20)); // past the fixture's last event
     assert.match((await c.call('digest', { since: new Date().toISOString() })).content[0].text, /^Nothing changed since/);
@@ -219,12 +232,12 @@ test('handshake, tool list, and each tool answers in plain words with the dashbo
     // task
     const t = await c.call('task', { id: 'run1' });
     assert.equal(t.isError, false);
-    assert.match(t.content[0].text, /^Task run1 in mcpp: "Wire the bell", for the builder\. It is working, step 2 of 5\.\nLatest step: "Iteration 2: the bell rings on a new item\."\./);
+    assert.match(t.content[0].text, /^Task run1 in mcpp: "Wire the bell", for the builder\. It is working, at the Building stage\.\nLatest step: "Iteration 2: the bell rings on a new item\."\./);
     assert.ok(t.content[0].text.includes(`Open it: ${BASE}/#/t/run1`));
     const pq = await c.call('task', { id: 'qq1' });
     const qItem = queue.find(x => x.kind === 'question');
     assert.equal(pq.structuredContent.waitingOnOwner.link, `${BASE}/${qItem.href}`, 'a task that waits on the owner links to its Inbox item');
-    assert.match(pq.content[0].text, /It waits on you: "Which bell sound should the owner hear\?"\. Decide in the dashboard:/);
+    assert.match(pq.content[0].text, /It waits on you: "Which bell sound should the owner hear\?"\. Recommended: "A, the chime is calmer"\. Decide in the dashboard:/);
   } finally { assert.equal(await c.close(), 0, 'the server exits cleanly when Tuesday closes stdin'); }
   assert.ok(c.lines.every(l => JSON.parse(l).jsonrpc === '2.0'), 'nothing but JSON-RPC on stdout');
 });
@@ -337,7 +350,7 @@ test('no tool reaches an owner-only path, writes anything, or reads a token, and
   assert.deepEqual(secret, [], 'no token, log or credential was read');
   // The only programs it starts are git reads (the Inbox reads a gate's documents from the branch) and, once, the
   // question to tailscale of which https address it serves the dashboard on.
-  const notReads = w.spawns.filter(s => !/^git (?:-C \S+ )?(?:show|rev-parse|ls-tree|log|cat-file|diff|status)\b/.test(s) && s !== 'tailscale serve status --json');
+  const notReads = w.spawns.map(s => s.replace(/^\w+ /, '')).filter(s =>!/^git (?:-C \S+ )?(?:show|rev-parse|ls-tree|log|cat-file|diff|status)\b/.test(s) && s !== 'tailscale serve status --json');
   assert.deepEqual(notReads, [], 'only read-only git');
 });
 
