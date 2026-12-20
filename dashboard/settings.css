@@ -78,3 +78,7 @@
 .s-dev b { font-weight: var(--weight-medium); }
 .s-dev .s { color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .s-dev .btn { min-height: 44px; }
+/* Face ID passkeys under the devices: a small heading, the same rows, then Add with its one-line rule. */
+.s-pk { display: grid; gap: var(--space-3); margin-top: var(--space-6); }
+.s-sub { margin: 0; font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--text); }
+.s-pk .f-actions + .field-help { margin-top: calc(-1 * var(--space-1)); }

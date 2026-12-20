@@ -478,3 +478,10 @@ a.pchip:hover { background: color-mix(in srgb, var(--pc) 22%, transparent); }
 .meter-pace { position: absolute; top: -3px; bottom: -3px; left: var(--at); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); box-shadow: 0 0 0 2px var(--bg, var(--surface)); }
 .meter-track:has(.meter-pace) { position: relative; overflow: visible; }
 .meter-track:has(.meter-pace) > i { border-radius: var(--radius-full); }
+
+/* Sign in with Face ID (passkey-signin-contract): at the https address the Face ID button comes first, then a quiet
+   "or" rule, then the code sign-in as before (its card styles live in shell.css). */
+.l-pk { display: grid; gap: var(--space-2); }
+.l-pk .field-error[hidden] { display: none; }
+.l-or { margin: 0; display: flex; align-items: center; gap: var(--space-3); color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.l-or::before, .l-or::after { content: ""; flex: 1; height: var(--border-width); background: var(--border); }
