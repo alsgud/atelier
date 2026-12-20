@@ -35,6 +35,7 @@ All six lines built; C-16, C-17 accepted; C-13, C-14, C-15, C-18 with the owner.
 - C-19 passkey sign-in: vg3e lib/webauthn.mjs verifier (backend) → nwbx phone trial page + ps1 (--after vg3e) → owner device test via --run → then the dashboard sign-in (backend lib/dashboard.mjs + frontend dashboard/**), queued after the trial result.
 - C-20 Face ID on risky approvals: after C-19 sign-in lands; challenge = webauthn action hash of {action, alias, key, version}. Full signing is held until C-21 ships (research: enrolment can't be trusted before B).
 - C-21 agent account: asgg trial script (dry run) → owner runs it once, elevated, via --run → build setup command, drop folder ingest, B-owned clones, runner spawn bridge (split by files after the trial).
+- C-21 build (plan docs/agent-account-design.md, ma4h 1f51fcb, ~20 iterations, ~$80): wm78 step1 ingest, q2m5 step5 bridge (running) → fnuj step2 CLI drop mode (after wm78) → xwbd step3 answers (after q2m5,fnuj), a99s step4 agentRoot (after fnuj,q2m5), 6kwd step6 setup (after fnuj) → gdzm step7 clones (after q2m5,a99s) → 7qba step8 all roles (after gdzm,6kwd,xwbd) → step9 sign-in + switch-over (frontend, after 7qba). Owner by hand: step 6 setup run (elevated), Claude sign-in as agent, watch step 8's real task, switch on.
 - C-22 Tuesday fast: f2er (backend sonnet).
 - Audit at the end (~$12).
 
@@ -45,6 +46,7 @@ All six lines built; C-16, C-17 accepted; C-13, C-14, C-15, C-18 with the owner.
 - Sync: `problem ||=` hides a second problem; retried cancelled tasks resume on the saved-at-cancel commit.
 - Tests: repo test for tailscale-serve.ps1 (j8wa, stand-in test exists in runs/stfm).
 - Dashboard: 1440 toast covers the dock's primary button for 6 s.
+- Project display names (owner 2026-12-20: "rename projects like this atelier ui and tuesday opt and even va assistant to tuesday"): display name per project, aliases unchanged. Owner picked (A-49): atelier-ui → Atelier, voice-assistant → Tuesday, tuesday-opt → Tuesday: voice (inactive), tuesday-opt-visual → Tuesday visual ("turn the opt visual into tuesday visual"; check vs tuesday-visualiser before building).
 - Lead lesson: before landing a stopped task, check its worktree for uncommitted work (xhja).
 
 ## Milestone M1: the redesign (~$120)
