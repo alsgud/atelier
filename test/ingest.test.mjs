@@ -2,7 +2,8 @@
 // folder becomes a real record only after the owner-side checks, stamped with who wrote it from the folder name.
 // Covers: a good request lands with its actor; forged identity, owner decisions, owner-type events, owner-labelled
 // answers and other projects are refused; links, junctions and hard links to a secret are refused unread; oversize,
-// unknown-field and malformed files get a refusal receipt; the hourly limit. Runs in a throwaway ATELIER_HOME.
+// unknown-field and malformed files get a refusal receipt; card changes stay in scope; the hourly limit. Runs in a
+// throwaway ATELIER_HOME.
 //   node --test test/ingest.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -142,6 +143,30 @@ test('a contract change also files a request card for the lead, both stamped', (
   const reqId = r.ref.split('request ')[1];
   const c = cards.load(reqId).meta;
   assert.deepEqual([c.kind, c.role, c.requested_by, c.actor], ['contract-change', 'lead', 'abcd', 'backend (task abcd)']);
+});
+
+test('card changes: a specialist stops only itself, the lead changes only its own project\'s cards, and the reason names the real role', () => {
+  task('stop', 'alpha', 'backend');
+  task('lc01', 'alpha', 'frontend');
+  task('bt01', 'beta', 'frontend');
+  assert.match(one('stop', { v: 1, kind: 'card', action: 'cancel', task: 'wxyz', why: 'wrong' }).reason, /only stop or cancel its own/);
+  assert.match(one('stop', { v: 1, kind: 'card', action: 'close' }).reason, /only stop or cancel its own/);
+  assert.match(one('stop', { v: 1, kind: 'card', action: 'extend' }).reason, /"action" must be one of/);
+  assert.equal(cards.load('wxyz').meta.status === 'failed', false);
+  const r = one('stop', { v: 1, kind: 'card', action: 'stop' });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual([cards.load('stop').meta.status, cards.load('stop').meta.reason], ['paused', 'stopped by the backend itself']);
+  assert.equal(allEvents().filter(e => e.id === 'stop' && e.type === 'paused').at(-1).by, 'backend (task stop)');
+  assert.match(one('lead-alpha', { v: 1, kind: 'card', action: 'cancel', task: 'bt01', why: 'stale' }).reason, /isn't a task of alpha/);
+  assert.equal(cards.load('bt01').meta.status, 'running');
+  assert.match(one('lead-alpha', { v: 1, kind: 'card', action: 'cancel', task: 'lc01' }).reason, /say why/);
+  const c = one('lead-alpha', { v: 1, kind: 'card', action: 'cancel', task: 'lc01', why: 'replanned', note: 'split in two' });
+  assert.equal(c.ok, true, c.reason);
+  const m = cards.load('lc01').meta;
+  assert.deepEqual([m.status, m.reason, m.cancel_why], ['failed', 'cancelled by the lead (replanned): split in two', 'replanned']);
+  assert.equal(one('lead-alpha', { v: 1, kind: 'card', action: 'resume', task: 'stop' }).ok, true);
+  assert.equal(cards.load('stop').meta.status, 'queued');
+  assert.ok(!allEvents().some(e => /by owner/.test(e.msg || '')), 'nothing reads as the owner\'s');
 });
 
 test('a junction, a link or a hard link to a secret is refused unread', () => {
