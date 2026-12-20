@@ -42,8 +42,24 @@ const starts = id => {
 const lockFile = id => { const d = path.join(home, 'runs', id); fs.mkdirSync(d, { recursive: true }); return path.join(d, 'runner.lock'); };
 const isAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
+// Every runner starts a detached tick as it exits, and nothing says when that tick will run. One left over from an
+// earlier test would start its own runner for the card a test has just queued, and the test's runner would then
+// exit on that lock with nothing logged. So a runner test holds the tick's lock: any tick meanwhile gives up.
+const runnerTest = (name, fn) => test(name, async () => {
+  const lock = path.join(home, 'tick.lock'), mine = `${lock}.test`;
+  fs.writeFileSync(mine, String(process.pid));
+  let held = false;
+  // Linked into place so a tick never reads it half written; a tick already running finishes first.
+  for (let i = 0; i < 300 && !held; i++) {
+    try { fs.linkSync(mine, lock); held = true; } catch { await sleep(200); }
+  }
+  fs.rmSync(mine);
+  assert.ok(held, 'an earlier tick never let go of its lock');
+  try { await fn(); } finally { fs.rmSync(lock, { force: true }); }
+});
+
 before(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-one-runner-'));
+  root =fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-one-runner-'));
   home = path.join(root, 'home');
   repo = path.join(root, 'repo');
   for (const d of ['board', 'runs', 'worktrees', 'lessons', 'foreman']) fs.mkdirSync(path.join(home, d), { recursive: true });
@@ -58,7 +74,7 @@ before(() => {
 
 after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a detached tick may still hold a file */ } });
 
-test('two copies started together: exactly one runs', async () => {
+runnerTest('two copies started together: exactly one runs', async () => {
   // The worktree exists first, as on a resume: otherwise `git worktree add` fails the extra copies by accident.
   card('dup1');
   await exited(start('run', 'dup1'));
@@ -67,7 +83,7 @@ test('two copies started together: exactly one runs', async () => {
   assert.equal(starts('dup1'), 2);
 });
 
-test('a copy started while one is running exits at once and leaves the card alone', async () => {
+runnerTest('a copy started while one is running exits at once and leaves the card alone', async () => {
   card('dup2');
   const first = start('run', 'dup2');
   while (!starts('dup2')) await sleep(100);
@@ -78,7 +94,7 @@ test('a copy started while one is running exits at once and leaves the card alon
   await exited(first);
 });
 
-test('the lock is released when the runner ends, so the task can run again', async () => {
+runnerTest('the lock is released when the runner ends, so the task can run again', async () => {
   card('again');
   await exited(start('run', 'again'));
   assert.equal(fs.existsSync(lockFile('again')), false);
@@ -87,7 +103,7 @@ test('the lock is released when the runner ends, so the task can run again', asy
   assert.equal(starts('again'), 2);
 });
 
-test('a lock left by a dead runner does not block the task', async () => {
+runnerTest('a lock left by a dead runner does not block the task', async () => {
   card('dead');
   const gone = spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
   fs.writeFileSync(lockFile('dead'), gone);
@@ -95,7 +111,7 @@ test('a lock left by a dead runner does not block the task', async () => {
   assert.equal(starts('dead'), 1);
 });
 
-test('a copy that lost its lock stops at the next iteration without touching the card', async () => {
+runnerTest('a copy that lost its lock stops at the next iteration without touching the card', async () => {
   card('lost', { iterations: 5 });
   const runner = start('run', 'lost');
   while (!starts('lost')) await sleep(100);
@@ -105,7 +121,7 @@ test('a copy that lost its lock stops at the next iteration without touching the
   assert.equal(fs.readFileSync(lockFile('lost'), 'utf8'), String(process.pid));
 });
 
-test('a stopped task stays stopped when its late runner finally starts', async () => {
+runnerTest('a stopped task stays stopped when its late runner finally starts', async () => {
   card('late', { status: 'paused', reason: 'stopped by the lead' });
   await exited(start('run', 'late'));
   assert.equal(starts('late'), 0);
