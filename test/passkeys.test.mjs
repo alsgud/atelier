@@ -108,9 +108,6 @@ before(async () => {
   base = `http://127.0.0.1:${port}`;
   const serveStatus = { Web: { [`${HOST}:4443`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } } };
   server = dashboard.serve({ port, tailscale: false, serveStatus });
-  // This process is both server and client: a busy PC can block it past Node's 5 s keep-alive, and the next fetch
-  // then reuses a socket the server just closed (fetch failed: ECONNRESET). A long keep-alive closes that window.
-  server.keepAliveTimeout = 120_000;
   await new Promise(r => server.listening ? r() : server.once('listening', r));
 });
 after(() => {
