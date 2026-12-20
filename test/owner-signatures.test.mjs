@@ -5,7 +5,10 @@
 // over the item acts and appends the signed record; no signature, a signature for another item, an old version, a
 // replayed challenge, an expired one, and plain http are each refused with a plain reason and change nothing; a
 // low-risk action is unchanged (no signature, no record); a signed approval sent without its version acts on the
-// signed version instead of failing after its record is written.
+// signed version instead of failing after its record is written. The grace window: within it a second action from
+// the same session needs no Face ID and writes a 'covered' record naming the signature; another session, an expired
+// window, a changed item, signing out, removing a passkey and a length of 0 each mean Face ID again; changing the
+// length always needs a fresh one; /api/action and /api/overview say graceUntil.
 //   node --test test/owner-signatures.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -145,7 +148,8 @@ test('a valid Face ID over the item acts and appends the signed record', async (
   const faceId = await signed(signWith);
   const r = await act({ ...body, faceId });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(r.body, { ok: true, result: r.body.result });
+  assert.deepEqual(r.body, { ok: true, result: r.body.result, graceUntil: r.body.graceUntil });
+  assert.ok(Date.parse(r.body.graceUntil) > Date.now(), 'a verified Face ID opens this device\'s grace window');
   assert.equal(status(id), 'approved');
   const recs = sigs.records();
   assert.equal(recs.length, 1);
@@ -245,7 +249,7 @@ test('an ask that runs a command needs Face ID; a plain answer and low-risk acti
 
   const q = asks.ask(ALIAS, { kind: 'question', title: 'Which name', todo: 'Pick a name', body: 'A body long enough to pass the rule that every item explains itself to the owner in full, standing alone.' });
   const plainAnswer = await act({ action: 'ask-answer', project: ALIAS, id: q.id, verdict: 'answer', text: 'the short one' });
-  assert.deepEqual(plainAnswer.body, { ok: true, result: 'answered' });
+  assert.deepEqual(plainAnswer.body, { ok: true, result: 'answered', graceUntil: plainAnswer.body.graceUntil });
   const note = await act({ action: 'lead-note', project: ALIAS, text: 'carry on' });
   assert.equal(note.status, 200, JSON.stringify(note.body));
   assert.equal(note.body.needsPasskey, undefined);
@@ -263,4 +267,170 @@ test('a signed approval sent without its version uses the signed one, so it neve
   assert.notEqual(asks.all(ALIAS).find(a => a.id === cmd.id).status, 'open');
   assert.equal(recordCount(), before + 1);
   assert.equal(sigs.records().at(-1).version, r.body.signWith.version);
+});
+
+// ---------- the grace window: one Face ID covers this device's risky approvals for a while ----------
+const signIn = async () => {
+  const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...HTTPS }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
+  return (r.headers.get('set-cookie') || '').split(';')[0];
+};
+const sessionOf = c => ({ id: c.split('=')[1].split('.')[0] });
+const as = c => ({ ...HTTPS, cookie: c });
+// A draft criterion and its approve body with the version the page saw, from the unsigned refusal, sent as the page
+// sends a decision after its Undo hold: asking for the window by name.
+async function draft(name, c = cookie) {
+  const id = criterion(name);
+  const body = { action: 'criterion', project: ALIAS, id, verb: 'approve' };
+  const r = await act(body, as(c));
+  return { id, body: { ...body, version: r.body.signWith.version, useGrace: true }, signWith: r.body.signWith, refusal: r };
+}
+// Opens a window on session c with a fresh Face ID over a new criterion; the opening record.
+async function openWindow(c = cookie) {
+  const d = await draft('opens a window', c);
+  const o = await postTo('/api/passkey/options', { kind: 'action', ...d.signWith }, as(c));
+  const r = await act({ ...d.body, faceId: iphone.get(o.body.challenge) }, as(c));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return sigs.records().at(-1);
+}
+const overview = async c => (await fetch(`${base}/api/overview`, { headers: { cookie: c, ...HTTPS } })).json();
+const setGrace = async minutes => {
+  const body = { action: 'owner-grace', minutes };
+  const r = await act(body);
+  plain(r, 403, 'needs-face-id', /Face ID/);
+  const ok = await act({ ...body, faceId: await signed(r.body.signWith) });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+};
+
+test('inside the window a second risky action needs no Face ID and writes a covered record', async () => {
+  const opening = await openWindow();
+  assert.ok(opening.id && opening.signature, 'the opening record is a real signature with an id');
+  const d = await draft('covered');
+  const before = recordCount();
+  const r = await act(d.body);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(status(d.id), 'approved');
+  assert.equal(Date.parse(r.body.graceUntil), Date.parse(opening.at) + sigs.GRACE_DEFAULT * 60_000);
+  assert.equal(recordCount(), before + 1);
+  const rec = sigs.records().at(-1);
+  assert.deepEqual(rec.covered, { id: opening.id, at: opening.at });
+  for (const k of ['action', 'alias', 'key', 'version']) assert.equal(rec[k], d.signWith[k]);
+  assert.equal(rec.signature, undefined);
+  assert.equal(rec.session, sessionOf(cookie).id);
+  // The page is told too, on the overview.
+  assert.equal((await overview(cookie)).graceUntil, r.body.graceUntil);
+  // Without the version it saw, the page still has to ask (so what goes through is what the owner looked at).
+  const bare = await draft('no version');
+  plain(await act({ action: 'criterion', project: ALIAS, id: bare.id, verb: 'approve', useGrace: true }), 403, 'needs-face-id', /Face ID/);
+  assert.equal(status(bare.id), 'draft');
+});
+
+test('inside the window the page\'s unsigned tap-time probe is still refused, so the decision keeps its Undo', async () => {
+  await openWindow();
+  const d = await draft('probe');
+  const { useGrace, ...probe } = d.body; // what today's page sends at the tap: the version it drew, no Face ID, no flag
+  const before = recordCount();
+  const r = await act(probe);
+  plain(r, 403, 'needs-face-id', /Face ID/);
+  assert.deepEqual(r.body.signWith, d.signWith);
+  assert.ok(Date.parse(r.body.graceUntil) > Date.now(), 'the refusal still says the window is open');
+  assert.equal(status(d.id), 'draft');
+  assert.equal(recordCount(), before);
+  // Sent after the hold, asking for the window, it goes through.
+  assert.equal((await act({ ...probe, useGrace })).status, 200);
+  assert.equal(status(d.id), 'approved');
+});
+
+test('another device still needs its own Face ID while this one has a window open', async () => {
+  await openWindow();
+  const other = await signIn();
+  const d = await draft('other device', other);
+  plain(d.refusal, 403, 'needs-face-id', /Face ID/);
+  plain(await act(d.body, as(other)), 403, 'needs-face-id', /Face ID/);
+  assert.equal(status(d.id), 'draft');
+  assert.equal((await overview(other)).graceUntil, null);
+  assert.equal(d.refusal.body.graceUntil, null);
+});
+
+test('after the window closes a risky action needs Face ID again', async () => {
+  const opening = await openWindow();
+  const d = await draft('after expiry');
+  const realNow = Date.now;
+  let r;
+  try { Date.now = () => Date.parse(opening.at) + sigs.GRACE_DEFAULT * 60_000 + 1000; r = await act(d.body); }
+  finally { Date.now = realNow; }
+  plain(r, 403, 'needs-face-id', /Face ID/);
+  assert.equal(r.body.graceUntil, null);
+  assert.equal(status(d.id), 'draft');
+  assert.equal(sigs.graceUntil(sessionOf(cookie)), null);
+});
+
+test('inside the window an item that changed since the owner saw it is still refused', async () => {
+  await openWindow();
+  const d = await draft('changed in window');
+  const before = recordCount();
+  const r = await act({ ...d.body, version: 'not-the-version-now' });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.equal(r.body.code, 'changed');
+  assert.equal(status(d.id), 'draft');
+  assert.equal(recordCount(), before);
+  // The charter too: a covered approval of an old charter does nothing.
+  const charter = { action: 'charter-approve', project: ALIAS, quote: 'yes', useGrace: true };
+  const seen = (await act({ ...charter, version: 'x' })).body;
+  assert.equal(seen.code, 'changed');
+  assert.equal(project.load(ALIAS).charter?.approvedAt, undefined);
+  assert.equal(recordCount(), before);
+});
+
+test('signing a device out, or removing a passkey, ends its window', async () => {
+  const other = await signIn();
+  await openWindow(other);
+  assert.ok(sigs.graceUntil(sessionOf(other)));
+  const end = await postTo('/api/sessions/end', { id: sessionOf(other).id });
+  assert.equal(end.status, 200, JSON.stringify(end.body));
+  assert.equal(sigs.graceUntil(sessionOf(other)), null);
+
+  // Signing out the other devices ends theirs, and keeps this one's.
+  const third = await signIn();
+  await openWindow(third);
+  await openWindow();
+  assert.equal((await postTo('/api/sessions/end-others', {})).status, 200);
+  assert.equal(sigs.graceUntil(sessionOf(third)), null);
+  assert.ok(sigs.graceUntil(sessionOf(cookie)));
+
+  // Removing a passkey ends every window.
+  const spare = phone();
+  const o = await postTo('/api/passkey/options', { kind: 'register' });
+  assert.equal((await postTo('/api/passkey/register', spare.create(o.body.challenge))).status, 200);
+  assert.equal((await postTo('/api/passkey/remove', { id: spare.id })).status, 200);
+  assert.equal(sigs.graceUntil(sessionOf(cookie)), null);
+  const d = await draft('after remove');
+  plain(await act(d.body), 403, 'needs-face-id', /Face ID/);
+});
+
+test('the window length is a setting; changing it needs a fresh Face ID, and 0 always asks', async () => {
+  await openWindow();
+  // Even inside a window, the length itself is never covered.
+  await setGrace(0);
+  assert.equal(JSON.parse(fs.readFileSync(paths.config, 'utf8')).ownerGraceMinutes, 0);
+  assert.equal(sigs.graceMinutes(), 0);
+  await openWindow();
+  const d = await draft('zero asks');
+  const r = await act(d.body);
+  plain(r, 403, 'needs-face-id', /Face ID/);
+  assert.equal(r.body.graceUntil, null);
+  assert.equal(status(d.id), 'draft');
+  // Out of range is refused before any Face ID is asked for, and changes nothing.
+  for (const minutes of [600, -1, 2.5, 'soon', undefined]) {
+    const bad = await act({ action: 'owner-grace', minutes });
+    plain(bad, 400, 'bad-value', /from 0 \(ask every time\) to 60 minutes/);
+    assert.equal(bad.body.signWith, undefined);
+    assert.ok('graceUntil' in bad.body);
+  }
+  assert.equal(sigs.graceMinutes(), 0);
+  // Back to 5: a Face ID now covers 5 minutes.
+  await setGrace(5);
+  const opening = await openWindow();
+  const ok = await act((await draft('five minutes')).body);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(Date.parse(ok.body.graceUntil), Date.parse(opening.at) + 5 * 60_000);
 });
