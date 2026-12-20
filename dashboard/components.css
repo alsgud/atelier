@@ -409,18 +409,16 @@ p.dock-msg { margin: 0; }
 .is-full .shell-top, .is-full .shell-tabs, .is-full .focus .dock, .is-full .page-head, .is-full .queue { position: relative; top: auto; bottom: auto; }
 
 /* Inbox item types: never only colour, always the icon and the word too. */
-.is-decide { --t: var(--type-decide); --t-soft: var(--type-decide-soft); }
-.is-answer { --t: var(--type-answer); --t-soft: var(--type-answer-soft); }
-.is-review { --t: var(--type-review); --t-soft: var(--type-review-soft); }
-.is-problem { --t: var(--needs); --t-soft: var(--needs-soft); }
-.is-fyi { --t: var(--text-2); --t-soft: var(--type-fyi-soft); }
-/* What kind of item this is and what to do, as one line of type: a dot and the kind in its colour, then the ask.
+/* Kinds are told apart by icon and word, not hue (audit F-29: lilac is active, red needs you or wrong, green is
+   done, nothing else shouts). So every kind is neutral, and only a problem is red. */
+.is-problem { --t: var(--needs); }
+/* What kind of item this is and what to do, as one line of type: a dot and the kind, then the ask.
    It was a tinted card with an icon tile and a side stripe, which read as generated filler. */
 .typebar { margin: 0; max-width: var(--measure); font-size: var(--text-base, 15px); line-height: var(--leading-sm); color: var(--text); }
-.typebar-word { display: inline-flex; align-items: center; gap: var(--space-1-5); margin-right: var(--space-2); color: var(--t); font-weight: var(--weight-semibold); }
+.typebar-word { display: inline-flex; align-items: center; gap: var(--space-1-5); margin-right: var(--space-2); color: var(--t, var(--text-2)); font-weight: var(--weight-semibold); }
 .typebar-word::before { content: ""; width: 7px; height: 7px; border-radius: var(--radius-full); background: currentColor; }
-.qitem-glyph[class*="is-"] { color: var(--t); background: var(--t-soft); border-color: transparent; }
-.qitem .qitem-type { color: var(--t); font-weight: var(--weight-medium); }
+.qitem-glyph.is-problem { color: var(--needs); background: var(--needs-soft); border-color: transparent; }
+.qitem .qitem-type { color: var(--t, var(--text-2)); font-weight: var(--weight-medium); }
 /* The checklist */
 .m-lines { margin: 0; padding-left: 1.4em; display: grid; gap: var(--space-2); max-width: var(--measure); }
 .m-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6, 24px); margin: 0; }
@@ -435,7 +433,7 @@ p.dock-msg { margin: 0; }
 .m-check small { display: block; color: var(--text-2); }
 .m-state { color: var(--text-2); }
 .m-check .is-accepted .m-state { color: var(--done); }
-.m-check .is-ready .m-state { color: var(--type-review); }
+.m-check .is-ready .m-state { color: var(--text); }
 .m-check .is-sent-back .m-state { color: var(--needs); }
 
 /* Where an item comes from: the project's name in its own colour (a hue from its name, app.js hueOf), first in the
