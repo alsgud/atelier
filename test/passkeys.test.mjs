@@ -108,6 +108,7 @@ before(async () => {
   base = `http://127.0.0.1:${port}`;
   const serveStatus = { Web: { [`${HOST}:4443`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } } };
   server = dashboard.serve({ port, tailscale: false, serveStatus });
+  server.keepAliveTimeout = 120_000; // server and client share this process: a busy PC stalls it past the 5 s default, and the next fetch gets ECONNRESET
   await new Promise(r => server.listening ? r() : server.once('listening', r));
 });
 after(() => {
