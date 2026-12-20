@@ -80,6 +80,48 @@ test('the base reaches the bare base repo, the agent clone and the task checkout
   fs.rmSync(path.join(repo, 'uncommitted.txt'));
 });
 
+test("git lets the agent clone and fetch the owner's base repo, and only because of the trust passed to it", () => {
+  const L = ag.layout('proj');
+  const home = path.join(tmp, 'no-config-home');
+  fs.mkdirSync(home, { recursive: true });
+  // Git's own switch for "every repo belongs to someone else", with no config of this PC's to vouch for any.
+  const env = { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_NOSYSTEM: '1', HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home };
+  const run = (...args) => spawnSync('git', args, { cwd: tmp, env, encoding: 'utf8', windowsHide: true });
+  const bare = L.base.replace(/\\/g, '/');
+  const to = path.join(tmp, 'foreign-clone').replace(/\\/g, '/');
+
+  const refused = run('clone', '-q', '--no-checkout', bare, to);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /dubious ownership/);
+  const cloned = run(...ag.trustBase(), 'clone', '-q', '--no-checkout', bare, to);
+  assert.equal(cloned.status, 0, cloned.stderr);
+  // The clone is the agent's own in real life; here the switch makes it foreign too, so vouch for it by name.
+  const own = ['-c', `safe.directory=${to}/.git`, '-c', `safe.directory=${to}`, '-C', to];
+  // Only the clone is refused by git today; fetch carries the same trust in case a later git checks there too.
+  const fetched = run(...own, ...ag.trustBase(), 'fetch', '-q', 'origin');
+  assert.equal(fetched.status, 0, fetched.stderr);
+});
+
+test("every clone and fetch the agent makes, for a task and for the lead, carries that trust", async () => {
+  const { ensureLeadCheckout } = await import('../lib/agentcli.mjs');
+  // git logs each command it runs to the file named in the agent's own global config.
+  const trace = path.join(tmp, 'agent-git-trace.log').replace(/\\/g, '/');
+  const cfg = path.join(agentRoot, 'home', '.gitconfig');
+  write(cfg, `[trace2]\n\tnormalTarget = ${trace}\n`);
+  try {
+    const m = { id: 'tsk3', repo, project: 'traced', base: 'main' };
+    ag.ensureCheckout(m);
+    ag.ensureCheckout(m);
+    ag.syncCheckout(m);
+    ensureLeadCheckout('led', repo);
+    ensureLeadCheckout('led', repo);
+  } finally { fs.rmSync(cfg); }
+  const calls = read(trace).split('\n').filter(l => / start .*git(\.exe)?'? .*\b(clone|fetch) -q\b/.test(l));
+  assert.equal(calls.filter(l => / clone /.test(l)).length, 2, calls.join('\n'));
+  assert.equal(calls.filter(l => / fetch /.test(l)).length, 3, calls.join('\n'));
+  for (const l of calls) assert.match(l, /safe\.directory=\S*\/agent\/base\/\*/);
+});
+
 test("the owner takes the agent's work into refs/agent/<id> and moves its branch forward", () => {
   const wt = ag.checkoutOf(meta);
   const sha = agentCommit(wt, 'work.txt', 'agent work\n', 'agent work');

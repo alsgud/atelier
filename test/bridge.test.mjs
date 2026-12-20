@@ -100,6 +100,26 @@ test("agentPath drops node or git when they sit under the owner's profile", () =
   assert.ok(p.startsWith(path.join(agentRoot, 'tools', 'bin')));
 });
 
+test("the agent account gets Git's cmd folder when git was found in mingw64\\bin", { skip: !win && 'Windows only' }, t => {
+  const git = path.join(root, 'Git'), mingw = path.join(git, 'mingw64', 'bin'), cmd = path.join(git, 'cmd');
+  for (const d of [mingw, cmd]) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'git.exe'), ''); }
+  const bare = path.join(root, 'bare', 'mingw64', 'bin');
+  fs.mkdirSync(bare, { recursive: true });
+  // The fake Git is in TEMP, which is under the profile and would be dropped from Path: move the profile away.
+  const { USERPROFILE, Path } = process.env;
+  t.after(() => Object.assign(process.env, { USERPROFILE, Path }));
+  process.env.USERPROFILE = path.join(root, 'profile');
+  process.env.Path = mingw;
+  const dirs = env => env.Path.split(path.delimiter);
+
+  const agent = dirs(bridge.agentEnv({}, { root: agentRoot, account: 'atelier-agent' }));
+  assert.ok(agent.includes(cmd) && !agent.includes(mingw), agent.join(path.delimiter));
+  const owner = dirs(bridge.agentEnv({}, { root: agentRoot, account: '' }));
+  assert.ok(owner.includes(mingw) && !owner.includes(cmd), 'unchanged without agentAccount');
+  assert.ok(bridge.agentPath(agentRoot).split(path.delimiter).includes(cmd), 'the Path setup publishes is the account one');
+  assert.ok(bridge.agentPath(agentRoot, { git: bare }).split(path.delimiter).includes(bare), 'no cmd\\git.exe: left alone');
+});
+
 test("the runner hands the bridge only the task's own variables", () => {
   const m = { id: 'x1', role: 'backend', project: '', files: 'lib/**' };
   const env = atelierEnv(m, 'D', 'R', 3);
