@@ -315,13 +315,23 @@ function refreshSoon() {
 // POST an action exactly as today: same names and arguments, X-Atelier on every POST.
 async function postRaw(body, keepalive) {
   const r = await fetch('/api/action', { method: 'POST', credentials: 'same-origin', keepalive: !!keepalive, headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body) });
-  return { r, j: await r.json().catch(() => ({ error: 'Something went wrong' })) };
+  const j = await r.json().catch(() => ({ error: 'Something went wrong' }));
+  graceSaw(j);
+  return { r, j };
 }
 async function post(body, opts = {}) {
   let { r, j } = await postRaw(body, opts.keepalive);
+  // Refused for want of Face ID while this device's window is open (the owner already sent this on purpose; it isn't
+  // a probe): send it once more under the window, at the version the server names, with no prompt. A window that
+  // closed meanwhile answers needs-face-id again and falls through to the Face ID below. Its length is never covered.
+  if (r.status === 403 && j.signWith && FACE_AGAIN.has(j.code) && graceOpen() && !body.useGrace && body.action !== 'owner-grace') {
+    ({ r, j } = await postRaw({ ...body, version: body.version ?? j.signWith.version ?? undefined, useGrace: true }, opts.keepalive));
+  }
   // A risky decision the server refused for want of Face ID (nothing was done): confirm it now and send it once more.
   // This is how screens that send at once get Face ID; the Inbox and the task dock sign at the tap (faceFirst).
+  // Sent under a window that has just closed, it lands here too, and simply asks for Face ID as it would have.
   if (r.status === 403 && j.signWith && FACE_AGAIN.has(j.code) && !opts.keepalive && faceOn() && pkCould()) {
+    body = { ...body }; delete body.useGrace;
     const faceId = await faceAssert(j.signWith, body);
     if (faceId) ({ r, j } = await postRaw({ ...body, faceId }));
   }
@@ -350,7 +360,7 @@ async function refresh(wait) {
     try {
       const s = await get(`/api/overview${wait ? '?wait' : ''}`);
       if (wait && busy()) return refreshSoon(); // the owner started typing while we waited
-      state = s; failedAt = 0; lastOk = Date.now();
+      state = s; failedAt = 0; lastOk = Date.now(); graceSaw(s);
       // A new version of the dashboard was installed: reload so the owner always sees the latest.
       if (loadedVersion && state.version && state.version !== loadedVersion && !Inbox.pending()) return location.reload();
       loadedVersion = loadedVersion || state.version;
@@ -1524,6 +1534,24 @@ const FACE_AGAIN = new Set(['needs-face-id', 'face-id-stale', 'face-id-other']);
 const FACE_NUDGE = 'Add Face ID in Settings > Devices, so approvals like this need your phone.';
 const FACE_HTTPS = 'Face ID works only at the dashboard’s secure (https) address. Open that address on your phone to decide this.';
 const faceOn = () => !!state?.passkeys?.length; // this PC has a passkey, so the server wants Face ID on these
+// The grace window (atelier/briefs/grace-window-wire.md; owner, 20 Dec: Face ID every approval is "annoying"): after a
+// Face ID, this device's session needs none for a while. Every /api/action reply and the overview say until when
+// (graceUntil, or null). The page only skips the prompt; the server still decides, so a stale guess just asks again.
+// A few seconds' margin, so a window about to close asks now rather than after the Undo hold.
+let graceUntilMs = 0, graceTimer = null;
+const graceOpen = () => graceUntilMs - Date.now() > 3000;
+function graceSaw(j) {
+  if (!j || !('graceUntil' in j)) return;
+  const was = graceOpen();
+  graceUntilMs = j.graceUntil ? Date.parse(j.graceUntil) || 0 : 0;
+  // Settings > Devices says how long the window lasts: redraw it when that changes or the window closes.
+  clearTimeout(graceTimer);
+  if (graceOpen()) graceTimer = setTimeout(graceRedraw, graceUntilMs - Date.now() - 2900);
+  if (was !== graceOpen()) graceRedraw();
+}
+function graceRedraw() {
+  if (state && /^#\/settings(\?|$)/.test(location.hash) && !new URLSearchParams(location.hash.split('?')[1] || '').get('p') && !document.querySelector('#s-grace:focus')) Settings.show();
+}
 function faceRisky(b, ask) {
   switch (b && b.action) {
     case 'gate-approve': case 'gate-skip': case 'charter-approve': case 'criterion': case 'criteria-approve-all': case 'plan-approve': return true;
@@ -1562,6 +1590,12 @@ async function faceFirst(sent, ask) {
     if (r.ok && !j.error) return { done: true };
     if (!(r.status === 403 && j.signWith && FACE_AGAIN.has(j.code))) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status, code: j.code || '' });
     item = j.signWith;
+  }
+  // This device's window is open: no Face ID at the tap. The decision waits out its Undo as usual and is then sent
+  // asking for the window (useGrace), at the version the probe named; post() asks for Face ID if it closed meanwhile.
+  if (graceOpen()) {
+    const out = list.map((b, k) => k === i ? { ...b, version: b.version ?? item.version ?? undefined, useGrace: true } : b);
+    return { body: Array.isArray(sent) ? out : out[0] };
   }
   const faceId = await faceAssert(item, list[i]);
   if (!faceId) return { body: sent };
@@ -2653,7 +2687,7 @@ async function loadDevs(force) {
     const r = await fetch('/api/sessions', { credentials: 'same-origin', signal: stop.signal });
     if (r.status === 401) { renderLogin(); return; }
     if (!r.ok) devsErr = r.status === 404 ? 'old' : 'fail';
-    else { const j = await r.json(); devs = j.sessions || []; pks = j.passkeys || []; pkHere = !!j.passkeyAvailable && pkCould(); devsErr = ''; }
+    else { const j = await r.json(); devs = j.sessions || []; pks = j.passkeys || []; pkHere = !!j.passkeyAvailable && pkCould(); devsErr = ''; if (Number.isInteger(j.graceMinutes)) graceMin = j.graceMinutes; }
   } catch { devsErr = 'fail'; /* offline, timed out or not JSON; a list already shown stays */ }
   finally { clearTimeout(timer); }
   // Ready ahead, so the tap on "Add Face ID" goes straight to Face ID (see pkWarm).
@@ -2675,9 +2709,35 @@ const devsHtml = () => {
 const pkHtml = () => `<div class="s-pk"><h3 class="s-sub" id="ss-pk-h">Face ID</h3>
   ${pks.length ? `<ul class="s-devs" aria-labelledby="ss-pk-h">${pks.map(k => `<li class="s-dev"><span class="t"><b>${esc(k.label)}</b><span class="s">Added ${esc(longAgo(k.created))} · ${k.lastUsed ? `last used ${esc(longAgo(k.lastUsed))}` : 'not used yet'}</span></span><button class="btn btn-ghost" type="button" data-pk-remove="${esc(k.id)}" aria-label="Remove Face ID ${esc(k.label)}">Remove</button></li>`).join('')}</ul>`
     : `<p class="s-p">${pkHere ? 'No Face ID yet. Add it here and this device signs in with a glance.' : 'No Face ID yet.'}</p>`}
+  ${pks.length && pkHere ? graceHtml() : ''}
   ${pkHere ? `<p class="f-actions"><button class="btn btn-secondary" type="button" data-pk-add>Add Face ID on this device</button></p><p class="field-help">Works within 10 minutes of signing in with your code.</p>`
     : '<p class="field-help">To add Face ID, open the dashboard on your phone at its secure (https) address.</p>'}
 </div>`;
+// How long one Face ID covers this device (the grace window), and, while one is open, one quiet line saying until when.
+// Only where Face ID works (https, a passkey added): elsewhere there is no window to speak of. Changing it asks for
+// Face ID, always (the server never lets a window cover its own length).
+const GRACE_PICKS = [[0, 'Every approval'], [5, 'Once every 5 minutes'], [15, 'Once every 15 minutes'], [30, 'Once every 30 minutes']];
+let graceMin = null; // the length in minutes, once known
+const graceHtml = () => {
+  graceLearn();
+  const picks = graceMin === null || GRACE_PICKS.some(([m]) => m === graceMin) ? GRACE_PICKS : [...GRACE_PICKS, [graceMin, `Once every ${graceMin} minutes`]];
+  const until = graceOpen() ? new Date(graceUntilMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  return `<div class="field s-grace"><label class="field-label" for="s-grace">Ask for Face ID</label>
+    <span class="act-select"><select class="input" id="s-grace" name="grace"${graceMin === null ? ' disabled aria-busy="true"' : ''}>${graceMin === null ? '<option>Reading…</option>' : picks.map(([m, t]) => `<option value="${m}"${m === graceMin ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${I('chevron-down')}</span>
+    ${until ? `<p class="field-help" id="s-grace-until">Face ID covers approvals on this device until <span class="num">${esc(until)}</span>.</p>` : ''}</div>`;
+};
+// The length comes with the devices read once the server sends it (request 7z3c). Until then: an unsigned owner-grace
+// at the default, which the server always refuses while a passkey exists (doing nothing), naming the length as its
+// version. Asked only with a passkey on the server, so it can't change anything. Remove once graceMinutes arrives.
+async function graceLearn() {
+  if (graceMin !== null || graceLearn.busy || !pks.length) return;
+  graceLearn.busy = true;
+  try {
+    const { r, j } = await postRaw({ action: 'owner-grace', minutes: 15 });
+    if (r.status === 403 && j.signWith && /^\d+$/.test(String(j.signWith.version))) { graceMin = Number(j.signWith.version); graceRedraw(); }
+  } catch { /* offline: the control stays Reading, and the next visit asks again */ }
+  finally { graceLearn.busy = false; }
+}
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-pk-add], [data-pk-remove]');
   if (!b) return;
@@ -2950,6 +3010,15 @@ const Settings = (() => {
     if (t.name === 'spread') {
       const on = t.checked, back = () => { t.checked = !on; };
       if (await save(t, { action: 'pace', spread: on }, back)) toastUndo(`Saved. Spread work evenly: ${on ? 'on' : 'off'}`, () => { back(); save(t, { action: 'pace', spread: !on }, () => { t.checked = on; }); });
+      return;
+    }
+    // How long one Face ID lasts: post() asks for Face ID (never covered by a window). No Undo: that would ask again.
+    if (t.name === 'grace') {
+      const m = Number(t.value), was = graceMin, back = () => { t.value = String(was); };
+      if (await save(t, { action: 'owner-grace', minutes: m }, back)) {
+        graceMin = m;
+        toast(m ? `Saved. One Face ID now covers ${m} minutes on this device.` : 'Saved. Face ID is now asked for every approval.');
+      }
       return;
     }
     if (!p) return;
