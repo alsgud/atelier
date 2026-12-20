@@ -313,9 +313,18 @@ function refreshSoon() {
 }
 
 // POST an action exactly as today: same names and arguments, X-Atelier on every POST.
+async function postRaw(body, keepalive) {
+  const r = await fetch('/api/action', { method: 'POST', credentials: 'same-origin', keepalive: !!keepalive, headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body) });
+  return { r, j: await r.json().catch(() => ({ error: 'Something went wrong' })) };
+}
 async function post(body, opts = {}) {
-  const r = await fetch('/api/action', { method: 'POST', credentials: 'same-origin', keepalive: !!opts.keepalive, headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({ error: 'Something went wrong' }));
+  let { r, j } = await postRaw(body, opts.keepalive);
+  // A risky decision the server refused for want of Face ID (nothing was done): confirm it now and send it once more.
+  // This is how screens that send at once get Face ID; the Inbox and the task dock sign at the tap (faceFirst).
+  if (r.status === 403 && j.signWith && FACE_AGAIN.has(j.code) && !opts.keepalive && faceOn() && pkCould()) {
+    const faceId = await faceAssert(j.signWith, body);
+    if (faceId) ({ r, j } = await postRaw({ ...body, faceId }));
+  }
   // code 'changed' or 'gone' (409): the item isn't what the owner saw any more, and nothing was done.
   if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status, code: j.code || '' });
   return j.result ?? true;
@@ -325,7 +334,7 @@ async function post(body, opts = {}) {
 async function act(body, done = 'Done') {
   try {
     const r = await post(body);
-    toast(done);
+    toast(faceRisky(body) && !faceOn() ? `${done}. ${FACE_NUDGE}` : done);
     await refresh();
     return r;
   } catch (e) {
@@ -1089,7 +1098,11 @@ const Inbox = (() => {
       : `<a class="btn btn-ghost" href="${esc(d.ghostHref || '#/inbox')}">${esc(d.ghost)}</a>`;
     const msg = offline ? `<span class="dock-hint" style="white-space:normal">Waiting for Atelier to answer; decide once it’s back.</span>`
       : d.hint ? `<span class="dock-hint">${esc(d.hint)}</span>` : d.note ? `<span class="dock-hint"><span class="kbd">Ctrl</span><span class="kbd">↵</span> to send</span>` : '';
-    return `<div class="dock" aria-label="Your decision" role="group"${vt('dock')}>${field ? `<div class="field">${field}${err}</div>` : ''}<div class="dock-row">${primary}${second}${ghost}${msg}</div></div>`;
+    // Face ID: what went wrong at the last tap, or (no passkey on this PC yet) a quiet pointer to adding one.
+    const risky = !!d.send && ['primary', 'secondary'].some(w => (w === 'primary' ? d.primary : d.secondary) && [].concat(d.send(w, '', '')).some(b => faceRisky(b, x.q.ask)));
+    const face = S.faceErr && S.faceErr.id === x.id ? `<p class="dock-msg is-error" role="alert">${I('alert')}<span>${esc(S.faceErr.text)}</span></p>`
+      : risky && !faceOn() && !offline ? `<p class="dock-face">Add Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>, so approvals like this need your phone.</p>` : '';
+    return `<div class="dock" aria-label="Your decision" role="group"${vt('dock')}>${field ? `<div class="field">${field}${err}</div>` : ''}<div class="dock-row">${primary}${second}${ghost}${msg}</div>${face}</div>`;
   }
   function head() {
     const C = counts(), L = list(), n = C ? C.waiting : 0, u = C ? C.needsNow : 0;
@@ -1238,7 +1251,26 @@ const Inbox = (() => {
     deciding = true;
     // The item's version goes with the decision: the server refuses it if the item changed since it was drawn.
     const v = x.q.version, stamp = b => v === undefined ? b : { ...b, version: v };
-    const sent = d.send(which, note, S.choice), body = Array.isArray(sent) ? sent.map(stamp) : stamp(sent);
+    const sent = d.send(which, note, S.choice);
+    let body = Array.isArray(sent) ? sent.map(stamp) : stamp(sent), done = false;
+    // A risky decision asks for Face ID here, from the tap; the button stays as it is meanwhile.
+    S.faceErr = null;
+    if ((Array.isArray(body) ? body : [body]).some(b => faceRisky(b, x.q.ask)) && faceOn()) {
+      const btn = document.querySelector(`.dock [data-act="${which}"]`);
+      document.querySelectorAll('.dock [data-act]').forEach(b => { b.disabled = true; });
+      btn?.setAttribute('aria-busy', 'true');
+      try { ({ body, done } = await faceFirst(body, x.q.ask)); }
+      catch (e) {
+        deciding = false;
+        if (!S.active || S.open !== x.id) return;
+        S.faceErr = { id: x.id, text: e.code === 'changed' || e.code === 'gone' ? (e.code === 'gone' ? e.message : 'This item changed since you opened it. Look at it again: nothing was done.') : e.message };
+        S.dock = 'ready'; render();
+        if (e.status === 409) refresh(true).catch(() => {}).then(() => { if (S.active && S.open === x.id) { sync(); render(true); renderChrome(); } });
+        document.querySelector(`.dock [data-act="${which}"]`)?.focus();
+        return;
+      }
+      if (!S.active || S.open !== x.id) { deciding = false; if (done) refresh().catch(() => {}); return; }
+    }
     S.which = which; S.dock = 'sent'; render();
     document.querySelector(`.qitem[data-id="${CSS.escape(x.id)}"]`)?.classList.add('is-done');
     await wait(tok('--dur-hold') || 560);
@@ -1246,10 +1278,10 @@ const Inbox = (() => {
     let next;
     await transition(list().length === 1 ? 'zero' : 'decide', () => {
       const L = list(), i = L.findIndex(y => y.id === x.id);
-      S.hidden.set(x.id, { x, i, body, r, committed: false, project: x.project, needs: x.needs });
+      S.hidden.set(x.id, { x, i, body, r, committed: done, project: x.project, needs: x.needs });
       S.ghost = null;
       S.items = S.items.filter(y => y.id !== x.id);
-      S.decided.unshift({ what: r.log, project: x.project, age: 'now', id: x.id });
+      S.decided.unshift({ what: r.log, project: x.project, age: 'now', id: x.id, committed: done });
       const L2 = list();
       S.open = (L2[i] || L2[0] || {}).id || null; S.dock = 'ready'; S.note = ''; S.which = ''; S.choice = '';
       next = L2.find(y => y.id === S.open);
@@ -1260,6 +1292,8 @@ const Inbox = (() => {
     deciding = false;
     // Left the Inbox during the hold: no Undo toast on another screen; the decision goes now, as leaving sends it.
     if (!S.active) { commit(); return; }
+    // Already done at the tap (this PC had no passkey after all): nothing to undo.
+    if (done) { refresh().catch(() => {}); showToast(next ? `${r.toast} Next: ${next.title}` : `${r.toast} That was the last one.`); focusTitle(); return; }
     last = x.id;
     showToast(next ? `${r.toast} Next: ${next.title}` : `${r.toast} That was the last one.`, { undo: true });
     focusTitle();
@@ -1441,7 +1475,16 @@ async function pkTake(kind) {
   return o;
 }
 // What the device itself said, in words. iOS says NotAllowedError both for "cancelled" and "timed out".
+// kind 'approved' | 'sent': a decision's Face ID, saying that nothing was done.
 function pkPhoneError(e, kind) {
+  if (kind === 'approved' || kind === 'sent') {
+    switch (e && e.name) {
+      case 'NotAllowedError': case 'AbortError': return `Face ID was cancelled, so nothing was ${kind}.`;
+      case 'SecurityError': return `This address can’t use Face ID, so nothing was ${kind}. Open the dashboard at its secure (https) address.`;
+      case 'NotSupportedError': return `This browser can’t use Face ID passkeys, so nothing was ${kind}. Use the phone you added Face ID on.`;
+      default: return `Face ID didn’t work this time, so nothing was ${kind}. Try again.`;
+    }
+  }
   switch (e && e.name) {
     case 'NotAllowedError': return kind === 'register' ? 'Face ID was cancelled, so nothing was added.' : 'Face ID was cancelled. Tap Sign in with Face ID to try again, or use your code below.';
     case 'InvalidStateError': return 'This device already has Face ID for Atelier. Next time, sign in with it.';
@@ -1451,20 +1494,79 @@ function pkPhoneError(e, kind) {
     default: return 'Face ID didn’t work this time. Try again, or sign in with your code.';
   }
 }
-// Sign in with a passkey: true when this device now has a session.
-async function pkSignIn() {
-  const o = await pkTake('signin');
-  if (!o.credentialIds?.length) throw new Error('No Face ID is set up for Atelier yet. Sign in with your code below, then add it in Settings > Devices.');
+// Face ID over one challenge (sign-in or a decision): get()'s reply as the server reads it, base64url.
+async function pkGet(o, kind) {
   let cred;
   try {
     cred = await navigator.credentials.get({ publicKey: {
       challenge: unb64u(o.challenge), rpId: o.rpId, userVerification: 'required', timeout: 120000,
       allowCredentials: o.credentialIds.map(id => ({ type: 'public-key', id: unb64u(id) })),
     } });
-  } catch (e) { throw new Error(pkPhoneError(e, 'signin')); }
+  } catch (e) { throw new Error(pkPhoneError(e, kind)); }
   const r = cred.response;
-  await pkPost('signin', { challenge: o.challenge, credentialId: cred.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature) });
+  return { challenge: o.challenge, credentialId: cred.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature) };
+}
+// Sign in with a passkey: true when this device now has a session.
+async function pkSignIn() {
+  const o = await pkTake('signin');
+  if (!o.credentialIds?.length) throw new Error('No Face ID is set up for Atelier yet. Sign in with your code below, then add it in Settings > Devices.');
+  await pkPost('signin', await pkGet(o, 'signin'));
   return true;
+}
+
+// ---------- Face ID on risky decisions (R-23 stage 3; the wire format is in lib/owner-signatures.mjs) ----------
+// Gates, merges, the charter, criteria, plans and asks that run a command need the owner's Face ID over exactly that
+// item at exactly the version they saw; plain answers, pace and dials don't. The server decides which (signedItem() in
+// lib/dashboard.mjs) and names the item to sign (`signWith`) whenever it refuses an unsigned one, doing nothing.
+// faceRisky() is the page's guess, used only to ask early and for the "add Face ID" note: where the guess is wrong,
+// post() still signs whatever the server refuses, and faceFirst() treats a done reply as done.
+const FACE_AGAIN = new Set(['needs-face-id', 'face-id-stale', 'face-id-other']);
+const FACE_NUDGE = 'Add Face ID in Settings > Devices, so approvals like this need your phone.';
+const FACE_HTTPS = 'Face ID works only at the dashboard’s secure (https) address. Open that address on your phone to decide this.';
+const faceOn = () => !!state?.passkeys?.length; // this PC has a passkey, so the server wants Face ID on these
+function faceRisky(b, ask) {
+  switch (b && b.action) {
+    case 'gate-approve': case 'gate-skip': case 'charter-approve': case 'criterion': case 'criteria-approve-all': case 'plan-approve': return true;
+    case 'gate-reopen': return b.verdict !== 'keep';
+    case 'ask-answer': return !!ask && !ask.reply && !!(ask.run || (b.verdict === 'approve' && ask.plans?.length));
+    default: return false;
+  }
+}
+// "nothing was approved" for a yes, "nothing was sent" for a no or a reopen.
+const faceWord = b => (['gate-approve', 'charter-approve', 'criteria-approve-all', 'plan-approve'].includes(b.action) || (b.action === 'criterion' && ['accept', 'approve'].includes(b.verb)) || (b.action === 'ask-answer' && b.verdict === 'approve')) ? 'approved' : 'sent';
+// A one-use challenge over the item, then Face ID: the assertion to send with the action, or null when this PC has no
+// passkey after all (the server then does it on the session and says so).
+async function faceAssert(item, body) {
+  let o;
+  try { o = await pkPost('options', { kind: 'action', action: item.action, alias: item.alias, key: item.key, version: item.version }); }
+  catch (e) { throw new Error(e.status === 400 && /https/.test(e.message) ? FACE_HTTPS : e.message === PK_OFFLINE ? `Couldn’t reach Atelier, so nothing was ${faceWord(body)}. Try again.` : e.message); }
+  if (!o.credentialIds?.length) return null;
+  return pkGet(o, faceWord(body));
+}
+// At the tap, for decisions that wait out an Undo window before they're sent: Face ID now, from the tap, not seconds
+// later. The unsigned decision goes first: with a passkey on this PC the server always refuses it, changing nothing,
+// and says exactly which item and version to sign, or that the item changed since it was drawn (409). Adopting the
+// lead's charter draft (save, then approve) can't be asked that way before the save, so its approval is named here:
+// the charter as saved, at the version the owner read.
+// -> { body } (signed, or as it was) | { done: true } (no passkey after all: the server did it then). Throws plain words.
+async function faceFirst(sent, ask) {
+  const list = Array.isArray(sent) ? sent : [sent];
+  const i = list.findIndex(b => faceRisky(b, ask));
+  if (i < 0 || !faceOn()) return { body: sent };
+  if (!pkCould()) throw new Error(FACE_HTTPS);
+  let item;
+  if (i > 0 && list[i].action === 'charter-approve') item = { action: 'charter-approve', alias: list[i].project, key: 'charter', version: list[i].version ?? null };
+  else {
+    let r, j;
+    try { ({ r, j } = await postRaw(list[i])); } catch { throw new Error(`Couldn’t reach Atelier, so nothing was ${faceWord(list[i])}. Try again.`); }
+    if (r.ok && !j.error) return { done: true };
+    if (!(r.status === 403 && j.signWith && FACE_AGAIN.has(j.code))) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status, code: j.code || '' });
+    item = j.signWith;
+  }
+  const faceId = await faceAssert(item, list[i]);
+  if (!faceId) return { body: sent };
+  const out = list.map((b, k) => k === i ? { ...b, faceId } : b);
+  return { body: Array.isArray(sent) ? out : out[0] };
 }
 // Add a passkey for this device (needs a sign-in at most 10 minutes old; the server says so if not).
 async function pkAdd(label) {
@@ -3583,7 +3685,7 @@ const Task = (() => {
       <textarea class="input" id="t-own" rows="1" placeholder="${v.t.ask?.options?.length ? 'Or write your own answer' : 'Your answer'}" aria-describedby="t-msg"></textarea>
       <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg hidden></span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Send answer</button></div></form>`
     : `<form class="dock t-dock" aria-label="Approve the plan" data-dock="plan">
-      <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg>Up to ${v.of} tries${v.limit ? ` · at most ${money(v.limit)}` : ''}</span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Approve plan</button></div></form>`;
+      <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg>Up to ${v.of} tries${v.limit ? ` · at most ${money(v.limit)}` : ''}</span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Approve plan</button></div>${faceOn() ? '' : '<p class="dock-face">Add Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>, so approvals like this need your phone.</p>'}</form>`;
 
   // ── Shown working (R18): pictures large, the recording first; the run log under it ──
   function proof(v) {
@@ -3759,7 +3861,7 @@ const Task = (() => {
   // ── The dock: answer or approve at once, with Undo while the toast shows (UX-10); then it goes to Atelier ──
   let pend = null; // { body, timer } inside its Undo window
   function commit(opts = {}) {
-    if (!pend) return;
+    if (!pend || pend.face) return; // face: Face ID still open at the tap, nothing to send yet
     const { body, form } = pend; pend = null;
     form?.removeAttribute('data-hold');
     post(body, opts).then(() => { if (!opts.keepalive) refresh().catch(() => {}); }).catch(e => {
@@ -3809,11 +3911,25 @@ const Task = (() => {
       body = { action: 'plan-approve', id }; said = `Approved. The ${seen.get(id)?.meta.role || 'builder'} starts within a minute.`; done = 'Approved the plan.';
       msg.dataset.was = msg.textContent;
     }
-    form.classList.add('is-sent'); form.setAttribute('data-hold', '');
-    go.hidden = true; own?.setAttribute('disabled', ''); own?.removeAttribute('aria-invalid');
-    msg.hidden = false; msg.className = 'dock-msg is-done'; msg.innerHTML = `${I('check')}${esc(said)}`;
-    pend = { body, form };
-    toastUndo(done);
+    const hold = (b, sentAlready) => {
+      form.classList.add('is-sent'); form.setAttribute('data-hold', '');
+      go.hidden = true; own?.setAttribute('disabled', ''); own?.removeAttribute('aria-invalid');
+      msg.hidden = false; msg.className = 'dock-msg is-done'; msg.innerHTML = `${I('check')}${esc(said)}`;
+      form.querySelector('.dock-face')?.remove();
+      // Done at the tap already (no passkey on this PC after all): nothing to undo.
+      if (sentAlready) { toast(done); refresh().catch(() => {}); return; }
+      pend = { body: b, form };
+      toastUndo(done);
+    };
+    if (!faceRisky(body) || !faceOn()) return hold(body);
+    // Approving a plan asks for Face ID now, from the tap; the button stays as it is meanwhile.
+    pend = { body: null, form, face: true };
+    go.disabled = true; go.setAttribute('aria-busy', 'true');
+    faceFirst(body).then(({ body: b, done: d }) => { pend = null; go.disabled = false; go.removeAttribute('aria-busy'); hold(b, d); }, e => {
+      pend = null; go.disabled = false; go.removeAttribute('aria-busy');
+      reset(form, e.status === 409 ? 'This plan changed since you opened it. Look at it again: nothing was approved.' : e.message);
+      if (e.status === 409) refresh().catch(() => {});
+    });
   });
   document.addEventListener('input', e => {
     if (e.target.id === 't-own' || e.target.name === 't-ans') { const msg = document.querySelector('.task [data-dock] [data-msg].is-error'); if (msg) { msg.hidden = true; msg.className = 'dock-msg'; $('t-own')?.removeAttribute('aria-invalid'); } }

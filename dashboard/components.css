@@ -284,6 +284,10 @@ textarea.input { min-height: 64px; display: block; }
 .dock-msg.is-done { color: var(--done); }
 .dock-hint { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-3); white-space: nowrap; }
 .dock.is-sent { background: var(--done-soft); border-color: transparent; box-shadow: none; }
+/* Face ID on a risky decision: what went wrong at the last tap, or the quiet note that no passkey is set up yet. */
+p.dock-msg { margin: 0; }
+.dock-msg > .icon { flex: none; }
+.dock-face { margin: 0; padding: 0 var(--space-1); font-size: var(--text-xs); line-height: var(--leading-sm); color: var(--text-2); }
 
 /* ── Toast ────────────────────────────────────────────────────────── */
 /* The toast never covers a dock button or a tab. With a decision dock on screen it anchors to the dock:
