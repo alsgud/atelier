@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, resolveRepo, repoAlias, runDir } from '../lib/home.mjs';
+import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, resolveRepo, repoAlias, runDir, AGENT, AGENT_HOME } from '../lib/home.mjs';
 import * as cards from '../lib/card.mjs';
 import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
@@ -101,6 +102,7 @@ try {
 }
 
 async function main() {
+  if (AGENT) return agentMain();
   switch (cmd) {
     case 'init': return init();
     case 'repo': return repo();
@@ -185,9 +187,159 @@ async function main() {
     }
     case 'statusline': return statusline();
     case 'stt': return sttCmd(args[0] || 'status');
+    case 'view': {
+      // The agents' read-only snapshot (lib/view.mjs). The tick and ingest refresh it; this is the by-hand way.
+      const { publish, defaultDir } = await import('../lib/view.mjs');
+      const r = publish(typeof flags.dir === 'string' ? flags.dir : defaultDir());
+      return console.log(`view at ${r.dir}: ${r.files} files (${r.wrote} written, ${r.removed} removed)`);
+    }
     case undefined: case 'help': case '--help': case '-h': return console.log(HELP);
     default: throw new Error(`unknown command "${cmd}"\n\n${HELP}`);
   }
+}
+
+// ---------- agent mode (ATELIER_AGENT=1; docs/agent-account-design.md sections 1, 2 and 6, step 2) ----------
+// Under the agent account, agent-run code can't write ~/.atelier, and must not try: what an agent wants to tell
+// Atelier goes as one small file in its run's out\ folder, which the owner side checks, stamps with who really wrote
+// it (from the folder, never the file) and only then records (lib/ingest.mjs). Reads come from the owner's snapshot
+// in view\ (HOME is that folder in agent mode). Everything else, every owner decision and admin command, is
+// refused. It is an allowlist: a command not named here is refused, so a new command is owner-only until someone
+// decides how agents use it. The scheduler never runs here (lib/home.mjs sets ATELIER_NO_TICK).
+async function agentMain() {
+  const [a0, a1] = args;
+  const read = {
+    list: 1, ls: 1, board: 1, roles: 1, show: 1, digest: 1, messages: 1, asks: 1, tools: 1, guard: 1, verify: 1, mcp: 1, help: 1, '--help': 1, '-h': 1,
+    events: !flags.mark, // the seen marks are owner state today; reading is fine
+    criteria: !a1 || a1 === 'list', checklist: !a1, project: a0 === 'status', limits: !a0, charter: a1 === 'status',
+    audit: a1 === 'findings', screen: !a0,
+  };
+  if (cmd === undefined || read[cmd] === 1 || read[cmd] === true) {
+    if (cmd === undefined || ['help', '--help', '-h'].includes(cmd)) return console.log(HELP);
+    return agentRead();
+  }
+  const drops = { request: agentRequest, msg: agentMsg, answer: agentAnswer, stop: () => agentCard('stop'), cancel: () => agentCard('cancel'), close: () => agentCard('close'), resume: () => agentCard('resume'), retry: () => agentCard('resume') };
+  if (cmd === 'ask' && a1 !== 'reply' && a1 !== 'withdraw') return agentAsk();
+  if (drops[cmd]) return drops[cmd]();
+  throw new Error(`"atelier ${[cmd, ...args.slice(0, 2)].join(' ')}" needs the owner: ask from the Inbox (atelier ask, or atelier gate|criteria ... request), or ask the lead (atelier request --to lead "...").`);
+}
+
+// The read commands run as the owner's do, against the view.
+async function agentRead() {
+  switch (cmd) {
+    case 'list': case 'ls': return list();
+    case 'board': return board(args[0]);
+    case 'roles': return console.log(project.roles().map(r => `${r.padEnd(14)} ${project.roleTemplate(r).title} — owns ${project.roleTemplate(r).owns.join(', ') || 'nothing'}`).join('\n'));
+    case 'show': return show(need(0, 'id'));
+    case 'digest': return digest();
+    case 'messages': return messagesCmd();
+    case 'asks': return asksCmd();
+    case 'tools': return console.log(toolkit.describe());
+    case 'guard': return guardHook();
+    case 'verify': return verify(need(0, 'design|contracts'));
+    case 'mcp': return mcpCmd();
+    case 'events': return printEvents();
+    case 'criteria': return criteriaCmd();
+    case 'checklist': return checklistCmd();
+    case 'project': return projectCmd();
+    case 'limits': return console.log(limits.describe());
+    case 'charter': return charterCmd();
+    case 'audit': return auditCmd();
+    case 'screen': return screenCmd();
+  }
+}
+
+// Whose run folder this process writes into. A task's is its id; the lead's is lead-<project>. These variables
+// only pick the folder: whoever writes into a folder is stamped as that folder's owner, so naming another changes
+// nothing the agent could gain (design section 2, "Accepted risk").
+function agentRun(alias = '') {
+  const task = process.env.ATELIER_TASK || '';
+  const lead = process.env.ATELIER_ROLE === 'lead' ? process.env.ATELIER_PROJECT || alias : '';
+  const id = task || (lead ? `lead-${lead}` : '');
+  if (!id) throw new Error('can\'t tell whose run this is. In agent mode Atelier needs ATELIER_TASK (a task) or ATELIER_ROLE=lead with ATELIER_PROJECT (a lead); the runner sets them.');
+  if (!/^[A-Za-z0-9_]{1,40}$/.test(id) && !/^lead-[\w-]{1,60}$/.test(id)) throw new Error(`"${id}" isn't a task id or lead folder Atelier knows.`);
+  return path.join(AGENT_HOME, 'runs', id);
+}
+
+// Write one drop (temp file, then rename, so ingest never reads half of one), then wait up to 10 seconds for its
+// receipt. ok: print what happened. Refused: the reason, as an error. Nothing back: it is queued, not lost.
+function sendDrop(body, said, { alias = '' } = {}) {
+  const dir = agentRun(alias);
+  const out = path.join(dir, 'out');
+  fs.mkdirSync(out, { recursive: true });
+  const name = `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(4).toString('hex')}.json`;
+  const tmp = path.join(out, `${name}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify({ v: 1, ...body, wrote: new Date().toISOString() }));
+  renameRetry(tmp, path.join(out, name));
+  const receipt = path.join(dir, 'receipts', name);
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (const until = Date.now() + 10_000; Date.now() < until; Atomics.wait(pause, 0, 0, 100)) {
+    const r = readJson(receipt, null);
+    if (!r) continue;
+    if (!r.ok) throw new Error(r.reason || 'Refused.');
+    return console.log(said(r.ref));
+  }
+  console.log('Queued; it reaches the board within a minute.');
+}
+
+// Only fields with something in them go in a drop: ingest refuses unknown fields, and an empty one says nothing.
+function filled(o) {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length) && v !== false));
+}
+// A function, not a const: the command runs while this file is still loading (see cancel()).
+function flagText(k) { return typeof flags[k] === 'string' ? flags[k] : ''; }
+
+function agentRequest() {
+  const to = flags.to;
+  const text = args.join(' ') || flagText('text');
+  if (typeof to !== 'string' || !text) throw new Error('usage: atelier request --to <role> "<what you need, why, and what done looks like>"');
+  const own = process.env.ATELIER_TASK || '';
+  if (typeof flags.from === 'string' && flags.from !== own) throw new Error('--from can\'t name another task: Atelier knows who is asking from your run folder. Leave it out.');
+  // The request's own kind (say, contract-change) travels as "type": "kind" is the drop's.
+  sendDrop(filled({ kind: 'request', to, text, type: flagText('kind') }), ref => `Sent to ${to === 'lead' ? 'the lead' : `the ${to}`} (request ${ref}). Keep working on anything that doesn't depend on it.`, { alias: flagText('project') });
+}
+
+function agentMsg() {
+  const text = args.join(' ');
+  if (typeof flags.to !== 'string' || !text) throw new Error('usage: atelier msg --to <task-id|role> --type question|discovery|contract-change "<short message>"');
+  const type = flagText('type') || 'question';
+  sendDrop({ kind: 'msg', to: flags.to, type, text }, ref => `Sent ${ref} to ${flags.to}${type === 'contract-change' ? ', and to the lead as a contract-change request' : ''}. It's information for them, not an instruction; keep working.`, { alias: flagText('project') });
+}
+
+function agentAnswer() {
+  const id = need(0, 'id');
+  const text = args.slice(1).join(' ') || flagText('text');
+  if (!text) throw new Error('usage: atelier answer <id> "<text>"');
+  sendDrop({ kind: 'answer', task: id, text }, () => `Answer sent to ${id}, labelled as the lead's; the agent reads it next iteration.`);
+}
+
+function agentCard(action) {
+  const id = need(0, 'id');
+  const why = flagText('why');
+  const note = action === 'close' ? args.slice(1).join(' ') : flagText('note');
+  const done = { stop: 'Stopped', cancel: 'Cancelled', close: 'Closed', resume: 'Queued' }[action];
+  sendDrop(filled({ kind: 'card', action, task: id, why, note }), () => `${done} ${id}.`);
+}
+
+// The lead's ask. Never --run: only the owner adds a command. Attachments must be files in the lead's own run
+// folder, named relative to it, because the owner side reads them only from there (lib/ingest.mjs readUnder).
+function agentAsk() {
+  const [alias, type, ...words] = args;
+  if (!alias || !type) throw new Error('usage: atelier ask <alias> approval|question|feedback|update "<title>" [--body "..." | --body-file f] --do "<what you need from the owner>" [--options "A | B"] [--recommend "A"] [--attach "a.png=What it shows | ..."] [--link url] [--plans id,id] [--lines C-n]');
+  if (flags.run) throw new Error('only the owner can add a command to run. Describe what to run in --body, and the owner adds it from the Inbox.');
+  const dir = agentRun(alias);
+  const evidence = asks.attachList(flagText('attach')).map(e => {
+    const [file, ...cap] = e.split('=');
+    const rel = path.relative(dir, path.resolve(dir, file.trim()));
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`attach files from your run folder (${dir}): copy ${file.trim()} there first.`);
+    return [rel, ...cap].join('=');
+  });
+  const list = v => v.split(',').map(s => s.trim()).filter(Boolean);
+  const body = flagText('body-file') ? fs.readFileSync(flagText('body-file'), 'utf8') : flagText('body');
+  sendDrop(filled({
+    kind: 'ask', type, title: words.join(' ') || flagText('title'), body, todo: flagText('do'),
+    options: flagText('options').split(/\s*\|\s*/).filter(Boolean), recommend: flagText('recommend'), links: list(flagText('link')),
+    plans: list(flagText('plans')), lines: list(flagText('lines')), separate: !!flags.separate, evidence, task: flagText('task'),
+  }), ref => `Sent ${ref} to the owner's Inbox. Their answer arrives on your watch as ask-answered; keep working on what doesn't depend on it.`, { alias });
 }
 
 function init() {
