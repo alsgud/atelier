@@ -1,6 +1,6 @@
 // Settings' "Agents' account" line (agent-account design, step 9): lib/dashboard.mjs agentAccountState(), the one
 // state the overview sends. Covers each state the line can say: not set up, set up but off, on and signed in, on and
-// never signed in, and expired (a "not signed in" failure after the last sign-in, cleared by signing in again).
+// never signed in, and expired (found signed out after the last sign-in, cleared by signing in again).
 // Also: the sign-in file is only stat'ed, never read, and with agentAccount unset nothing reads the agent's folders.
 // Throwaway ATELIER_HOME and agentRoot; nothing starts an agent.
 //   node --test test/agent-account-settings.test.mjs   (drafted in runs/6db5/tools; ATELIER_PKG points at the checkout)
@@ -23,7 +23,7 @@ const AGENT = path.join(root, 'agent');
 const signin = path.join(AGENT, 'home', 'claude', '.credentials.json');
 const credFile = path.join(process.env.ATELIER_HOME, 'agent-account.xml');
 const cfg = extra => writeJson(paths.config, { agentRoot: AGENT, ...extra });
-const failedEv = (msg, ts) => ({ type: 'failed', msg, ts: new Date(ts).toISOString() });
+const signinState = path.join(process.env.ATELIER_HOME, 'agent-signin.json'); // what the runner writes (inbox.SIGNIN_STATE)
 
 before(() => { ensureHome?.(); fs.mkdirSync(path.dirname(signin), { recursive: true }); });
 
@@ -32,46 +32,54 @@ test('agentAccount unset: none before setup, ready after, and the agent folders 
   assert.equal(dash.agentAccountState().state, 'none');
   fs.writeFileSync(credFile, '<saved password>');
   fs.writeFileSync(signin, '{}');
-  const s = dash.agentAccountState([failedEv('Claude Code CLI is not signed in. Run: claude auth login', Date.now())]);
+  writeJson(signinState, { since: new Date(Date.now() + 60e3).toISOString(), task: 't1' });
+  const s = dash.agentAccountState();
   assert.deepEqual(Object.keys(s).sort(), ['canSwitch', 'running', 'state']);
   assert.equal(s.state, 'ready');
   fs.rmSync(signin);
+  fs.rmSync(signinState);
+});
+
+test('a switch-over waiting for running tasks says since when', () => {
+  const since = new Date().toISOString();
+  cfg({ agentAccountPending: since });
+  assert.equal(dash.agentAccountState().switching, since);
+  cfg({});
+  assert.equal('switching' in dash.agentAccountState(), false);
 });
 
 test('agentAccount on: signed-out with no sign-in file, signed-in once there is one', () => {
   cfg({ agentAccount: 'atelier-agent' });
-  let s = dash.agentAccountState([]);
+  let s = dash.agentAccountState();
   assert.equal(s.state, 'signed-out');
   assert.equal(s.account, 'atelier-agent');
   fs.writeFileSync(signin, '{}');
-  s = dash.agentAccountState([]);
+  s = dash.agentAccountState();
   assert.equal(s.state, 'signed-in');
   assert.ok(Date.parse(s.signedAt) > 0);
 });
 
-test('expired: a "not signed in" failure after the last sign-in; signing in again clears it', () => {
+test('expired: a run found it signed out after the last sign-in; signing in again clears it', () => {
   cfg({ agentAccount: 'atelier-agent' });
   const old = Date.now() - 60 * 60e3;
   fs.utimesSync(signin, new Date(old), new Date(old));
-  const ts = Date.now() - 10 * 60e3;
-  const recent = [failedEv('some other failure', ts), failedEv('Claude Code CLI is not signed in. Run: claude auth login', ts)];
-  let s = dash.agentAccountState(recent);
+  const since = new Date(Date.now() - 10 * 60e3).toISOString();
+  writeJson(signinState, { since, task: 't1' });
+  let s = dash.agentAccountState();
   assert.equal(s.state, 'expired');
-  assert.equal(s.since, new Date(ts).toISOString());
-  // A failure from before the last sign-in is history, not an expiry.
+  assert.equal(s.since, since);
+  // One from before the last sign-in is history, not an expiry.
   fs.utimesSync(signin, new Date(), new Date());
-  s = dash.agentAccountState(recent);
+  s = dash.agentAccountState();
   assert.equal(s.state, 'signed-in');
-  // Other failures never read as a sign-in problem.
-  fs.utimesSync(signin, new Date(old), new Date(old));
-  assert.equal(dash.agentAccountState([failedEv('check failed', ts)]).state, 'signed-in');
+  fs.rmSync(signinState);
 });
 
 test('the sign-in file is never opened, only stat\'ed', () => {
   cfg({ agentAccount: 'atelier-agent' });
   const real = fs.readFileSync, opened = [];
   fs.readFileSync = (f, ...r) => { if (String(f).toLowerCase().includes('.credentials')) opened.push(f); return real(f, ...r); };
-  try { dash.agentAccountState([]); } finally { fs.readFileSync = real; }
+  try { dash.agentAccountState(); } finally { fs.readFileSync = real; }
   assert.deepEqual(opened, []);
 });
 
@@ -126,6 +134,7 @@ test('switching over: owner.setAgentAccount does it, or a plain refusal that cha
     assert.equal(config().agentAccount, undefined);
   } else {
     assert.equal(r.status, 200, JSON.stringify(r.body));
+    cfg({}); // that click turned the account on; the next one starts from off again
   }
   const missing = await act({ action: 'agent-account', version: 'false' });
   assert.notEqual(missing.status, 200);

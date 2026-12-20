@@ -186,7 +186,7 @@ const ITEM_TYPE = {
 const typeOf = q => {
   if (q.kind === 'ask') return q.ask?.reply ? (q.ask.run?.state === 'done' ? 'review' : 'fyi') : { approval: 'decide', question: 'answer', feedback: 'review' }[q.ask?.kind] || 'fyi';
   return { gate: 'decide', charter: 'decide', 'charter-tampered': 'problem', criterion: 'decide', criteria: 'decide', plan: 'decide', dial: 'decide', screen: 'decide', checklist: 'decide',
-    question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi', 'gate-reopen': 'decide', holdout: 'decide', 'run-change': 'fyi' }[q.kind] || 'fyi';
+    question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'agent-signin': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi', 'gate-reopen': 'decide', holdout: 'decide', 'run-change': 'fyi' }[q.kind] || 'fyi';
 };
 const shortDay = d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const roundFacts = r => `<dl class="m-facts"><div><dt>Ready for you by</dt><dd>${esc(shortDay(r.by))}</dd></div><div><dt>Costs about</dt><dd class="num">$${esc(r.cost)}${r.spent ? ` · $${esc(r.spent)} so far` : ''}</dd></div><div><dt>Whole project done by</dt><dd>${esc(shortDay(r.finish))}</dd></div></dl>`;
@@ -860,6 +860,10 @@ const Inbox = (() => {
           dock: { primary: 'Wake the lead', ghost: 'Open the project', ghostHref: `${P}/overview`, hint: 'The lead gets this list and must act or ask you. If it doesn’t answer, Atelier restarts it.',
             send: () => ({ action: 'lead-wake', project: a }),
             done: 'Woken. The lead has the list.', toast: `Woke ${a}’s lead.`, log: `Woke ${a}’s lead` } };
+      case 'agent-signin':
+        return { ...base, glyph: 'blocked', kind: 'Agents’ sign-in', short: 'agents’ sign-in',
+          body: () => `<p class="lede">It stopped working ${esc(longAgo(q.since) || 'a while ago')}. Running tasks are waiting and no new ones start until you sign in again. They then carry on by themselves.</p>`,
+          dock: { ghost: 'Open Settings', ghostHref: '#/settings', hint: 'Signing in is done on your PC.' } };
       case 'claude-app':
         return { ...base, glyph: 'blocked', kind: 'Claude app', short: 'Claude app',
           body: () => `<p class="lede">${esc(cap1(longAgo(q.since) || 'a while ago'))}, the Claude app closed itself to install an update and never came back. It’s still running with no window, so clicking its icon does nothing.</p>
@@ -2870,9 +2874,12 @@ const Settings = (() => {
       expired: ['needs', 'The agents’ Claude sign-in has expired.', `Agents can’t run until you sign in again on your PC, in the window opened as the agents’ account.${a.since ? ` It stopped working ${esc(longAgo(a.since))}.` : ''}`],
     }[a.state];
     if (!S) return '';
-    const [dot, line, help] = S;
+    let [dot, line, help] = S;
+    // Asked for, and waiting on running tasks: say so, and don't offer the switch a second time.
+    const switching = a.state === 'ready' && a.switching;
+    if (switching) [line, help] = ['Switching agents to their own account.', `New tasks wait until the running ones finish${a.running ? ` (${tasks(a.running)})` : ''}.`];
     // The switch-over, once the server can do it (a.canSwitch): one step on, one step back (confirmed) when on.
-    const btn = !a.canSwitch ? '' : a.state === 'ready'
+    const btn = !a.canSwitch || switching ? '' : a.state === 'ready'
       ? `<button class="btn btn-primary" type="button" data-sa="acct-on">${I('play')}Switch agents to their own account</button>`
       : a.state === 'none' ? '' : `<button class="btn btn-secondary" type="button" data-sa="acct-off">${I('refresh')}Run agents as you again…</button>`;
     return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${btn ? `<div class="f-actions">${btn}</div>` : ''}`;
