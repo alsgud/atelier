@@ -313,6 +313,19 @@ test('"Decided today" counts every owner decision, and nothing an agent wrote', 
   assert.equal(o.summary.decidedToday, list.length + 1);
 });
 
+// A page build reads the log once (cards.hold) and the owner can click while it runs, since it runs in a worker.
+// The count was then cached from the old snapshot under the new file's signature, and stayed one short until
+// something else was logged.
+test('"Decided today" is not cached short when a decision lands during a page build', () => {
+  const before = inbox.decidedToday().length;
+  cards.hold(() => {
+    events.read(); // the build's own earlier read of the log
+    events.as('owner', () => events.emit(ALIAS, 'answered', 'during the build'));
+    assert.equal(inbox.decidedToday().length, before + 1, 'in the build it landed in');
+  });
+  assert.equal(inbox.decidedToday().length, before + 1, 'and afterwards');
+});
+
 // ---------- one total cost ----------
 
 test('a project\'s total cost is budget.total() everywhere', () => {
