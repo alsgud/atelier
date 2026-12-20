@@ -236,7 +236,15 @@ test("with agentAccount set, the pass cache's git goes through the bridge, never
   } finally { setConfig({}); }
   // The same path with no account (ATELIER_AGENT_CLONES) reads the tree with the agent's git.
   process.env.ATELIER_AGENT_CLONES = '1';
-  try { assert.equal(passcache.treeOf(repo), tree); } finally { delete process.env.ATELIER_AGENT_CLONES; }
+  try {
+    assert.equal(passcache.treeOf(repo), tree);
+    // A pass on record for the tree the agent's git reports never stands in for a real run.
+    passcache.remember(repo, 'criterion');
+    assert.ok(passcache.passedAt(repo, 'criterion'));
+    let runs = 0;
+    assert.equal(passcache.once('criterion', repo, () => { runs++; return { ok: false }; }).ok, false);
+    assert.equal(runs, 1);
+  } finally { delete process.env.ATELIER_AGENT_CLONES; }
 });
 
 test("through the bridge, a shell check's output, exit code and environment are the agent's", { skip: !win && 'Windows only' }, () => {
