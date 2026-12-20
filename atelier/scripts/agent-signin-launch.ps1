@@ -1,0 +1,284 @@
+# Signs the agents' Windows account (atelier-agent) in to Claude, once, from one Inbox approval.
+# Why: setup made the account, but only the owner can sign it in to Claude and answer "do you trust this folder?".
+# Agents run with their own CLAUDE_CONFIG_DIR and HOME under <agentRoot>\home (lib/bridge.mjs agentEnv), not the
+# account's Windows profile, so the sign-in only counts if the window runs with exactly that environment. This
+# script gets the lead's folder ready, opens a console window as the account (check 9 of agent-account-trial.ps1),
+# waits, and says plainly whether the sign-in was saved. Your sign-in file is never read, only looked for.
+# It also puts claude.exe on the agents' Path (tools\bin), and lets the account's git trust <agentRoot>\base\,
+# which only you can write: without that, git refuses to clone from a folder another account owns.
+# Safe to run twice: once signed in and trusted it opens nothing, and a second window is refused.
+#   -DryRun   checks the saved password file, the account, the folder and claude. Changes nothing.
+#   -Report   says whether the sign-in is saved now (if the wait ran out before you finished).
+#   -NoRun, -Atelier, -ClaudeSource and -WaitSeconds are for the tests.
+param([switch]$DryRun, [switch]$Report, [switch]$NoRun, [string]$Atelier, [string]$ClaudeSource,
+  [string]$Project = 'atelier-ui', [int]$WaitSeconds = 840)   # the Inbox stops an approved command at 15 minutes
+$ErrorActionPreference = 'Stop'
+
+if (-not $Atelier) { $Atelier = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
+$AtelierHome = if ($env:ATELIER_HOME) { $env:ATELIER_HOME } else { Join-Path $env:USERPROFILE '.atelier' }
+$CredFile = Join-Path $AtelierHome 'agent-account.xml'
+$Powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+
+function Say([string]$text) { Write-Host $text }
+function Lit([string]$a) { "'" + $a.Replace("'", "''") + "'" }   # a PowerShell single-quoted literal
+
+# Atelier's own code says where everything is and what environment agents get, so this can't drift from it.
+# The script goes in on stdin: Windows PowerShell 5.1 mangles quotes in arguments to node.
+function Invoke-Node([string]$Code) {
+  $env:SIGNIN_ATELIER = $Atelier; $env:SIGNIN_PROJECT = $Project
+  $head = @'
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const lib = f => import(pathToFileURL(path.join(process.env.SIGNIN_ATELIER, 'lib', f)).href);
+const home = await lib('home.mjs'), bridge = await lib('bridge.mjs'), agentgit = await lib('agentgit.mjs'), gitx = await lib('git.mjs');
+const alias = process.env.SIGNIN_PROJECT;
+const file = path.join(home.HOME, 'projects', alias + '.json');
+const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
+const repo = meta.repo || home.resolveRepo(alias), base = meta.base || 'main';
+const root = bridge.agentSetup().root;
+const L = agentgit.layout(alias, root);
+const out = o => console.log(JSON.stringify(o));
+
+'@
+  $was = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $lines = @(($head + $Code) | & node --input-type=module - 2>&1 | ForEach-Object { "$_" }) }
+  finally { $ErrorActionPreference = $was }
+  if ($LASTEXITCODE -ne 0) {
+    $why = @($lines | Where-Object { $_ -match 'Error' }) | Select-Object -First 1
+    throw "node could not run Atelier's code from $Atelier`: $(if ($why) { $why } else { $lines -join ' ' })"
+  }
+  return ($lines[-1] | ConvertFrom-Json)
+}
+
+# Read only.
+function Get-Plan {
+  Invoke-Node @'
+const env = bridge.agentEnv({}, { root, account: 'atelier-agent' });
+out({
+  root, repo, base, bare: L.base, clone: L.repo, lead: L.lead, env,
+  claudeOnPath: bridge.resolveOn('claude', env.Path) || '',
+  gitOnPath: bridge.resolveOn('git', env.Path) || '',
+  hasBase: gitx.git(repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + base).ok,
+  gitName: gitx.git(repo, 'config', 'user.name').out, gitEmail: gitx.git(repo, 'config', 'user.email').out,
+});
+'@
+}
+
+# Whether the sign-in is saved (the file is only looked for, never opened) and whether Claude recorded the trust
+# answer. Claude keeps it under the folder, the repository a worktree belongs to, or a folder above.
+function Get-State {
+  Invoke-Node @'
+const dir = path.join(root, 'home', 'claude');
+const norm = p => path.resolve(p).replace(/\\/g, '/').toLowerCase().replace(/\/$/, '');
+let trusted = false;
+try {
+  const j = JSON.parse(fs.readFileSync(path.join(dir, '.claude.json'), 'utf8'));
+  const want = [norm(L.repo)];
+  for (let p = L.lead; ; p = path.dirname(p)) { want.push(norm(p)); if (path.dirname(p) === p) break; }
+  trusted = Object.entries(j.projects || {}).some(([k, v]) => want.includes(norm(k)) && v?.hasTrustDialogAccepted);
+} catch {}
+out({ signedIn: fs.existsSync(path.join(dir, '.credentials.json')), trusted, leadReady: fs.existsSync(path.join(L.lead, '.git')) });
+'@
+}
+
+# The dry run's look at the saved password: the account name in it and that a password is there. Nothing is
+# decrypted. The real run is what proves Windows accepts it.
+function Get-CredInfo {
+  if (-not (Test-Path -LiteralPath $CredFile)) { return @{ ok = $false; why = "there is no password file at $CredFile. Run the agent account setup first." } }
+  try {
+    [xml]$x = Get-Content -LiteralPath $CredFile -Raw
+    $name = @($x.GetElementsByTagName('S') | Where-Object { $_.N -eq 'UserName' })[0].'#text'
+    $pw = @($x.GetElementsByTagName('SS') | Where-Object { $_.N -eq 'Password' })
+  } catch { return @{ ok = $false; why = "the password file $CredFile can't be read as a saved credential: $($_.Exception.Message)" } }
+  if (-not $name -or -not $pw.Count) { return @{ ok = $false; why = "the password file $CredFile holds no account name and password. Run the agent account setup again." } }
+  return @{ ok = $true; name = $name }
+}
+function Read-Credential { Import-Clixml -LiteralPath $CredFile }
+
+function Find-ClaudeSource {
+  if ($ClaudeSource) { return $ClaudeSource }
+  $c = Get-Command claude.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($c) { return $c.Source }
+  $f = Join-Path $env:USERPROFILE '.local\bin\claude.exe'
+  if (Test-Path -LiteralPath $f) { return $f }
+  return $null
+}
+
+# Your claude.exe lives in your user folder, where the account can't go, so it gets a copy in tools\bin.
+function Copy-Claude([string]$From, [string]$To) {
+  $new = Get-Item -LiteralPath $From
+  if (Test-Path -LiteralPath $To) {
+    $old = Get-Item -LiteralPath $To
+    if ($old.Length -eq $new.Length -and $old.LastWriteTimeUtc -eq $new.LastWriteTimeUtc) { return }
+  }
+  Say 'Copying Claude Code to where the agent account can run it...'
+  Copy-Item -LiteralPath $From -Destination "$To.new" -Force
+  try { Move-Item -LiteralPath "$To.new" -Destination $To -Force }
+  catch { Remove-Item -LiteralPath "$To.new" -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $To)) { throw } }   # in use: keep the copy that is there
+}
+
+# The script the new window runs, as the account. Everything is written into it because Windows allows only a
+# short command line when starting a program as another account. It lives in tools\, which the account can't write.
+function New-WindowScript($plan) {
+  $vars = ($plan.env.PSObject.Properties | ForEach-Object { "[Environment]::SetEnvironmentVariable($(Lit $_.Name), $(Lit "$($_.Value)"))" }) -join "`r`n"
+  $fwd = { param($p) $p.Replace('\', '/') }
+  $head = @"
+`$ErrorActionPreference = 'Continue'
+$vars
+`$env:DISABLE_AUTOUPDATER = '1'
+`$Bare = $(Lit (& $fwd $plan.bare))
+`$Trusted = $(Lit ((& $fwd (Split-Path -Parent $plan.bare)) + '/*'))
+`$Clone = $(Lit $plan.clone)
+`$Lead = $(Lit $plan.lead)
+`$Base = $(Lit $plan.base)
+`$GitName = $(Lit "$($plan.gitName)")
+`$GitEmail = $(Lit "$($plan.gitEmail)")
+`$Claude = $(Lit (Join-Path $plan.root 'tools\bin\claude.exe'))
+`$LockFile = $(Lit (Join-Path $plan.env.TEMP 'signin.lock'))
+
+"@
+  return $head + @'
+try { $Host.UI.RawUI.WindowTitle = 'Atelier: sign the agent account in to Claude' } catch {}
+function Stop-Here([string]$why) {
+  Write-Host ''; Write-Host $why
+  [void](Read-Host 'Press Enter to close this window')
+  exit 3
+}
+foreach ($d in $env:TEMP, $env:CLAUDE_CONFIG_DIR, $env:APPDATA, $env:LOCALAPPDATA) { [void](New-Item -ItemType Directory -Force -Path $d) }
+try { $lock = [IO.File]::Open($LockFile, 'OpenOrCreate', 'ReadWrite', 'None') } catch { Stop-Here 'Another sign-in window is already open. Use that one.' }
+
+Write-Host "Getting the lead's folder ready..."
+function Invoke-Git { & git @args; if ($LASTEXITCODE -ne 0) { Stop-Here "git $($args -join ' ') failed (see above), so the sign-in didn't start." } }
+if (@(& git config --global --get-all safe.directory) -notcontains $Trusted) { Invoke-Git config --global --add safe.directory $Trusted }
+if (Test-Path -LiteralPath (Join-Path $Clone '.git')) { Invoke-Git -C $Clone fetch -q --prune origin }
+else {
+  Invoke-Git clone -q --no-checkout $Bare $Clone.Replace('\', '/')
+  if ($GitName) { Invoke-Git -C $Clone config user.name $GitName }
+  if ($GitEmail) { Invoke-Git -C $Clone config user.email $GitEmail }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $Lead '.git'))) {
+  & git -C $Clone rev-parse --verify --quiet refs/heads/lead | Out-Null
+  if ($LASTEXITCODE -eq 0) { Invoke-Git -C $Clone worktree add -q $Lead.Replace('\', '/') lead }
+  else { Invoke-Git -C $Clone worktree add -q -b lead $Lead.Replace('\', '/') "origin/$Base" }
+}
+Set-Location -LiteralPath $Lead
+
+$saved = Join-Path $env:CLAUDE_CONFIG_DIR '.credentials.json'
+while ($true) {
+  Write-Host ''
+  Write-Host 'This window runs Claude as the agent account.'
+  Write-Host '  1. If Claude asks whether you trust this folder, say yes.'
+  Write-Host '  2. Sign in with your usual Claude account (type /login if it does not ask). If no browser opens,'
+  Write-Host '     copy the link into your own browser and paste the code back here.'
+  Write-Host '  3. When Claude is ready for a prompt, type /exit. Do not log out.'
+  Write-Host ''
+  & $Claude
+  if (Test-Path -LiteralPath $saved) {
+    Write-Host 'Signed in. This window closes in a few seconds.'
+    Start-Sleep -Seconds 4
+    break
+  }
+  Write-Host ''
+  Write-Host 'Claude closed before your sign-in was saved.'
+  $answer = Read-Host 'Press Enter to start Claude again, or type s and press Enter to stop'
+  if ($null -eq $answer -or $answer.Trim() -eq 's') { break }
+}
+$lock.Dispose()
+'@
+}
+
+# A console of its own, as the account, with its profile loaded. .NET with no redirection, so Claude gets a real
+# terminal (PowerShell's Start-Process -Credential would hand it this script's pipes).
+function Open-AgentWindow([string]$Script, [string]$WorkDir, $Cred) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $Powershell; $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Script`""
+  $psi.WorkingDirectory = $WorkDir; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $false
+  $psi.UserName = $Cred.UserName; $psi.Password = $Cred.Password;$psi.Domain = $env:COMPUTERNAME
+  $psi.LoadUserProfile = $true
+  return [System.Diagnostics.Process]::Start($psi)
+}
+
+# The last lines are what the Inbox keeps, so the plain answer comes last. Returns the exit code.
+function Write-Result($state) {
+  Say ''
+  if ($state.signedIn -and $state.trusted) { Say "RESULT: the sign-in was saved and the lead's folder is trusted. Nothing runs as the agent account yet."; return 0 }
+  if ($state.signedIn) { Say "RESULT: the sign-in was saved, but Claude has no record that the lead's folder is trusted. Approve this again and answer yes to the trust question."; return 1 }
+  Say 'RESULT: the sign-in was NOT saved. It is safe to approve this again.'
+  return 1
+}
+
+function Invoke-DryRun {
+  $bad = 0
+  function Ok([string]$t) { Say "OK    $t" }
+  function Note([string]$t) { Say "NOTE  $t" }
+  Say 'DRY RUN: checks only. No window, no changes.'
+  $plan = Get-Plan
+  $cred = Get-CredInfo
+  if (-not $cred.ok) { Say "FAIL  credential: $($cred.why)"; $bad++ }
+  else {
+    $user = Get-LocalUser -Name ($cred.name -replace '^.*\\', '') -ErrorAction SilentlyContinue
+    if ($user -and $user.Enabled) { Ok "credential: $CredFile is for $($cred.name), an enabled account on this PC (password not decrypted)" }
+    else { Say "FAIL  credential: the account $($cred.name) is missing or switched off. Run the agent account setup again."; $bad++ }
+  }
+  foreach ($d in 'tools\bin', 'base', 'clones', 'home\claude') {
+    $p = Join-Path $plan.root $d
+    if (-not (Test-Path -LiteralPath $p)) { Say "FAIL  folder: $p is missing. Run the agent account setup again."; $bad++ }
+  }
+  if ($plan.hasBase) { Ok "project: $($plan.repo) has its $($plan.base) branch" }
+  else { Say "FAIL  project: $($plan.repo) has no $($plan.base) branch"; $bad++ }
+  if (Test-Path -LiteralPath (Join-Path $plan.lead '.git')) { Ok "folder: $($plan.lead) is there" }
+  else { Note "folder: $($plan.lead) is not there yet. The real run makes it, as the agent account." }
+  if (-not $plan.gitOnPath) { Say "FAIL  git is not on the agents' Path"; $bad++ } else { Ok "git on the agents' Path: $($plan.gitOnPath)" }
+  if ($plan.claudeOnPath) { Ok "claude on the agents' Path: $($plan.claudeOnPath)" }
+  else {
+    $from = Find-ClaudeSource
+    if ($from) { Note "claude is not on the agents' Path yet. The real run copies $from into $(Join-Path $plan.root 'tools\bin')." }
+    else { Say "FAIL  claude: Claude Code was not found on this PC"; $bad++ }
+  }
+  $state = Get-State
+  Say "Now:  sign-in saved: $(if ($state.signedIn) { 'yes' } else { 'no' }); folder trusted: $(if ($state.trusted) { 'yes' } else { 'no' })"
+  Say ''
+  if ($bad) { Say "RESULT: dry run found $bad problem(s), see FAIL above. Nothing was changed."; return 2 }
+  Say 'RESULT: dry run passed. Nothing was changed.'
+  return 0
+}
+
+function Test-WindowOpen($plan) {
+  $lock = Join-Path $plan.env.TEMP 'signin.lock'
+  if (-not (Test-Path -LiteralPath $lock)) { return $false }
+  try { [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None').Dispose(); return $false } catch [IO.IOException] { return $true } catch { return $false }
+}
+
+function Start-SignIn {
+  $plan = Get-Plan
+  $toolsBin = Join-Path $plan.root 'tools\bin'
+  if (-not (Test-Path -LiteralPath $toolsBin) -or -not (Test-Path -LiteralPath $CredFile)) {
+    Say 'RESULT: the agent account is not set up on this PC yet, so nothing was done. Approve the account setup first.'; return 2
+  }
+  if (-not $plan.hasBase) { Say "RESULT: $($plan.repo) has no $($plan.base) branch, so nothing was done."; return 2 }
+  if (Test-WindowOpen $plan) { Say 'RESULT: a sign-in window is already open. Finish there; nothing new was started.'; return 1 }
+  $from = Find-ClaudeSource
+  if (-not $from) { Say 'RESULT: Claude Code was not found on this PC, so nothing was done.'; return 2 }
+  Copy-Claude $from (Join-Path $toolsBin 'claude.exe')
+  $state = Get-State
+  if ($state.signedIn -and $state.trusted -and $state.leadReady) { Say 'Already done, so no window was opened.'; return (Write-Result $state) }
+  [void](Invoke-Node "out({ refs: agentgit.exportBase({ project: alias, repo, base }, root) });")
+  $script = Join-Path $plan.root 'tools\signin.ps1'
+  [IO.File]::WriteAllText($script, (New-WindowScript $plan), (New-Object Text.UTF8Encoding($true)))
+  try { $window = Open-AgentWindow $script (Join-Path $plan.root 'tools') (Read-Credential) }
+  catch { Say "RESULT: Windows could not open a window as the agent account, so you are not signed in: $($_.Exception.Message)"; return 1 }
+  Say 'A window is open as the agent account (look on the taskbar). Sign in there, then type /exit.'
+  if (-not $window.WaitForExit($WaitSeconds * 1000)) {
+    Say 'RESULT: the window is still open. Finish there; the lead can check the result afterwards with -Report.'
+    return 3
+  }
+  return (Write-Result (Get-State))
+}
+
+if ($NoRun) { return }
+try {
+  if ($DryRun) { exit (Invoke-DryRun) }
+  if ($Report) { exit (Write-Result (Get-State)) }
+  exit (Start-SignIn)
+} catch { Say "RESULT: stopped: $($_.Exception.Message) It is safe to run again."; exit 2 }
