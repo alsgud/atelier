@@ -75,6 +75,7 @@ before(async () => {
   viewBase = `http://127.0.0.1:${port + 1}`;
   const log = console.log; console.log = (...a) => { banner += a.join(' ') + '\n'; }; // kept, to check it never holds the key
   server = dashboard.serve({ port, tailscale: false });
+  server.keepAliveTimeout = 120_000; // server and client share this process: a busy PC stalls it past the 5 s default, and the next fetch gets ECONNRESET
   await new Promise(r => server.listening ? r() : server.once('listening', r));
   console.log = log;
   const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
