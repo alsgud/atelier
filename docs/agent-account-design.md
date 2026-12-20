@@ -51,7 +51,7 @@ Two facts from this reading shape the plan. First, **the scheduler runs inside a
 
 | `kind` | From the command | Fields allowed | Becomes, after the checks |
 |---|---|---|---|
-| `request` | `atelier request` | `to`, `kind?`, `text` | a request card on the board (`board/<id>.md`), with `requested_by` taken from the folder. Today an agent can pass `--from` with any task id |
+| `request` | `atelier request` | `to`, `type?`, `text` | a request card on the board (`board/<id>.md`), with `requested_by` taken from the folder. Today an agent can pass `--from` with any task id |
 | `msg` | `atelier msg` | `to`, `type`, `text` | a message (`messages.jsonl`) to someone in the **same project** |
 | `ask` | `atelier ask` (lead) | `title`, `body`, `options[]`, `evidence[]` | an Inbox ask with `author` = the lead; never `--run`, which only the owner can add |
 | `answer` | `atelier answer` (lead) | `task`, `text` | an answer in the owner-side answers store, labelled "from the lead" |
