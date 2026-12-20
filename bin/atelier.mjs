@@ -73,6 +73,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier extend <id> [--iterations N] [--hours H]   more budget, requeue
   atelier stop <id> | resume <id> | retry <id> | cancel <id>
   atelier clean <id>                   remove a finished task's worktree (branch stays)
+  atelier setup agent-account [--dry-run] [--remove]   the agents' own Windows account, once, from an administrator PowerShell (docs/agent-account.md)
   atelier tidy [--all] [--dry-run]     remove landed tasks' worktrees and branches (here and on GitHub); --all includes the backlog
   atelier events [--unseen] [--mark] [--since MIN]
   atelier effectiveness [save|history] [--project a]   how well the system works, week by week (saved daily)
@@ -158,6 +159,7 @@ async function main() {
     case 'land': return land(need(0, 'id'));
     case 'clean': return clean(need(0, 'id'));
     case 'tidy': return tidyCmd();
+    case 'setup': return setupCmd();
     case 'events': return printEvents();
     case 'effectiveness': {
       const { save, history, report } = await import('../lib/effectiveness.mjs');
@@ -1239,6 +1241,31 @@ function tidyCmd() {
   for (const p of r.work) byRepo.set(p.m.repo, (byRepo.get(p.m.repo) || 0) + 1);
   for (const [repo, n] of byRepo) console.log(`  ${repo}: ${n}`);
   if (skipped.length) console.log(`left alone: ${skipped.length}`), skipped.slice(0, 15).forEach(p => console.log(`  ${p.m.id}: ${p.skip}`));
+}
+
+// The agents' own Windows account (docs/agent-account.md): the one-time setup runs atelier/scripts/agent-account-setup.ps1
+// in this window. A real run (or --remove) is the owner's, from an administrator PowerShell; --dry-run only prints.
+// `publish` is the script's own step: it puts the agents' copy of this CLI under the agent root and prints JSON.
+async function setupCmd() {
+  if (args[0] !== 'agent-account') throw new Error('usage: atelier setup agent-account [--dry-run] [--remove]');
+  const { agentSetup, agentPath } = await import('../lib/bridge.mjs');
+  const agentcli = await import('../lib/agentcli.mjs');
+  const root = typeof flags.root === 'string' ? path.resolve(flags.root) : agentSetup().root;
+  if (args[1] === 'publish') {
+    const r = agentcli.publish({ root });
+    return console.log(JSON.stringify({ ...r, shim: agentcli.shimFile(root), path: agentPath(root) }));
+  }
+  if (args[1]) throw new Error('usage: atelier setup agent-account [--dry-run] [--remove]');
+  if (process.platform !== 'win32') throw new Error('The agent account is a Windows account: this only runs on Windows.');
+  const dry = !!flags['dry-run'];
+  if (!dry) owner.assertOwner(flags.remove ? 'setup agent-account --remove' : 'setup agent-account');
+  if (flags.remove && !dry && config().agentAccount) throw new Error('Agents still run as the agent account. Turn it off first (remove agentAccount from config.json), let running tasks finish, then run this again.');
+  const script = path.join(PKG, 'atelier', 'scripts', 'agent-account-setup.ps1');
+  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const r = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, ...(dry ? ['-DryRun'] : []), ...(flags.remove ? ['-Remove'] : []),
+    '-Root', root, '-AtelierHome', HOME, '-Atelier', PKG], { stdio: 'inherit', windowsHide: true });
+  if (r.error) throw new Error(`PowerShell could not start: ${r.error.message}`);
+  process.exitCode = r.status ?? 1;
 }
 
 // ---------- v3 decision layer ----------
