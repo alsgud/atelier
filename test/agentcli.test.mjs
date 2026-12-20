@@ -252,7 +252,8 @@ test('forAgent points the browser tool\'s settings at the published copy, and le
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['mcp.json']);
 
   const [arg] = agentcli.forAgent(args, { agentAccount: 'atelier-agent', agentRoot: root }, { pkg: repo });
-  const copy = path.join(path.dirname(file), 'mcp.agent.json');
+  // The owner's run folder is out of the account's reach, so the copy goes in the agent's own runs\<id>\ (A-35).
+  const copy = path.join(root, 'runs', 'mcp-run', 'mcp.agent.json');
   assert.equal(arg, `--mcp-config=${copy}`);
   const out = JSON.parse(fs.readFileSync(copy, 'utf8')).mcpServers;
   const gpu = path.join(root, 'tools', 'atelier', sha, 'lib', 'playwright-gpu.json');
@@ -261,9 +262,12 @@ test('forAgent points the browser tool\'s settings at the published copy, and le
   assert.equal(out.context7.url, 'https://example.invalid');
   assert.equal(fs.readFileSync(file, 'utf8'), text, 'the original is not touched');
 
-  // Settings that name nothing of the checkout are used as they are.
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['mcp.json'], 'nothing is written beside the original');
+
+  // Settings that name nothing of the checkout still move to where the account can read them.
   write(file, JSON.stringify({ mcpServers: { context7: settings.mcpServers.context7 } }));
-  assert.deepEqual(agentcli.forAgent(args, { agentAccount: 'atelier-agent', agentRoot: root }, { pkg: repo }), args);
+  assert.deepEqual(agentcli.forAgent(args, { agentAccount: 'atelier-agent', agentRoot: root }, { pkg: repo }), [`--mcp-config=${copy}`]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(copy, 'utf8')).mcpServers, { context7: settings.mcpServers.context7 });
 });
 
 // The CLI as a separate process, with this file's home and no terminal (as an agent's shell has none).
