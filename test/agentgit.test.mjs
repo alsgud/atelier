@@ -386,6 +386,20 @@ test('a task run in the agent clone: work, leftovers and the ownership revert co
   assert.ok(!fs.existsSync(path.join(home, 'worktrees', 'ac1')));
 });
 
+test("land brings in a task that ran in an agent's clone from a worktree of the owner repo, never from the clone (q83g)", () => {
+  // Agents have since been switched back to the owner (no ATELIER_AGENT_CLONES here); the card still names the clone.
+  const cardFile = path.join(home, 'board', 'ac1.md');
+  fs.writeFileSync(cardFile, fs.readFileSync(cardFile, 'utf8').replace(/^status: .*$/m, 'status: review\nproject: clonerun'));
+  fs.mkdirSync(path.join(home, 'projects'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'projects', 'clonerun.json'), JSON.stringify({ alias: 'clonerun', autonomy: 'merge' }));
+  const tip = g(runRepo, 'rev-parse', 'atelier/ac1');
+  const r = spawnSync(process.execPath, [CLI, 'land', 'ac1'], { env: { ...process.env, ATELIER_ROLE: '' }, windowsHide: true, encoding: 'utf8', timeout: 240_000 });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(g(runRepo, 'rev-parse', 'main'), tip, 'main fast-forwarded to the task branch');
+  const card = fs.readFileSync(cardFile, 'utf8');
+  assert.equal(path.resolve(card.match(/^worktree: (.*)$/m)[1]), path.join(home, 'worktrees', 'ac1'), 'it landed from an owner worktree');
+});
+
 test("an agent that rewrites commits already taken can't land them: the owner's branch stays and the check doesn't count", () => {
   const { field, log } = runTask('ac2', 'rewrite', { iterations: 2 });
   const first = g(runRepo, 'log', '-1', '--format=%s', 'atelier/ac2');

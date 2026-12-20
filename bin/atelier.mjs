@@ -779,8 +779,19 @@ function land(id) {
   if ((p?.autonomy || 'pr') === 'pr') throw new Error(`${m.project} ships through pull requests; finished tasks open their own`);
   // Local-branch projects: only the owner brings work into the base branch (it may be live, as with Atelier's own dashboard).
   if (p?.autonomy === 'branch') throw new Error(`${m.project} keeps finished work on branches for the owner to merge; prepare an integration branch and tell the owner how to try it`);
+  // A task that ran in an agent's clone lands from a worktree of the owner repo on the branch the owner took from
+  // it: the owner's git never runs inside that clone (git refuses it anyway, which land used to report as a
+  // conflict: q83g, 21 Dec).
+  if (agentgit.cloneRootOf(m.worktree)) {
+    const own = gitx.ensureWorktree({ ...m, worktree: '' });
+    cards.update(id, { worktree: own.worktree });
+    m.worktree = own.worktree;
+  }
   const { worktree } = gitx.ensureWorktree(m);
-  try { gitx.mergeBases(worktree, m.base || 'main'); } catch { throw new Error(`${m.branch} conflicts with the latest ${m.base || 'main'}; extend the task so its specialist resolves it`); }
+  try { gitx.mergeBases(worktree, m.base || 'main'); } catch (e) {
+    if (!/conflicted/.test(e.message)) throw new Error(`couldn't merge the latest ${m.base || 'main'} into ${m.branch}: ${e.message}`);
+    throw new Error(`${m.branch} conflicts with the latest ${m.base || 'main'}; extend the task so its specialist resolves it`);
+  }
   const cmd = p?.suite || m.check;
   // The full tests take minutes after the lead's turn has ended: the board and the Office show it's being brought in.
   const was = m.reason || '';
