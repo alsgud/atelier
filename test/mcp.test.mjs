@@ -93,11 +93,13 @@ after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
 // ---------- a client ----------
 // Speaks to `node bin/atelier.mjs mcp` over stdio, one JSON line each way; send() waits for the reply to that id.
-function client({ args = ['--url', BASE], watch } = {}) {
+const pause = ms => new Promise(r => setTimeout(r, ms));
+function client({ args = ['--url', BASE], watch, direct = false } = {}) {
   const env = { ...process.env, ATELIER_HOME: HOME_DIR };
   delete env.ATELIER_NO_TICK; // the server must set it itself, as it does when Tuesday starts it
   if (watch) { env.MCP_WATCH_OUT = watch; env.NODE_OPTIONS = `${env.NODE_OPTIONS || ''} --import=${pathToFileURL(WATCH).href}`.trim(); }
-  const child = spawn(process.execPath, [path.join(PKG, 'bin', 'atelier.mjs'), 'mcp', ...args], { env, windowsHide: true });
+  const script = direct ? [path.join(PKG, 'lib', 'mcp.mjs')] : [path.join(PKG, 'bin', 'atelier.mjs'), 'mcp'];
+  const child = spawn(process.execPath, [...script, ...args], { env, windowsHide: true });
   let out = '', err = '', next = 1;
   const lines = [], waiters = [];
   child.stdout.setEncoding('utf8');
@@ -223,6 +225,38 @@ test('handshake, tool list, and each tool answers in plain words with the dashbo
   assert.ok(c.lines.every(l => JSON.parse(l).jsonrpc === '2.0'), 'nothing but JSON-RPC on stdout');
 });
 
+// ---------- speed ----------
+// Speaks to lib/mcp.mjs directly, as docs/mcp.md says to start it.
+
+test('the first status answer after start is under 3 s, asked at once', async () => {
+  const t0 = performance.now();
+  const c = client({ direct: true });
+  try {
+    await handshake(c);
+    const s = await c.call('status', {});
+    const ms = performance.now() - t0;
+    assert.match(s.content[0].text, /1 task working: "Wire the bell"/);
+    assert.ok(ms < 3000, `start, handshake and first status took ${Math.round(ms)} ms`);
+  } finally { assert.equal(await c.close(), 0); }
+});
+
+test('the status is read right after the handshake, and not kept longer than the dashboard keeps its own', async () => {
+  const { FRESH_MS } = await import('../lib/mcp.mjs');
+  const card = cards.load('run1');
+  const title = t => cards.save({ meta: { ...card.meta, title: t }, body: card.body });
+  const c = client({ direct: true });
+  try {
+    await handshake(c);
+    await c.send('tools/list');
+    await pause(1000); // the warm-up: a few ms on this home
+    title('Renamed since');
+    const warm = await c.call('status', {});
+    assert.match(warm.content[0].text, /"Wire the bell"/, 'answered from the read made before the call');
+    await pause(FRESH_MS);
+    assert.match((await c.call('status', {})).content[0].text, /"Renamed since"/, 'read again once it is old');
+  } finally { title(card.meta.title); await c.close(); }
+});
+
 // ---------- the hard rule ----------
 
 test('no tool reaches an owner-only path, writes anything, or reads a token, and the home is unchanged', async () => {
@@ -232,6 +266,7 @@ test('no tool reaches an owner-only path, writes anything, or reads a token, and
   try {
     await handshake(c);
     await c.send('tools/list');
+    await pause(1000); // the warm-up runs alone, under the watcher too
     for (const [name, args] of [['status', {}], ['status', { project: ALIAS }], ['asks', {}], ['asks', { project: ALIAS }], ['digest', { since: '1d' }], ['digest', { since: '30m', project: ALIAS }], ['task', { id: 'run1' }], ['task', { id: 'qq1' }], ['task', { id: 'pl1' }], ['task', { id: 'nope' }], ['task', { id: '../x' }], ['digest', { since: 'soon' }]]) {
       const r = await c.call(name, args);
       assert.ok(r.content[0].text, `${name} answered`);
@@ -321,7 +356,12 @@ test('a 2026-07-28 request (no handshake, version in _meta) is answered; an unkn
   const c = client();
   const META = 'io.modelcontextprotocol/';
   try {
-    const ok = await c.send('tools/call', { name: 'task', arguments: { id: 'run1' }, _meta: { [`${META}protocolVersion`]: '2026-07-28', [`${META}clientCapabilities`]: {} } });
+    const _meta = { [`${META}protocolVersion`]: '2026-07-28', [`${META}clientCapabilities`]: {} };
+    for (const method of ['server/discover', 'tools/list']) {
+      const r = (await c.send(method, { _meta })).result;
+      assert.deepEqual([r.resultType, typeof r.ttlMs, r.cacheScope], ['complete', 'number', 'public'], `${method} says how long it may be cached`);
+    }
+    const ok = await c.send('tools/call',{ name: 'task', arguments: { id: 'run1' }, _meta: { [`${META}protocolVersion`]: '2026-07-28', [`${META}clientCapabilities`]: {} } });
     assert.equal(ok.result.resultType, 'complete');
     assert.match(ok.result.content[0].text, /^Task run1/);
     const bad = await c.send('tools/list', { _meta: { [`${META}protocolVersion`]: '1999-01-01', [`${META}clientCapabilities`]: {} } });
