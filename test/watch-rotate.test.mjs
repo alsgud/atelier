@@ -57,11 +57,24 @@ after(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+// Wait until the watch has just read the log, so it sleeps its 2 s before the next read. The watch takes its lock
+// after it fixes its starting place, so a note logged after that is news to it, and once its kept place reaches the
+// end of the log it has read it. Without this the test guessed with a fixed sleep: on a loaded PC the watch woke
+// between the two decisions, heard only the first and exited, and the tests after this one failed with it.
+async function justRead(w) {
+  const lock = path.join(home, 'projects', ALIAS, 'watch.lock'), mark = path.join(home, 'projects', ALIAS, 'watch.offset');
+  const read = () => { try { return Number(fs.readFileSync(mark, 'utf8')); } catch { return -1; } };
+  const until = async ok => { while (!ok()) { assert.equal(w.exitCode, null, `watch ended early: ${w.out}`); await sleep(5); } };
+  await within(until(() => fs.existsSync(lock)), 15_000);
+  events.emit(ALIAS, 'note', 'the watch is polling');
+  const end = events.end();
+  await within(until(() => read() === end), 15_000);
+}
+
 test('a polling watch hears an owner decision on each side of a rotation', async () => {
   fillToEdge();
   const w = once();
-  await sleep(3500); // it has read once, found nothing, and is polling
-  assert.equal(w.exitCode, null, `watch ended early: ${w.out}`);
+  await justRead(w); // it has read once, found nothing for the lead, and is polling
   const before = archives().length;
   events.emit(ALIAS, 'gate', 'design approved by owner (before the roll)', { actor: 'owner' });
   while (archives().length === before) events.emit(ALIAS, 'note', 'more filler'); // rolls the log over
