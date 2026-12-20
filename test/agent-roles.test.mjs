@@ -6,7 +6,9 @@
 //   - the lead's commits: made in its own checkout of the agent clone, taken onto the owner's base only when every
 //     new commit touches lead-owned paths. One touching atelier/ lands in the owner's main checkout; one touching
 //     lib/, the charter, or a lib/ change undone again, is refused with the file named; a rewrite is refused; the
-//     ledger stays out of the clone's git; a hook planted in the clone never runs during the owner's fetch.
+//     ledger stays out of the clone's git; a hook planted in the clone never runs during the owner's fetch;
+//   - claude's arguments under the account name the published CLI copy, never the owner's checkout or profile;
+//   - the auditor's checkers run in a plan-blind checkout of the agent's clone, writing only agent-side.
 // "The agent" is a plain spawn with the bridge's environment (agentAccount unset), as on any PC before setup.
 //   node --test test/agent-roles.test.mjs
 import { test, after } from 'node:test';
@@ -27,6 +29,16 @@ fs.mkdirSync(path.join(agentRoot, 'home', 'temp'), { recursive: true });
 const configFile = path.join(home, 'config.json');
 const setConfig = extra => fs.writeFileSync(configFile, JSON.stringify({ agentRoot, ...extra }));
 setConfig({});
+// The auditor's stand-in claude (read when lib/runner.mjs loads): notes where it ran and what it could see.
+const auditSeen = path.join(tmp, 'audit-seen.jsonl');
+process.env.ATELIER_CLAUDE = path.join(tmp, 'audit-claude.mjs');
+fs.writeFileSync(process.env.ATELIER_CLAUDE, `import fs from 'node:fs';
+let input = '';
+process.stdin.on('data', c => { input += c; }).on('end', () => {
+  fs.appendFileSync(${JSON.stringify(auditSeen)}, JSON.stringify({ cwd: process.cwd(), runDir: process.env.ATELIER_RUN_DIR, plan: fs.existsSync('atelier/PLAN.md'), charter: fs.existsSync('atelier/CHARTER.md') }) + '\\n');
+  console.log(JSON.stringify({ type: 'result', result: 'No drift.\\n\`\`\`json\\n[]\\n\`\`\`' }));
+});
+`);
 
 const agentcli = await import('../lib/agentcli.mjs');
 const ag = await import('../lib/agentgit.mjs');
@@ -202,4 +214,69 @@ test("a hook planted in the lead's clone never runs during the owner's fetch", (
   assert.equal(r.ok, true, r.reason);
   assert.ok(!fs.existsSync(marker), 'nothing of the clone ran as the owner');
   ag.agentMust(wt, 'config', '--unset', 'core.fsmonitor');
+});
+
+// ---------- claude's arguments, and the auditor ----------
+
+test("claude's arguments name only files the agent account can read once it is on", async () => {
+  const { claudeArgs } = await import('../lib/runner.mjs');
+  const { config, PKG } = await import('../lib/home.mjs');
+  const root = path.join(tmp, 'fa-root'), sha = 'a'.repeat(40);
+  write(agentcli.shimFile(root), agentcli.shimText(root, sha));
+  const on = { ...config(), agentRoot: root, agentAccount: 'atelier-agent' };
+  const args = claudeArgs({ id: 'fa01', role: 'builder' }, path.join(root, 'runs', 'fa01'), 'iteration 1', on);
+  assert.deepEqual(agentcli.forAgent(args, { ...on, agentAccount: '' }), args, 'unchanged while the account is off');
+  const out = agentcli.forAgent(args, on);
+  assert.equal(out[out.indexOf('--append-system-prompt-file') + 1], path.join(root, 'tools', 'atelier', sha, 'prompts', 'standing-orders.md'));
+  assert.ok(!out.some(a => String(a).toLowerCase().startsWith(PKG.toLowerCase())), `nothing names the owner's checkout:\n${out.join('\n')}`);
+  assert.equal(out.length, args.length, 'nothing else is lost');
+  // A kit bundled in the checkout moves to the copy; a plugin in the owner's own profile is dropped.
+  const owners = path.join(os.homedir(), '.claude', 'plugins', 'x');
+  assert.deepEqual(agentcli.forAgent(['--plugin-dir', owners, '--plugin-dir', path.join(PKG, 'kits', 'threejs'), '-p'], on),
+    ['--plugin-dir', path.join(root, 'tools', 'atelier', sha, 'kits', 'threejs'), '-p']);
+  assert.ok(agentcli.PARTS.includes('kits'), 'the kits are published with the CLI');
+});
+
+test("the auditor checks a plan-blind checkout in the agent's clone, never a worktree of the owner's repo", async () => {
+  const arepo = path.join(tmp, 'audit-repo');
+  fs.mkdirSync(arepo);
+  g(arepo, 'init', '-q', '-b', 'main');
+  g(arepo, 'config', 'user.name', 'Owner'); g(arepo, 'config', 'user.email', 'owner@example.invalid');
+  write(path.join(arepo, 'lib', 'app.mjs'), 'export const v = 1;\n');
+  write(path.join(arepo, 'atelier', 'CHARTER.md'), '# Charter\n\n## What we make\nA small app.\n');
+  write(path.join(arepo, 'atelier', 'PLAN.md'), '# Plan\n');
+  g(arepo, 'add', '-A'); g(arepo, 'commit', '-q', '-m', 'first');
+  const repos = path.join(home, 'repos.json');
+  const known = fs.existsSync(repos) ? JSON.parse(fs.readFileSync(repos, 'utf8')) : {};
+  fs.writeFileSync(repos, JSON.stringify({ ...known, auditproj: arepo }));
+  const project = await import('../lib/project.mjs');
+  project.init('auditproj');
+  const auditor = await import('../lib/auditor.mjs');
+  const wt = path.join(agentRoot, 'clones', 'auditproj', 'audit-auditproj');
+  process.env.ATELIER_AGENT_CLONES = '1';
+  try {
+    const r1 = await auditor.audit('auditproj', { log: () => {} });
+    assert.equal(r1.product, g(arepo, 'rev-parse', '--short=7', 'main'));
+    let seen = fs.readFileSync(auditSeen, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.ok(seen.length >= 1, 'the checkers ran');
+    for (const s of seen) {
+      assert.equal(path.resolve(s.cwd).toLowerCase(), wt.toLowerCase(), 'in the agent clone');
+      assert.equal(path.resolve(s.runDir), path.join(agentRoot, 'runs', 'audit-auditproj'), 'writing only agent-side');
+      assert.equal(s.plan, false, "the lead's plan was taken out");
+      assert.equal(s.charter, true, "the owner's charter is there to check against");
+    }
+    assert.ok(!fs.existsSync(wt), 'the checkout is gone afterwards');
+    assert.equal(g(arepo, 'worktree', 'list').split('\n').length, 1, "no worktree was ever added to the owner's repo");
+    assert.ok(!fs.existsSync(path.join(project.dir('auditproj'), 'audit-wt')));
+    assert.ok(fs.existsSync(path.join(project.dir('auditproj'), 'audits')), 'the report stays owner-side');
+
+    // The next audit starts from the owner's base as it is then.
+    write(path.join(arepo, 'lib', 'app.mjs'), 'export const v = 2;\n');
+    g(arepo, 'commit', '-q', '-am', 'second');
+    fs.rmSync(auditSeen);
+    const r2 = await auditor.audit('auditproj', { log: () => {} });
+    assert.equal(r2.product, g(arepo, 'rev-parse', '--short=7', 'main'));
+    seen = fs.readFileSync(auditSeen, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.ok(seen.every(s => s.plan === false));
+  } finally { delete process.env.ATELIER_AGENT_CLONES; }
 });
