@@ -1134,7 +1134,8 @@ const Inbox = (() => {
   function draw() {
     if (!state) { return `<header class="page-head"><h1>Inbox</h1>${liveLine()}</header><div class="hf-body">${loadError('The Inbox')}<aside class="faint" style="font-size:var(--text-sm)">The list comes back when the Inbox loads.</aside></div>`; }
     const L = list();
-    if (!(state.projects || []).length) {
+    // The first-run page only while there is nothing to show: the sign-in and Claude app items belong to no project.
+    if (!(state.projects || []).length && !L.length) {
       return head() + `<div class="hf-body"><div class="hf-empty"><h2 id="ttl" tabindex="-1">Nothing needs you yet.</h2><p>Start a project, and everything that needs your say lands here: designs to approve, questions, proof to judge.</p><a class="btn btn-primary" href="#/new">${I('plus')}New project</a></div></div>`;
     }
     if (!L.length && !S.open) {
