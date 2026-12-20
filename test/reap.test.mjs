@@ -1,6 +1,7 @@
 // Leftover Atelier helpers close by themselves (lib/reap.mjs, task huac): which processes a sweep ends (orphan
-// watches, stuck ticks, finished tasks' runners, duplicate runners, agents a dead runner left), what it never ends
-// (dashboard, leads, MCP servers, live work, the owner's own programs), the one quiet event, and tick's pacing.
+// watches, stuck ticks, finished tasks' runners, duplicate runners, agents a dead runner left, stray status line
+// helpers, agent MCP servers whose claude is gone), what it never ends (dashboard, leads, a live claude's or the
+// owner's MCP servers, live work, the owner's own programs), the one quiet event, and tick's pacing.
 // Every process here is made up: the lister and the killer are injected, so no real process is touched.
 //   node --test test/reap.test.mjs
 import { test, after, beforeEach } from 'node:test';
@@ -113,8 +114,8 @@ test('agents a dead runner left (as the owner or the agent account) are ended; t
 
 // The shapes a live agent with playwright has on this PC (Get-CimInstance, 21 Dec): its claude carries --mcp-config,
 // and the server is npx's shell and node, then playwright-mcp's shell and node.
-const NPX_SHELL = 'C:\\Windows\\system32\\cmd.exe /d /e:on /v:off /s /c "npx ^"-y^" ^"@playwright/mcp@0.0.83^" ^"--headless^""';
-const NPX_NODE = '"C:\\Program Files\\nodejs\\\\node.exe"  "C:\\Program Files\\nodejs\\\\node_modules\\npm\\bin\\npx-cli.js" "-y" "@playwright/mcp@0.0.83" "--headless"';
+const NPX_SHELL = 'C:\\Windows\\system32\\cmd.exe /d /e:on /v:off /s /c "npx ^"-y^" ^"@playwright/mcp@0.0.83^" ^"--headless^" ^"--config^" ^"C:\\Users\\o\\Documents\\atelier\\lib\\playwright-gpu.json^""';
+const NPX_NODE = '"C:\\Program Files\\nodejs\\\\node.exe"  "C:\\Program Files\\nodejs\\\\node_modules\\npm\\bin\\npx-cli.js" "-y" "@playwright/mcp@0.0.83" "--headless" "--config" "C:\\Users\\o\\Documents\\atelier\\lib\\playwright-gpu.json"';
 const MCP_NODE = '"node"   "C:\\Users\\o\\AppData\\Local\\npm-cache\\_npx\\381c\\node_modules\\.bin\\\\..\\@playwright\\mcp\\cli.js" --headless --isolated';
 const mcpChain = (claude, base) => [p(base, claude, 'cmd.exe', NPX_SHELL), p(base + 1, base, 'node.exe', NPX_NODE), p(base + 2, base + 1, 'cmd.exe', MCP), p(base + 3, base + 2, 'node.exe', MCP_NODE)];
 
@@ -150,12 +151,54 @@ test('a runner\'s descendant seen in one sweep is ended once its runner has gone
   assert.deepEqual(pids(classify(reused, { board: b, known: first.remember })), []);
 });
 
-test('never ended even with a dead parent: the dashboard, a lead, MCP servers, Atelier\'s own MCP, this sweep', () => {
+// The owner's own tools: same servers, without Atelier's browser settings.
+const OWN_MCP = 'C:\\Windows\\system32\\cmd.exe /d /s /c playwright-mcp --headless';
+
+test('a status line helper whose parent is gone is ended; one still being waited for is not', () => {
+  const r = classify([...base(), p(480, 777, 'node.exe', `${NODE} ${NPM_CLI} statusline`),
+    p(481, 110, 'cmd.exe', 'cmd /c atelier statusline'), p(482, 481, 'node.exe', `${NODE} ${NPM_CLI} statusline`)]);
+  assert.deepEqual(pids(r), [480]);
+  assert.match(r.targets[0].why, /status line/);
+});
+
+test('an agent\'s MCP server whose claude is gone is ended with its tree, browser included', () => {
+  const procs = [...base(), ...mcpChain(888, 510), p(514, 513, 'chrome.exe', 'chrome.exe --remote-debugging-pipe')];
+  const r = classify(procs);
+  assert.deepEqual(pids(r), [510]);
+  assert.deepEqual(r.targets[0].tree, [511, 512, 513, 514]);
+  assert.deepEqual(r.targets[0].spared, []);
+  const killed = [];
+  reap.sweep({ list: () => procs, kill: (pid, o) => { killed.push([pid, o.tree]); return { ok: true }; }, now: NOW, self: 99999, board: new Map(), emit: () => {} });
+  assert.deepEqual(killed, [[510, true]]);
+  // The agent account's copy of the settings file counts too.
+  const copy = 'node C:\\x\\@playwright\\mcp\\cli.js --config C:\\atelier-agent\\tools\\atelier\\9b536410\\lib\\playwright-gpu.json';
+  assert.deepEqual(pids(classify([...base(), p(520, 888, 'node.exe', copy)])), [520]);
+});
+
+test('an MCP server whose claude is alive is never ended, even while the runner around it goes', () => {
+  const procs = [...base(), p(500, 0, 'node.exe', `${NODE} ${CLI} run live1`), p(501, 500, 'claude.exe', AGENT_CLAUDE), ...mcpChain(501, 510)];
+  assert.deepEqual(pids(classify(procs, { board: board({ id: 'live1', status: 'running', pid: 500 }) })), []);
+  const cancelled = classify(procs, { board: board({ id: 'live1', status: 'failed' }) });
+  assert.deepEqual(cancelled.targets.map(t => [t.pid, t.tree, t.spared]), [[500, [501], [510]]]);
+});
+
+test('an MCP server without Atelier\'s settings is ended only if it was seen under an agent', () => {
+  const orphan = [p(531, 530, 'cmd.exe', OWN_MCP), p(532, 531, 'node.exe', 'node playwright-mcp/cli.js')];
+  assert.deepEqual(pids(classify([...base(), ...orphan])), []); // the owner's own
+  const b = board({ id: 't3', status: 'running', pid: 500 });
+  const first = classify([...base(), p(500, 0, 'node.exe', `${NODE} ${CLI} run t3`), p(530, 500, 'claude.exe', AGENT_CLAUDE), ...orphan], { board: b });
+  const later = classify([...base(), ...orphan], { board: b, known: first.remember });
+  assert.deepEqual(pids(later), [531]);
+  assert.deepEqual(later.targets[0].tree, [532]);
+});
+
+test('never ended even with a dead parent: the dashboard, a lead, the owner\'s MCP servers, Atelier\'s own MCP, this sweep', () => {
   const procs = [...base(),
     p(460, 0, 'node.exe', `${NODE} "${CLI}" dashboard --port 4747`), p(461, 0, 'claude.exe', LEAD_CLAUDE),
-    p(462, 0, 'node.exe', `${NODE} ${CLI} lead ui`), p(463, 0, 'cmd.exe', MCP), p(464, 0, 'node.exe', `${NODE} ${CLI} mcp --port 4747`),
+    p(462, 0, 'node.exe', `${NODE} ${CLI} lead ui`), p(463, 0, 'cmd.exe', OWN_MCP), p(464, 0, 'node.exe', `${NODE} ${CLI} mcp --port 4747`),
     p(465, 0, 'node.exe', `${NODE} ${CLI} reap`, ago(30))];
-  const known = Object.fromEntries(procs.filter(x => x.pid >= 460).map(x => [x.pid, x.created]));
+  // Seen under a runner before (which would end anything else), except the owner's MCP server.
+  const known = Object.fromEntries(procs.filter(x => x.pid >= 460 && x.pid !== 463).map(x => [x.pid, x.created]));
   assert.deepEqual(pids(classify(procs, { known, self: 465 })), []);
 });
 
