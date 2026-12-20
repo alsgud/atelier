@@ -361,7 +361,7 @@ test('a 2026-07-28 request (no handshake, version in _meta) is answered; an unkn
       const r = (await c.send(method, { _meta })).result;
       assert.deepEqual([r.resultType, typeof r.ttlMs, r.cacheScope], ['complete', 'number', 'public'], `${method} says how long it may be cached`);
     }
-    const ok = await c.send('tools/call',{ name: 'task', arguments: { id: 'run1' }, _meta: { [`${META}protocolVersion`]: '2026-07-28', [`${META}clientCapabilities`]: {} } });
+    const ok = await c.send('tools/call', { name: 'task', arguments: { id: 'run1' }, _meta: { [`${META}protocolVersion`]: '2026-07-28', [`${META}clientCapabilities`]: {} } });
     assert.equal(ok.result.resultType, 'complete');
     assert.match(ok.result.content[0].text, /^Task run1/);
     const bad = await c.send('tools/list', { _meta: { [`${META}protocolVersion`]: '1999-01-01', [`${META}clientCapabilities`]: {} } });
