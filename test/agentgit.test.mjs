@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-agentgit-'));
 process.env.ATELIER_HOME = path.join(tmp, 'home');
@@ -190,6 +191,81 @@ test("through the bridge, a shell check's output, exit code and environment are 
     [], { shell: true, cwd: tmp, self: true, vars: { RUN_KEY: 'k1' }, timeout: 60_000 });
   assert.equal(r.status, 3, r.stderr);
   assert.equal(r.stdout.trim(), '1||k1');
+});
+
+// ---- the whole runner through the agent clones (ATELIER_AGENT_CLONES=1: the clone path with no account) ----
+
+// A stand-in specialist (ATELIER_CLAUDE): what it does each iteration is FAKE_PLAN[mode][iteration].
+const FAKE = `
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+for await (const c of process.stdin) {}
+const git = (...a) => spawnSync('git', a, { windowsHide: true, encoding: 'utf8' });
+const put = (f, s) => { fs.mkdirSync(f.split('/').slice(0, -1).join('/') || '.', { recursive: true }); fs.writeFileSync(f, s); };
+const commit = msg => { git('add', '-A'); git('commit', '-q', '-m', msg); };
+const step = process.env.FAKE_MODE + process.env.ATELIER_ITER;
+let status = 'DONE';
+if (step === 'work1') {
+  put('src/made.txt', 'made\\n'); commit('my work');
+  put('other.txt', 'not mine\\n'); commit('outside my files');
+  put('src/left.txt', 'left uncommitted\\n');
+}
+if (step === 'rewrite1') { put('src/a.txt', 'a\\n'); commit('first'); status = 'CONTINUE'; }
+if (step === 'rewrite2') { put('src/a.txt', 'a, rewritten\\n'); git('add', '-A'); git('commit', '-q', '--amend', '-m', 'first, rewritten'); }
+console.log(JSON.stringify({ type: 'result', result: 'ATELIER_STATUS: ' + status, usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0 }));
+`;
+const home = process.env.ATELIER_HOME;
+const runRepo = path.join(tmp, 'run-repo');
+const CLI = fileURLToPath(new URL('../bin/atelier.mjs', import.meta.url));
+function runTask(id, mode, extra = {}) {
+  const { paths } = runTask.home;
+  const fake = path.join(tmp, 'fake-claude.mjs');
+  fs.writeFileSync(fake, FAKE);
+  const meta = { id, title: `Clone run ${id}`, status: 'queued', repo: runRepo, base: 'main', autonomy: 'branch', where: 'local', files: 'src/**', check: `"${process.execPath}" -e "process.exit(0)"`, iterations: 1, hours: 1, ...extra };
+  fs.writeFileSync(path.join(home, 'board', `${id}.md`), `---\n${Object.entries(meta).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n\nWork in the agent's clone.\n`);
+  const r = spawnSync(process.execPath, [CLI, 'run', id], { env: { ...process.env, ATELIER_AGENT_CLONES: '1', ATELIER_CLAUDE: fake, FAKE_MODE: mode, ATELIER_ROLE: '' }, windowsHide: true, encoding: 'utf8', timeout: 240_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const card = fs.readFileSync(path.join(home, 'board', `${id}.md`), 'utf8');
+  const field = k => (card.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1] || '';
+  return { field, log: fs.readFileSync(path.join(paths.runs, id, 'runner.log'), 'utf8') };
+}
+
+test('a task run in the agent clone: work, leftovers and the ownership revert come back by the fetch, and the owner repo gets no worktree', async () => {
+  runTask.home = await import('../lib/home.mjs');
+  const { writeJson, paths } = runTask.home;
+  for (const d of ['board', 'runs', 'lessons']) fs.mkdirSync(path.join(home, d), { recursive: true });
+  // The runner starts a detached tick as it exits; holding the tick's lock makes it give up at once.
+  fs.writeFileSync(path.join(home, 'tick.lock'), String(process.pid));
+  fs.mkdirSync(runRepo);
+  g(runRepo, 'init', '-q', '-b', 'main');
+  g(runRepo, 'config', 'user.name', 'Owner'); g(runRepo, 'config', 'user.email', 'owner@example.invalid');
+  write(path.join(runRepo, 'README.md'), '# run repo\n');
+  g(runRepo, 'add', '-A'); g(runRepo, 'commit', '-q', '-m', 'start');
+  writeJson(paths.repos, { clonerun: runRepo });
+
+  const { field, log } = runTask('ac1', 'work');
+  assert.equal(field('status'), 'review', log);
+  assert.equal(field('reason'), 'ready on local branch atelier/ac1');
+  assert.equal(path.resolve(field('worktree')), path.join(agentRoot, 'clones', 'clonerun', 'ac1'), 'the task worked in the agent clone');
+  // What the owner holds is what the agent made, taken by the fetch: its commit, its leftover, and the revert.
+  assert.equal(g(runRepo, 'rev-parse', 'refs/agent/ac1'), g(runRepo, 'rev-parse', 'atelier/ac1'));
+  assert.equal(g(runRepo, 'show', 'atelier/ac1:src/made.txt'), 'made');
+  assert.equal(g(runRepo, 'show', 'atelier/ac1:src/left.txt'), 'left uncommitted', 'leftovers were committed (as the agent) and taken');
+  assert.ok(!g(runRepo, 'ls-tree', '-r', '--name-only', 'atelier/ac1').split('\n').includes('other.txt'), 'the edit outside its files was reverted');
+  assert.match(g(runRepo, 'log', '-1', '--format=%s', 'atelier/ac1'), /revert edits outside/);
+  // No owner worktree, so nothing of the agent's sits inside the owner's .git.
+  assert.ok(!g(runRepo, 'worktree', 'list').includes('ac1'));
+  assert.ok(!fs.existsSync(path.join(home, 'worktrees', 'ac1')));
+});
+
+test("an agent that rewrites commits already taken can't land them: the owner's branch stays and the check doesn't count", () => {
+  const { field, log } = runTask('ac2', 'rewrite', { iterations: 2 });
+  const first = g(runRepo, 'log', '-1', '--format=%s', 'atelier/ac2');
+  assert.equal(first, 'first', "the owner's branch is still the first commit");
+  assert.notEqual(g(runRepo, 'rev-parse', 'refs/agent/ac2'), g(runRepo, 'rev-parse', 'atelier/ac2'), 'the rewritten tip was fetched, not taken');
+  assert.match(log, /refused the agent's branch/);
+  assert.equal(field('status'), 'paused', log);
+  assert.equal(field('last_check'), 'fail');
 });
 
 const account = process.env.ATELIER_TEST_AGENT_ACCOUNT, cred = process.env.ATELIER_TEST_AGENT_CRED, cwd = process.env.ATELIER_TEST_AGENT_CWD;
