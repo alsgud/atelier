@@ -30,9 +30,13 @@ process.env.OWNER_ONLY_SECRET = 'owner-secret-value';
 const bridge = await import('../lib/bridge.mjs');
 const { killTree, taskVars, atelierEnv, TASK_VARS } = await import('../lib/runner.mjs');
 
+// The processes the tests started, as ChildProcess objects, never bare pids. A pid that has ended is soon another
+// process's on Windows: killing remembered numbers here ended whatever held them seconds later (another test file's
+// CLI, exit 1 with no output, or any app on the PC). A child still running holds its pid, so killing that one is
+// safe, and the bridge's job object ends what it started.
 const started = new Set();
 after(() => {
-  for (const pid of started) try { process.kill(pid); } catch { /* already gone */ }
+  for (const c of started) if (c.exitCode === null && c.signalCode === null) try { killTree(c.pid); } catch { /* already gone */ }
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
 
@@ -138,7 +142,7 @@ test('with agentAccount set, a program not on the agent Path is refused with a p
 test('through the bridge: arguments, exit code and exactly the given environment', { skip: !win && 'Windows only' }, async () => {
   const args = ['-e', `${ENV_DUMP};process.exitCode=7`, 'a b', 'q"x', 'end\\', '', 'C:\\path with space\\'];
   const child = bridge.spawnAgent(process.execPath, args, { self: true, cwd: root, vars: { ATELIER_TASK: 't3' } });
-  started.add(child.pid);
+  started.add(child);
   assert.match(child.spawnfile, /powershell\.exe$/i, 'it goes through the bridge script');
   child.stdin.end();
   const r = await finish(child);
@@ -154,7 +158,7 @@ test('through the bridge: arguments, exit code and exactly the given environment
 test('through the bridge: the program streams in and out line by line', { skip: !win && 'Windows only' }, async () => {
   const echo = 'process.stdin.setEncoding("utf8");let b="";process.stdin.on("data",d=>{b+=d;let i;while((i=b.indexOf("\\n"))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l)process.stdout.write(JSON.stringify({echo:l})+"\\n");}});process.stdin.on("end",()=>process.exit(0))';
   const child = bridge.spawnAgent(process.execPath, ['-e', echo], { self: true, cwd: root });
-  started.add(child.pid);
+  started.add(child);
   const next = lines(child);
   const done = new Promise(r => child.on('close', r));
   for (const word of ['one', 'two', 'three']) {
@@ -171,12 +175,11 @@ const TREE = 'const {spawn}=require("child_process");const c=spawn(process.execP
 
 async function startTree(opts = {}) {
   const child = bridge.spawnAgent(process.execPath, ['-e', TREE], { self: true, cwd: root, ...opts });
-  started.add(child.pid);
+  started.add(child);
   child.stderr.on('data', d => process.stderr.write(d));
   const line = await lines(child)();
   assert.ok(line, 'the program reported its second process');
   const ids = JSON.parse(line);
-  for (const pid of [ids.parent, ids.child]) started.add(pid);
   assert.ok(alive(ids.parent) && alive(ids.child), 'both are running before the kill');
   return { child, ids };
 }
@@ -195,7 +198,7 @@ test('killTree on the bridge pid ends the whole tree, as the runner does today',
 
 test('console mode: the bridge reports the pid and passes the exit code', { skip: !win && 'Windows only' }, async () => {
   const child = bridge.spawnAgent(process.execPath, ['-e', 'process.exit(3)'], { self: true, cwd: root, mode: 'console' });
-  started.add(child.pid);
+  started.add(child);
   const r = await finish(child);
   assert.equal(r.code, 3, r.err);
   assert.ok(Number.isInteger(JSON.parse(r.out.trim()).pid));
@@ -205,7 +208,7 @@ test('console mode: the bridge reports the pid and passes the exit code', { skip
 function rawBridge(request) {
   const ps = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, '..', 'lib', 'bridge.ps1')], { windowsHide: true });
-  started.add(child.pid);
+  started.add(child);
   const r = finish(child);
   child.stdin.end(request + '\n');
   return r;
@@ -241,7 +244,7 @@ test('as the real agent account: streams node -e and kills its tree', { skip: (!
     assert.ok(node, "node is on the agent account's Path");
     const who = 'const os=require("os");process.stdin.setEncoding("utf8");let b="";process.stdin.on("data",d=>{b+=d;let i;while((i=b.indexOf("\\n"))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l==="spawn"){const c=require("child_process").spawn(process.execPath,["-e","setInterval(()=>{},1000)"],{stdio:"ignore"});process.stdout.write(JSON.stringify({parent:process.pid,child:c.pid})+"\\n");}else if(l)process.stdout.write(JSON.stringify({user:os.userInfo().username,echo:l,secret:process.env.OWNER_ONLY_SECRET||null})+"\\n");}});setInterval(()=>{},1000)';
     const child = bridge.spawnAgent('node', ['-e', who], { cwd });
-    started.add(child.pid);
+    started.add(child);
     let err = ''; child.stderr.on('data', d => { err += d; });
     const next = lines(child);
     for (const word of ['one', 'two']) {

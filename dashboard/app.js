@@ -1544,10 +1544,17 @@ function graceSaw(j) {
   if (!j || !('graceUntil' in j)) return;
   const was = graceOpen();
   graceUntilMs = j.graceUntil ? Date.parse(j.graceUntil) || 0 : 0;
-  // Settings > Devices says how long the window lasts: redraw it when that changes or the window closes.
-  clearTimeout(graceTimer);
-  if (graceOpen()) graceTimer = setTimeout(graceRedraw, graceUntilMs - Date.now() - 2900);
+  graceArm();
   if (was !== graceOpen()) graceRedraw();
+}
+// Settings > Devices says until when the window lasts: redraw it when the window closes, and at midnight when it ends
+// tomorrow (a window can last 12 hours), so "until 02:10 tomorrow" becomes "until 02:10".
+function graceArm() {
+  clearTimeout(graceTimer);
+  if (!graceOpen()) return;
+  const now = Date.now(), midnight = new Date(now).setHours(24, 0, 0, 0);
+  const at = Math.min(graceUntilMs - 2900, midnight < graceUntilMs ? midnight + 1000 : Infinity);
+  graceTimer = setTimeout(() => { graceRedraw(); graceArm(); }, at - now);
 }
 function graceRedraw() {
   if (state && /^#\/settings(\?|$)/.test(location.hash) && !new URLSearchParams(location.hash.split('?')[1] || '').get('p') && !document.querySelector('#s-grace:focus')) Settings.show();
@@ -2716,14 +2723,24 @@ const pkHtml = () => `<div class="s-pk"><h3 class="s-sub" id="ss-pk-h">Face ID</
 // How long one Face ID covers this device (the grace window), and, while one is open, one quiet line saying until when.
 // Only where Face ID works (https, a passkey added): elsewhere there is no window to speak of. Changing it asks for
 // Face ID, always (the server never lets a window cover its own length).
-const GRACE_PICKS = [[0, 'Every approval'], [5, 'Once every 5 minutes'], [15, 'Once every 15 minutes'], [30, 'Once every 30 minutes']];
+// The owner, 20 Dec: 15 minutes is too short, "maybe hours". The server takes 0 to 720 minutes and defaults to 240.
+const GRACE_PICKS = [0, 15, 60, 240, 720];
 let graceMin = null; // the length in minutes, once known
+// 15 → "15 minutes", 60 → "1 hour", 240 → "4 hours"; a length set elsewhere (90) stays in minutes.
+const graceSpan = m => m % 60 ? `${m} minute${m === 1 ? '' : 's'}` : m === 60 ? '1 hour' : `${m / 60} hours`;
+const gracePick = m => m ? `Every ${m === 60 ? 'hour' : graceSpan(m)}` : 'Every time';
+// "02:10", or "02:10 tomorrow" when the window runs past midnight.
+const graceEnds = ms => {
+  const t = new Date(ms), now = new Date();
+  const hm = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return t.toDateString() === now.toDateString() ? hm : `${hm} tomorrow`;
+};
 const graceHtml = () => {
   graceLearn();
-  const picks = graceMin === null || GRACE_PICKS.some(([m]) => m === graceMin) ? GRACE_PICKS : [...GRACE_PICKS, [graceMin, `Once every ${graceMin} minutes`]];
-  const until = graceOpen() ? new Date(graceUntilMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const picks = graceMin === null || GRACE_PICKS.includes(graceMin) ? GRACE_PICKS : [...GRACE_PICKS, graceMin].sort((a, b) => a - b);
+  const until = graceOpen() ? graceEnds(graceUntilMs) : '';
   return `<div class="field s-grace"><label class="field-label" for="s-grace">Ask for Face ID</label>
-    <span class="act-select"><select class="input" id="s-grace" name="grace"${graceMin === null ? ' disabled aria-busy="true"' : ''}>${graceMin === null ? '<option>Reading…</option>' : picks.map(([m, t]) => `<option value="${m}"${m === graceMin ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${I('chevron-down')}</span>
+    <span class="act-select"><select class="input" id="s-grace" name="grace"${graceMin === null ? ' disabled aria-busy="true"' : ''}>${graceMin === null ? '<option>Reading…</option>' : picks.map(m => `<option value="${m}"${m === graceMin ? ' selected' : ''}>${esc(gracePick(m))}</option>`).join('')}</select>${I('chevron-down')}</span>
     ${until ? `<p class="field-help" id="s-grace-until">Face ID covers approvals on this device until <span class="num">${esc(until)}</span>.</p>` : ''}</div>`;
 };
 // The length comes with the devices read once the server sends it (request 7z3c). Until then: an unsigned owner-grace
@@ -3017,7 +3034,7 @@ const Settings = (() => {
       const m = Number(t.value), was = graceMin, back = () => { t.value = String(was); };
       if (await save(t, { action: 'owner-grace', minutes: m }, back)) {
         graceMin = m;
-        toast(m ? `Saved. One Face ID now covers ${m} minutes on this device.` : 'Saved. Face ID is now asked for every approval.');
+        toast(m ? `Saved. One Face ID now covers ${graceSpan(m)} on this device.` : 'Saved. Face ID is now asked for every approval.');
       }
       return;
     }

@@ -6,6 +6,13 @@
 // receipts\ or evidence folder swapped for a junction, and a task id that climbs out of the board, are refused; a
 // receipt that can't be written still leaves a log line, counts toward the limit and doesn't stop the sweep. Runs in a
 // throwaway ATELIER_HOME.
+// Also every kind the agent-mode CLI sends (request 48p9): a request's sub-kind as "type"; an ask's task proof from
+// the same project only; gate requests and reopens (an approval is never one, an approved gate is never undone);
+// criteria add, retire and request (an owner outcome can't be made a team check or retired); every checklist action;
+// screen requests from tasks only; audit fixed; overrules; project changes kept as pending proposals, never applied;
+// card add, extend and approve with the CLI's checks (a planned task stays the owner's); ask replies and withdrawals;
+// a forged variant of each refused; the view republished after an ingest once the agent account is set; tick() and
+// spawnDetached do nothing in agent mode.
 //   node --test test/ingest.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -153,7 +160,8 @@ test('card changes: a specialist stops only itself, the lead changes only its ow
   task('bt01', 'beta', 'frontend');
   assert.match(one('stop', { v: 1, kind: 'card', action: 'cancel', task: 'wxyz', why: 'wrong' }).reason, /only stop or cancel its own/);
   assert.match(one('stop', { v: 1, kind: 'card', action: 'close' }).reason, /only stop or cancel its own/);
-  assert.match(one('stop', { v: 1, kind: 'card', action: 'extend' }).reason, /"action" must be one of/);
+  assert.match(one('stop', { v: 1, kind: 'card', action: 'extend' }).reason, /only stop or cancel its own/);
+  assert.match(one('stop', { v: 1, kind: 'card', action: 'retry' }).reason, /"action" must be one of/);
   assert.equal(cards.load('wxyz').meta.status === 'failed', false);
   const r = one('stop', { v: 1, kind: 'card', action: 'stop' });
   assert.equal(r.ok, true, r.reason);
@@ -366,4 +374,255 @@ test('files still being written (.tmp) are left alone, and the sweep finds every
   const r = ingest.sweep(AGENT);
   assert.deepEqual(r.map(x => x.ok), [true]);
   assert.deepEqual(fs.readdirSync(path.join(runOf('abcd'), 'out')), ['1000-half.json.tmp']);
+});
+
+// ---------- the kinds the agent-mode CLI sends (request 48p9) ----------
+// Fresh projects, so the hourly limit per run folder isn't shared with the tests above.
+const decisions = await import('../lib/decisions.mjs');
+const checklist = await import('../lib/checklist.mjs');
+const auditor = await import('../lib/auditor.mjs');
+const screen = await import('../lib/screen.mjs');
+const { spawnSync } = await import('node:child_process');
+const { config, agentRunFolder } = await import('../lib/home.mjs');
+const EPS_REPO = path.join(root, 'repo-eps');
+fs.mkdirSync(EPS_REPO, { recursive: true });
+fs.writeFileSync(path.join(HOME, 'repos.json'), JSON.stringify({ alpha: REPO, beta: REPO, gamma: REPO, delta: REPO, eps: EPS_REPO, zeta: REPO }));
+for (const alias of ['delta', 'eps', 'zeta']) project.save({ ...project.init(alias, { trust: 'standard' }), base: 'main' });
+task('dl01', 'delta', 'backend');
+task('ep01', 'eps', 'backend');
+task('zt01', 'zeta', 'backend');
+const PAST = { status: 'approved', quote: 'yes', at: new Date().toISOString() };
+const gates = (alias, list) => { const p = project.load(alias); for (const g of list) p.gates[g] = { ...PAST }; project.save(p); };
+const refused = (id, body, re) => { const r = one(id, body); assert.equal(r.ok, false, JSON.stringify(body)); assert.match(r.reason, re); return r; };
+const ok = (id, body) => { const r = one(id, body); assert.equal(r.ok, true, `${JSON.stringify(body)}: ${r.reason}`); return r; };
+const lastEvent = (type, pred = () => true) => allEvents().filter(e => e.type === type && pred(e)).at(-1);
+
+test('a request\'s own kind travels as "type", and lands on the card', () => {
+  const r = ok('dl01', { v: 1, kind: 'request', to: 'lead', type: 'contract-change', text: 'The inbox count is a number, not text.' });
+  assert.deepEqual([cards.load(r.ref).meta.kind, cards.load(r.ref).meta.requested_by], ['contract-change', 'dl01']);
+  refused('dl01', { v: 1, kind: 'request', to: 'lead', type: 'Owner Approved!', text: 'x' }, /"type" must be a short name/);
+});
+
+test('an ask may show a task\'s proof, only from a task of the same project, read like a drop', () => {
+  // Where the task's agent writes its proof: the owner side reads it from there, never through asks.collect.
+  const ev = path.join(agentRunFolder('zt01'), 'evidence');
+  fs.mkdirSync(ev, { recursive: true });
+  fs.writeFileSync(path.join(ev, 'bell.png'), 'bell-png');
+  fs.writeFileSync(path.join(ev, 'EVIDENCE.md'), 'notes');
+  fs.writeFileSync(path.join(ev, 'run.log'), 'log lines'); // the run's own data is left out, as asks.collect does
+  const r = ok('lead-zeta', { v: 1, kind: 'ask', type: 'update', title: 'The bell', task: 'zt01' });
+  const a = asks.all('zeta').find(x => x.id === r.ref);
+  assert.deepEqual(a.files, ['zt01-bell.png']);
+  assert.equal(fs.readFileSync(path.join(asks.filesDir('zeta', a.id), 'zt01-bell.png'), 'utf8'), 'bell-png');
+  refused('lead-zeta', { v: 1, kind: 'ask', type: 'update', title: 'Theirs', task: 'efgh' }, /isn't a task of zeta/);
+  // A task's evidence folder swapped for a junction to a secret is refused unread.
+  const vault = path.join(root, 'vault-ask');
+  fs.mkdirSync(vault, { recursive: true });
+  fs.writeFileSync(path.join(vault, 'token.png'), SECRET);
+  fs.rmSync(ev, { recursive: true });
+  fs.symlinkSync(vault, ev, 'junction');
+  const before = asks.all('zeta').length;
+  refused('lead-zeta', { v: 1, kind: 'ask', type: 'update', title: 'Sneaky', task: 'zt01' }, /no proof|junction/);
+  assert.equal(asks.all('zeta').length, before);
+  assert.ok(!JSON.stringify(asks.all('zeta')).includes(SECRET));
+  fs.rmSync(ev);
+});
+
+test('gate requests: the owner\'s phases wait for them, delegated ones the lead approves on the record, and no drop undoes or makes an approval', () => {
+  const p0 = project.load('eps');
+  assert.ok(p0.ownerGates.includes('design') && !p0.ownerGates.includes('spec'));
+  ok('lead-eps', { v: 1, kind: 'gate-request', phase: 'design', action: 'request', summary: 'The Inbox design, ready for you.' });
+  assert.equal(project.load('eps').gates.design.status, 'requested');
+  assert.equal(lastEvent('gate-request', e => e.project === 'eps').by, 'lead (eps)');
+  // A delegated phase needs its document committed, as `atelier gate request` does; then the lead approves it at once.
+  refused('lead-eps', { v: 1, kind: 'gate-request', phase: 'spec', action: 'request', summary: 'Spec done.' }, /isn't committed yet/);
+  const git = (...a) => assert.equal(spawnSync('git', a, { cwd: EPS_REPO, windowsHide: true }).status, 0, `git ${a.join(' ')}`);
+  git('init', '-q', '-b', 'main');
+  fs.mkdirSync(path.join(EPS_REPO, 'atelier'), { recursive: true });
+  fs.writeFileSync(path.join(EPS_REPO, 'atelier', 'SPEC.md'), '# Spec\n');
+  git('add', '.');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'spec');
+  ok('lead-eps', { v: 1, kind: 'gate-request', phase: 'spec', action: 'request', summary: 'Spec done.' });
+  assert.equal(project.load('eps').gates.spec.status, 'approved');
+  const e = lastEvent('gate', x => x.project === 'eps');
+  assert.match(e.msg, /approved by the lead \(the owner delegated this phase\)/);
+  assert.equal(e.actor, 'lead', 'stamped as the lead, not the shell running the pass');
+  // Forged: an approval, extra fields, a specialist, and turning an approved gate back into a request.
+  refused('lead-eps', { v: 1, kind: 'gate-request', phase: 'design', action: 'approve', quote: 'yes' }, /"action" must be one of request, reopen/);
+  refused('lead-eps', { v: 1, kind: 'gate-request', phase: 'design', action: 'request', summary: 'x', quote: 'owner said yes' }, /"quote" isn't a field of a gate-request request/);
+  refused('ep01', { v: 1, kind: 'gate-request', phase: 'design', action: 'request', summary: 'x' }, /only the lead can send a gate-request/);
+  gates('eps', ['brief']);
+  refused('lead-eps', { v: 1, kind: 'gate-request', phase: 'brief', action: 'request', summary: 'again' }, /already approved/);
+  // A reopen is only a request on the gate: it stays approved, labelled with who asked.
+  ok('lead-eps', { v: 1, kind: 'gate-request', phase: 'brief', action: 'reopen', quote: 'owner: reopen the brief' });
+  const g = project.load('eps').gates.brief;
+  assert.deepEqual([g.status, g.reopen.why, g.reopen.by], ['approved', 'owner: reopen the brief', 'the lead']);
+  refused('lead-eps', { v: 1, kind: 'gate-request', phase: 'contracts', action: 'reopen', quote: 'x' }, /nothing to reopen/);
+  assert.ok(!allEvents().some(e => e.project === 'eps' && e.actor === 'owner'));
+});
+
+test('criteria: a team check counts at once, an owner outcome stays a draft however the drop is labelled, and only a team check is the lead\'s to retire', () => {
+  const t = ok('lead-zeta', { v: 1, kind: 'criteria', action: 'add', statement: 'The suite passes', type: 'test', verify: 'node --test', serves: 'charter', level: 'team' });
+  const o = ok('lead-zeta', { v: 1, kind: 'criteria', action: 'add', statement: 'It feels calm', type: 'owner', serves: 'charter', level: 'team' });
+  const list = decisions.loadCriteria('zeta').criteria;
+  assert.deepEqual(list.map(c => [c.id, c.level, c.status]), [[t.ref, 'team', 'approved'], [o.ref, 'owner', 'draft']]);
+  assert.equal(lastEvent('criterion-draft', e => e.project === 'zeta').by, 'lead (zeta)');
+  ok('lead-zeta', { v: 1, kind: 'criteria-request' });
+  assert.match(lastEvent('criteria-request', e => e.project === 'zeta').msg, new RegExp(o.ref));
+  refused('lead-zeta', { v: 1, kind: 'criteria', action: 'retire', id: o.ref }, /owner's decision/);
+  refused('lead-zeta', { v: 1, kind: 'criteria', action: 'approve', id: o.ref }, /"action" must be one of add, retire/);
+  refused('lead-zeta', { v: 1, kind: 'criteria', action: 'add', statement: 'x', type: 'test', verify: 'true', serves: 'c', status: 'approved' }, /"status" isn't a field/);
+  refused('zt01', { v: 1, kind: 'criteria', action: 'add', statement: 'x', type: 'review', serves: 'c' }, /only the lead/);
+  ok('lead-zeta', { v: 1, kind: 'criteria', action: 'retire', id: t.ref, note: 'superseded' });
+  assert.deepEqual(decisions.loadCriteria('zeta').criteria.map(c => c.status), ['retired', 'draft']);
+});
+
+test('the checklist: propose (with a report from the repo), add, ready with checked pictures, move and withdraw', () => {
+  const research = path.join(REPO, 'atelier', 'research');
+  fs.mkdirSync(research, { recursive: true });
+  const report = ['Recommendation', 'The best that exists', 'Options compared', 'What failed', "What's still unknown"].map(h => `## ${h}\n\ntext\n`).join('\n')
+    + `\n## Sources\n\n${Array.from({ length: 8 }, (_, i) => `- https://example.com/${i}`).join('\n')}\n`;
+  fs.writeFileSync(path.join(research, 'inbox.md'), report);
+  const by = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10), finish = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const round = { v: 1, kind: 'checklist', action: 'propose', goal: 'The Inbox', items: ['Inbox', 'Bell', 'Badge'], by, finish, cost: 40 };
+  refused('lead-delta', { ...round, research: '../../secrets/x.md' }, /must be a report under atelier\/research/);
+  refused('lead-delta', { ...round, research: 'atelier/research/missing.md' }, /doesn't exist/);
+  refused('dl01', { ...round, noResearch: 'known' }, /only the lead/);
+  ok('lead-delta', { ...round, research: 'atelier/research/inbox.md' });
+  const r1 = checklist.rounds('delta')[0];
+  assert.deepEqual([r1.status, r1.research.recommendation, r1.items.map(i => i.id)], ['proposed', 'text', ['C-1', 'C-2', 'C-3']]);
+  ok('lead-delta', { v: 1, kind: 'checklist', action: 'withdraw' });
+  assert.equal(checklist.rounds('delta')[0].status, 'withdrawn');
+  ok('lead-delta', { ...round, noResearch: 'known ground' });
+  checklist.decide('delta', 2, true); // the owner approves it in the Inbox
+  const add = ok('lead-delta', { v: 1, kind: 'checklist', action: 'add', text: 'A quiet empty state', owner: 'add the empty state' });
+  assert.equal(checklist.current('delta').items.find(i => i.id === add.ref).ownerAsked, 'add the empty state');
+  refused('lead-delta', { v: 1, kind: 'checklist', action: 'add', text: 'x', actor: 'owner' }, /can't say who wrote it \("actor"\)/);
+  refused('lead-delta', { v: 1, kind: 'checklist', action: 'add', text: 'x', owner: 'yes', by }, /"by" isn't a field of a checklist add/);
+  fs.writeFileSync(path.join(runOf('lead-delta'), 'try.png'), 'try-png');
+  refused('lead-delta', { v: 1, kind: 'checklist', action: 'ready', id: 'C-4', how: 'Open it', evidence: ['../../vault/secret.json'] }, /inside your run folder/);
+  ok('lead-delta', { v: 1, kind: 'checklist', action: 'ready', id: 'C-4', how: 'Open the Inbox', evidence: ['try.png=The Inbox'] });
+  const line = checklist.current('delta').items.find(i => i.id === 'C-4');
+  assert.deepEqual([line.status, line.files, line.captions], ['ready', ['try.png'], { 'try.png': 'The Inbox' }]);
+  ok('lead-delta', { v: 1, kind: 'checklist', action: 'move', id: 'C-6', owner: 'later' });
+  assert.equal(checklist.current('delta').items.find(i => i.id === 'C-6').status, 'moved');
+  assert.equal(lastEvent('checklist', e => e.project === 'delta').actor, 'lead');
+});
+
+test('cards: the lead adds, extends and approves with the CLI\'s checks; a planned task stays the owner\'s', () => {
+  gates('delta', ['brief', 'spec', 'contracts']);
+  const add = { v: 1, kind: 'card', action: 'add', title: 'Build the bell', check: 'node --test test/bell.test.mjs', role: 'backend', for: 'C-5' };
+  refused('dl01', add, /only stop or cancel its own/);
+  refused('lead-delta', { ...add, for: 'C-1' }, /C-1|checklist/);
+  refused('lead-delta', { ...add, role: 'wizard' }, /no role template "wizard"/);
+  refused('lead-delta', { ...add, autonomy: 'merge' }, /"autonomy" isn't a field/);
+  refused('lead-delta', { ...add, where: 'cloud' }, /"where" isn't a field/);
+  refused('lead-delta', { ...add, after: ['efgh'] }, /isn't a task of delta/);
+  refused('lead-delta', { ...add, task: 'dl01' }, /"task" isn't a field of a card add/);
+  refused('lead-delta', { ...add, budget: 'lots' }, /"budget" must be a number/);
+  const r = ok('lead-delta', { ...add, budget: 8, iterations: 3, after: ['dl01'] });
+  const m = cards.load(r.ref).meta;
+  assert.deepEqual([m.project, m.role, m.for, m.budget, m.iterations, m.status, m.waits_on, m.actor, m.autonomy], ['delta', 'backend', 'C-5', 8, 3, 'paused', 'dl01', 'lead (delta)', project.load('delta').autonomy || config().defaults.autonomy]);
+  assert.equal(lastEvent('added', e => e.id === r.ref).by, 'lead (delta)');
+  // Once the project has criteria, a build task cites approved ones.
+  decisions.addCriterion('delta', { statement: 'Suite passes', kind: 'test', verify: 'true', serves: 'charter' });
+  refused('lead-delta', add, /cite the acceptance criteria/);
+  ok('lead-delta', { ...add, criteria: 'AC-1' });
+
+  task('dl02', 'delta', 'backend', { status: 'needs-you', reason: 'Used all 6 iterations', iterations: 6, hours: 2 });
+  ok('lead-delta', { v: 1, kind: 'card', action: 'extend', task: 'dl02', iterations: 3, hours: 1 });
+  assert.deepEqual([cards.load('dl02').meta.iterations, cards.load('dl02').meta.hours, cards.load('dl02').meta.status], [9, 3, 'queued']);
+  refused('lead-delta', { v: 1, kind: 'card', action: 'extend', task: 'efgh', iterations: 3 }, /isn't a task of delta/);
+  refused('lead-delta', { v: 1, kind: 'card', action: 'extend', task: 'dl02', why: 'wrong' }, /"why" isn't a field of a card extend/);
+
+  task('dl03', 'delta', 'backend', { status: 'requested' });
+  task('dl04', 'delta', 'backend', { status: 'planned', check: 'true' });
+  refused('lead-delta', { v: 1, kind: 'card', action: 'approve', task: 'dl03', for: 'C-5' }, /no done-check/);
+  ok('lead-delta', { v: 1, kind: 'card', action: 'approve', task: 'dl03', for: 'C-5', check: 'node --test' });
+  assert.deepEqual([cards.load('dl03').meta.status, cards.load('dl03').meta.check, cards.load('dl03').meta.for], ['queued', 'node --test', 'C-5']);
+  refused('lead-delta', { v: 1, kind: 'card', action: 'approve', task: 'dl04' }, /owner's decision/);
+  assert.equal(cards.load('dl04').meta.status, 'planned');
+  assert.ok(!allEvents().some(e => e.project === 'delta' && e.actor === 'owner'));
+});
+
+test('project changes are kept as pending proposals for the owner, and nothing about the project changes', () => {
+  const before = fs.readFileSync(project.file('eps'), 'utf8');
+  const cases = [
+    { change: 'role-add', role: 'designer', owns: ['dashboard/**'] },
+    { change: 'role-remove', role: 'frontend' },
+    { change: 'setup', command: 'npm ci' },
+    { change: 'suite', command: 'node --test test/*.test.mjs' },
+    { change: 'runenv', env: { STT_PRIORITY: 'normal', OLD: '' } },
+  ];
+  for (const c of cases) ok('lead-eps', { v: 1, kind: 'project-change', ...c });
+  assert.equal(fs.readFileSync(project.file('eps'), 'utf8'), before, 'the roster, setup, suite and settings are untouched');
+  const list = project.runChanges('eps');
+  assert.deepEqual(list.map(c => [c.what, c.to, c.pending, c.by, c.byLabel]), [
+    ['role', 'dashboard/**', true, 'lead', 'the lead'],
+    ['role', '', true, 'lead', 'the lead'],
+    ['setup', 'npm ci', true, 'lead', 'the lead'],
+    ['suite', 'node --test test/*.test.mjs', true, 'lead', 'the lead'],
+    ['runenv', 'STT_PRIORITY=normal', true, 'lead', 'the lead'],
+  ]);
+  assert.deepEqual(list[2].proposal, { change: 'setup', command: 'npm ci' });
+  assert.ok(list.every(c => !c.seen && /nothing changes until you accept it/.test(c.phrase)), 'each waits in the owner\'s Inbox');
+  assert.equal(lastEvent('run-change', e => e.project === 'eps').actor, 'lead');
+  refused('lead-eps', { v: 1, kind: 'project-change', change: 'trust', command: 'loose' }, /"change" must be one of/);
+  refused('lead-eps', { v: 1, kind: 'project-change', change: 'setup', command: 'x', owns: ['**'] }, /"owns" isn't a field of a project-change setup/);
+  refused('lead-eps', { v: 1, kind: 'project-change', change: 'runenv', env: { '1BAD': 'x' } }, /"env" must be/);
+  refused('lead-eps', { v: 1, kind: 'project-change', change: 'role-remove', role: 'voice' }, /isn't on eps's team/);
+  refused('ep01', { v: 1, kind: 'project-change', change: 'setup', command: 'x' }, /only the lead/);
+});
+
+test('screen requests come from a task, audit fixes, overrules and ask replies from the lead, each stamped', () => {
+  const s = ok('zt01', { v: 1, kind: 'screen-request', why: 'check the window opens', minutes: 5 });
+  assert.deepEqual(screen.load('zeta').requests.map(r => [r.id, r.task, r.status]), [[s.ref, 'zt01', 'pending']]);
+  assert.equal(ok('zt01', { v: 1, kind: 'screen-request', why: 'again' }).ref, 'already asked');
+  refused('lead-zeta', { v: 1, kind: 'screen-request', why: 'x' }, /only a task agent/);
+  refused('zt01', { v: 1, kind: 'screen-request', why: 'x', minutes: 600 }, /"minutes" must be a number from 1 to 60/);
+
+  fs.writeFileSync(path.join(auditor.auditDir('zeta'), 'findings.json'), JSON.stringify([{ id: 'F-1', status: 'confirmed', claim: 'unescaped text' }]));
+  refused('zt01', { v: 1, kind: 'audit-fixed', id: 'F-1' }, /only the lead/);
+  refused('lead-zeta', { v: 1, kind: 'audit-fixed', id: 'F-1', status: 'dismissed' }, /"status" isn't a field/);
+  ok('lead-zeta', { v: 1, kind: 'audit-fixed', id: 'F-1', note: 'escaped now' });
+  assert.deepEqual(auditor.loadFindings('zeta').map(f => [f.status, f.leadNote]), [['fixed', 'escaped now']]);
+  assert.equal(lastEvent('finding-fixed', e => e.project === 'zeta').actor, 'lead');
+
+  ok('lead-zeta', { v: 1, kind: 'overrule', text: 'two screens → one screen' });
+  assert.deepEqual(project.load('zeta').overrules.map(o => [o.text, o.by]), [['two screens → one screen', 'the lead']]);
+  assert.equal(lastEvent('overrule', e => e.project === 'zeta').by, 'lead (zeta)');
+
+  const a = asks.ask('zeta', { kind: 'question', title: 'Which colour?', todo: 'Pick one', body: 'The bell on the Inbox needs a colour. Pick one of the two shown and the team builds it this week, nothing else waits on it.', actor: 'lead (zeta)' });
+  ok('lead-zeta', { v: 1, kind: 'ask-reply', id: a.id, text: 'Try it on the phone', tell: true });
+  assert.deepEqual(asks.all('zeta').find(x => x.id === a.id).thread.map(t => [t.from, t.text]), [['lead', 'Try it on the phone']]);
+  refused('zt01', { v: 1, kind: 'ask-reply', id: a.id, text: 'x' }, /only the lead/);
+  refused('lead-zeta', { v: 1, kind: 'ask-reply', id: a.id, text: 'x', verdict: 'approve' }, /"verdict" isn't a field/);
+  ok('lead-zeta', { v: 1, kind: 'ask-withdraw', id: a.id });
+  assert.equal(asks.all('zeta').find(x => x.id === a.id).status, 'withdrawn');
+  assert.ok(!allEvents().some(e => e.project === 'zeta' && e.actor === 'owner'));
+});
+
+test('once the agent account is set, each ingest republishes the agents\' view', () => {
+  const VIEW = path.join(AGENT, 'view');
+  task('vw01', 'zeta', 'backend');
+  ok('vw01', { v: 1, kind: 'event', type: 'note', text: 'no account yet' });
+  assert.equal(fs.existsSync(VIEW), false, 'nothing is published before the agent account is set up');
+  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ agentAccount: 'atelier-agent', agentRoot: AGENT }));
+  try {
+    const r = ok('vw01', { v: 1, kind: 'request', to: 'lead', text: 'Show me in the view.' });
+    assert.ok(fs.existsSync(path.join(VIEW, 'board', `${r.ref}.md`)), 'the new card is in the view at once');
+  } finally { fs.rmSync(path.join(HOME, 'config.json'), { force: true }); }
+});
+
+test('in agent mode tick() schedules nothing and spawnDetached starts nothing', () => {
+  const side = path.join(root, 'agent-side');
+  fs.mkdirSync(path.join(side, 'view'), { recursive: true });
+  const url = f => new URL(`../lib/${f}`, import.meta.url).href;
+  const code = `const t = await import(${JSON.stringify(url('tick.mjs'))}); const r = await import(${JSON.stringify(url('runner.mjs'))});
+    console.log(JSON.stringify({ tick: t.tick({ quiet: true }), pid: r.spawnDetached(['tick']) }));`;
+  const env = { ...process.env, ATELIER_AGENT: '1', ATELIER_HOME: side, ATELIER_VIEW: path.join(side, 'view') };
+  const out = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env, encoding: 'utf8', windowsHide: true });
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout.trim().split('\n').at(-1)), { tick: { skipped: 'agent mode: the owner side schedules' }, pid: 0 });
+  assert.equal(fs.existsSync(path.join(side, 'runs', 'detached.log')), false, 'no log opened, nothing started');
 });
