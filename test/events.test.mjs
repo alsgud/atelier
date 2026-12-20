@@ -1,5 +1,7 @@
 // A windowed read of the event log (sinceMin) must reach back past the newest archive: after two rotations in one
-// day, "Decided today" dropped the decisions in the older file. Runs in a throwaway ATELIER_HOME.
+// day, "Decided today" dropped the decisions in the older file. And a rotation that can't rename the log (a reader
+// or virus scan holding it) must leave the log where it is: it used to delete it, with every event since the last
+// rotation. Runs in a throwaway ATELIER_HOME.
 //   node --test test/events.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +12,7 @@ import path from 'node:path';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-events-'));
 process.env.ATELIER_HOME = root;
 process.env.ATELIER_NO_TICK = '1';
+process.env.ATELIER_EVENTS_ROTATE_BYTES = '2000';
 const events = await import('../lib/events.mjs');
 const cards = await import('../lib/card.mjs');
 const { paths } = await import('../lib/home.mjs');
@@ -37,4 +40,29 @@ test('a windowed read includes every archive that reaches into the window', () =
     assert.deepEqual(msgs(), ['fourth', 'fifth']);
     assert.deepEqual(msgs({ sinceMin: 24 * 60 }), day);
   });
+});
+
+test('a rotation that can\'t rename the log keeps it, and the next emit rotates it', () => {
+  const msgsAfter = () => events.history().map(e => e.msg);
+  const before = msgsAfter().length;
+  const real = fs.renameSync;
+  let tries = 0;
+  fs.renameSync = (from, to) => {
+    if (path.resolve(from) === path.resolve(paths.events)) { tries++; throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }); }
+    return real(from, to);
+  };
+  const archivesNow = () => fs.readdirSync(root).filter(f => /^events-\d+\.jsonl$/.test(f)).length;
+  const archived = archivesNow();
+  try {
+    for (let i = 0; i < 40; i++) events.emit('atelier', 'note', `busy ${i} ${'x'.repeat(60)}`);
+  } finally { fs.renameSync = real; }
+  assert.ok(tries > 0, 'the log passed the limit, so rotation was tried');
+  assert.ok(tries <= 40, 'one try per emit: an emit is never held up retrying');
+  assert.equal(archivesNow(), archived, 'nothing rotated while the log was held');
+  assert.ok(fs.existsSync(paths.events), 'the log is still there');
+  const busy = msgsAfter().slice(before);
+  assert.deepEqual(busy, Array.from({ length: 40 }, (_, i) => `busy ${i} ${'x'.repeat(60)}`), 'every event kept, in order');
+  events.emit('atelier', 'note', 'free again');
+  assert.equal(archivesNow(), archived + 1, 'once the log is free, the next emit rotates it');
+  assert.deepEqual(msgsAfter().slice(before), [...busy, 'free again']);
 });
