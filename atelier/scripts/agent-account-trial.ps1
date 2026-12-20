@@ -358,13 +358,9 @@ try {
   # account. Read-attributes, list and synchronize on this one folder only (no (OI)(CI), so nothing below inherits
   # them, and no write) is all it needs: it then sees the folder names here, but none of their contents. Without
   # synchronize (S) node still fails: Windows asks for it with every open (runs/v6d8 evidence, variants.txt).
-  Step "let the test account read the attributes of $Root itself and list its folder names (no write, nothing inherited), so node can examine the folders above its work, then check node runs in granted\" {
+  Step "let the test account read the attributes of $Root itself and list its folder names (no write, nothing inherited), so node can examine the folders above its work" {
     $r = Invoke-Owner $Icacls "$(Quote $Root) /grant $(Quote "${TrialUser}:(RD,RA,S)")" $env:SystemRoot
     if ($r.code -ne 0) { throw "icacls could not grant the test account read-attributes on $Root`: $($r.out)$($r.err)" }
-    $file = Join-Path $D.scripts 'node-ok.js'; Write-Text $file "console.log('node ok')"
-    $n = Invoke-Bridge $Node (Quote $file) $D.granted $S.cred 60
-    if ($n.out.Trim() -eq 'node ok') { Say '      node runs there as the test account' }
-    else { Say "      node still does not run there as the test account (exit $($n.code)): $($n.err.Trim()). Checks 6 and 7 will show it." }
   }
   Step 'give the test account Modify on granted\, markers\, owner-rights\, no-rule\ and the deep granted\, Read and run on tools\, and nothing on owner-state\ or owner-repo\' {
     foreach ($k in 'granted', 'markers', 'withRule', 'withoutRule', 'deep') {
@@ -373,6 +369,20 @@ try {
     }
     $r = Invoke-Owner $Icacls "$(Quote $D.tools) /grant $(Quote "${TrialUser}:(OI)(CI)(RX)")"
     if ($r.code -ne 0) { throw "icacls could not grant tools: $($r.out)$($r.err)" }
+  }
+  # Only after both grants above: until then the test account can open neither granted\ nor the script in it, and this
+  # would report a false failure (review of a3371ca). A failure here is a note, not a stop: checks 6 and 7 judge it.
+  Step 'check node runs in granted\ as the test account' {
+    $file = Join-Path $D.scripts 'node-ok.js'; Write-Text $file "console.log('node ok')"
+    try {
+      $n = Invoke-Bridge $Node (Quote $file) $D.granted $S.cred 60
+      if ($n.out.Trim() -eq 'node ok') { Say '      node runs there as the test account' }
+      else {
+        $why = @(($n.err -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match 'Error|EPERM|denied' }) | Select-Object -First 1
+        if (-not $why) { $why = "it printed nothing (exit $($n.code))" }
+        Say "      node does not run there as the test account: $why. Checks 6 and 7 will show it."
+      }
+    } catch { Say "      node could not be started there as the test account: $($_.Exception.Message) Checks 6 and 7 will show it." }
   }
   Step 'add the OWNER RIGHTS rule (S-1-3-4, Modify, for files created inside) to owner-rights\ only' {
     $r = Invoke-Owner $Icacls "$(Quote $D.withRule) /grant $(Quote '*S-1-3-4:(OI)(CI)(IO)(M)')"
