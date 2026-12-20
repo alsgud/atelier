@@ -29,6 +29,7 @@ import * as capacity from '../lib/capacity.mjs';
 import * as models from '../lib/models.mjs';
 import * as metrics from '../lib/metrics.mjs';
 import * as inbox from '../lib/inbox.mjs';
+import * as reap from '../lib/reap.mjs';
 import * as agentgit from '../lib/agentgit.mjs';
 import * as agentcli from '../lib/agentcli.mjs';
 import { spawnAgent } from '../lib/bridge.mjs';
@@ -72,6 +73,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier digest [--json]              phone-sized summary of everything (--json: what waits on you, as the Inbox has it)
   atelier mcp [--port N] [--url U]     read-only MCP server on stdio for Tuesday (docs/mcp.md)
   atelier tick                         reconcile and start queued tasks
+  atelier reap [--dry-run]             close leftover Atelier helpers now (--dry-run: only say what it would close)
   atelier answer <id> "<text>"         answer the agent's question and requeue it
   atelier extend <id> [--iterations N] [--hours H]   more budget, requeue
   atelier stop <id> | resume <id> | retry <id> | cancel <id>
@@ -153,6 +155,7 @@ async function main() {
     case 'digest': return digest();
     case 'mcp': return mcpCmd();
     case 'tick': { const r = tick(); if (r.skipped) console.log(r.skipped); else if (!r.changes.length) console.log('no changes'); return; }
+    case 'reap': { for (const line of reap.report(reap.sweep({ dryRun: !!flags['dry-run'] }))) console.log(line); return; }
     case 'run': return run(need(0, 'id'));
     case 'answer': return answer(need(0, 'id'), args.slice(1).join(' ') || flags.text);
     case 'extend': return extend(need(0, 'id'));
