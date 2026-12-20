@@ -59,14 +59,20 @@ test('a checkout branch that is simply ahead is pushed', () => {
   assert.deepEqual(syncProject('ahead', []), [], 'nothing left to push');
 });
 
-test('a diverged checkout branch is left alone and reported once', () => {
-  const { origin, repo } = splitProject('split');
-  const other = path.join(root, 'split-other');
-  git(root, 'clone', '-q', origin, other);
+// main has a commit on GitHub and a different one on this PC.
+function divergedProject(alias) {
+  const p = splitProject(alias);
+  const other = path.join(root, `${alias}-other`);
+  git(root, 'clone', '-q', p.origin, other);
   identify(other);
   commit(other, 'theirs.txt');
   git(other, 'push', '-q', 'origin', 'main');
-  commit(repo, 'ours.txt');
+  commit(p.repo, 'ours.txt');
+  return p;
+}
+
+test('a diverged checkout branch is left alone and reported once', () => {
+  const { origin, repo } = divergedProject('split');
   const theirs = git(origin, 'rev-parse', 'main');
 
   syncProject('split', []);
@@ -76,6 +82,36 @@ test('a diverged checkout branch is left alone and reported once', () => {
   const told = eventsFor('split', 'push-failed');
   assert.equal(told.length, 1);
   assert.match(told[0].msg, /main here and on GitHub have both moved/);
+});
+
+// git runs uploadpack through a shell to serve a fetch, so this is how a fetch is made to fail on purpose.
+test('git failing once during a pass is retried, not reported', () => {
+  const { repo } = divergedProject('blip');
+  const flag = path.join(root, 'blip-fail-once').replaceAll('\\', '/');
+  git(repo, 'config', 'remote.origin.uploadpack', `test -f '${flag}' && rm '${flag}' && exit 1; git-upload-pack`);
+  fs.writeFileSync(flag, '');
+
+  syncProject('blip', []);
+  assert.ok(!fs.existsSync(flag), 'the first fetch did fail');
+  fs.writeFileSync(flag, '');
+  syncProject('blip', []);
+  const told = eventsFor('blip', 'push-failed').map(e => e.msg);
+  assert.equal(told.length, 1, JSON.stringify(told));
+  assert.match(told[0], /have both moved/);
+});
+
+test('an outage between passes does not report the same divergence again', () => {
+  const { repo } = divergedProject('outage');
+  syncProject('outage', []);
+  git(repo, 'config', 'remote.origin.uploadpack', 'false');
+  syncProject('outage', []);
+  syncProject('outage', []);
+  git(repo, 'config', '--unset', 'remote.origin.uploadpack');
+  syncProject('outage', []);
+  const told = eventsFor('outage', 'push-failed').map(e => e.msg);
+  assert.equal(told.filter(m => /have both moved/.test(m)).length, 1, JSON.stringify(told));
+  assert.match(told[1], /can't reach GitHub/);
+  assert.match(project.load('outage').github.problem, /have both moved/, 'the problem is still shown once GitHub is back');
 });
 
 test("a checkout branch GitHub doesn't have, or one in a pr or branch project, stays here", () => {
