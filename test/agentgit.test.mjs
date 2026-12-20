@@ -29,6 +29,8 @@ process.env.OWNER_ONLY_SECRET = 'owner-secret-value';
 
 const ag = await import('../lib/agentgit.mjs');
 const { runCheck } = await import('../lib/runner.mjs');
+const decisions = await import('../lib/decisions.mjs');
+const passcache = await import('../lib/passcache.mjs');
 
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
 
@@ -184,6 +186,65 @@ test('with agentAccount set, the done-check and suite go through the bridge as t
     assert.match(r.tail, win ? /password file is missing/ : /only works on Windows/);
     assert.ok(!fs.existsSync(marker), 'the check never ran');
   } finally { setConfig({}); }
+});
+
+test('with agentAccount set, criteria and holdout commands go through the bridge and never run as the owner', () => {
+  const wt = path.join(tmp, 'criteria-wt');
+  fs.mkdirSync(wt);
+  const ran = name => path.join(tmp, `${name}-ran.txt`);
+  const cmd = name => `node -e "require('fs').writeFileSync(process.argv[1], 'x')" "${ran(name)}"`;
+  decisions.saveCriteria('proj', { criteria: [{ id: 'AC-1', kind: 'test', verify: cmd('criterion'), status: 'approved' }] });
+  write(path.join(decisions.holdoutDir('proj'), 'holdout.json'), JSON.stringify({ command: cmd('holdout') }));
+  setConfig({ agentAccount: 'atelier-agent-test-nobody' });
+  try {
+    const v = decisions.verify('proj', wt, ['AC-1'], { timeoutMin: 1 });
+    const why = win ? /password file is missing/ : /only works on Windows/;
+    assert.equal(v.results[0].ok, false);
+    assert.match(v.results[0].out, why);
+    assert.equal(v.holdout.ok, false);
+    assert.match(v.holdout.out, why);
+    assert.ok(!fs.existsSync(ran('criterion')) && !fs.existsSync(ran('holdout')), 'neither command ran');
+  } finally { setConfig({}); }
+  // Unset: both run as before.
+  const v = decisions.verify('proj', wt, ['AC-1'], { timeoutMin: 1 });
+  assert.equal(v.results[0].ok, true, v.results[0].out);
+  assert.equal(v.holdout.ok, true, v.holdout.out);
+  assert.ok(fs.existsSync(ran('criterion')) && fs.existsSync(ran('holdout')));
+});
+
+test('a link left where the holdout tests are copied is removed, not written through', () => {
+  const wt = path.join(tmp, 'linked-wt'), elsewhere = path.join(tmp, 'elsewhere');
+  fs.mkdirSync(wt); fs.mkdirSync(elsewhere);
+  fs.symlinkSync(elsewhere, path.join(wt, '.atelier-holdout'), 'junction');
+  write(path.join(decisions.holdoutDir('linked'), 'holdout.json'), JSON.stringify({ command: 'node -e "process.exit(0)"' }));
+  assert.equal(decisions.runHoldouts('linked', wt, 1).ok, true);
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+});
+
+test("with agentAccount set, the pass cache's git goes through the bridge, never the owner's git", () => {
+  const tree = g(repo, 'rev-parse', 'HEAD^{tree}');
+  assert.equal(passcache.treeOf(repo), tree);
+  setConfig({ agentAccount: 'atelier-agent-test-nobody' });
+  try {
+    // The owner's git would answer here; the bridge has no password for this account, so nothing is read.
+    assert.equal(passcache.treeOf(repo), null);
+    let runs = 0;
+    const run = () => { runs++; return { ok: true, code: 0, tail: '' }; };
+    passcache.once('suite', repo, run);
+    passcache.once('suite', repo, run);
+    assert.equal(runs, 2, 'no tree, so nothing is cached');
+  } finally { setConfig({}); }
+  // The same path with no account (ATELIER_AGENT_CLONES) reads the tree with the agent's git.
+  process.env.ATELIER_AGENT_CLONES = '1';
+  try {
+    assert.equal(passcache.treeOf(repo), tree);
+    // A pass on record for the tree the agent's git reports never stands in for a real run.
+    passcache.remember(repo, 'criterion');
+    assert.ok(passcache.passedAt(repo, 'criterion'));
+    let runs = 0;
+    assert.equal(passcache.once('criterion', repo, () => { runs++; return { ok: false }; }).ok, false);
+    assert.equal(runs, 1);
+  } finally { delete process.env.ATELIER_AGENT_CLONES; }
 });
 
 test("through the bridge, a shell check's output, exit code and environment are the agent's", { skip: !win && 'Windows only' }, () => {
