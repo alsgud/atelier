@@ -66,3 +66,26 @@ test('a rotation that can\'t rename the log keeps it, and the next emit rotates 
   assert.equal(archivesNow(), archived + 1, 'once the log is free, the next emit rotates it');
   assert.deepEqual(msgsAfter().slice(before), [...busy, 'free again']);
 });
+
+// inbox.memoOn keys "Decided today" on the log file's signature. The log used to be missing right after every
+// rotation, which is one signature ("-") each time, so a count kept after one rotation came back after the next
+// without the decisions in between.
+test('"Decided today" after a second rotation counts the decisions made between the two', async () => {
+  const inbox = await import('../lib/inbox.mjs');
+  const archivesNow = () => fs.readdirSync(root).filter(f => /^events-\d+\.jsonl$/.test(f)).length;
+  const roll = () => { const n = archivesNow(); while (archivesNow() === n) events.emit('atelier', 'note', 'x'.repeat(200)); };
+  roll();
+  const before = inbox.decidedToday().length;
+  for (let i = 0; i < 3; i++) events.as('owner', () => events.emit('atelier', 'pace', `plan limits: stop at ${80 + i}%`));
+  roll();
+  assert.ok(fs.existsSync(paths.events), 'a fresh log starts at once');
+  assert.equal(inbox.decidedToday().length, before + 3);
+  // And inside one page build, whose held read began before the decisions.
+  cards.hold(() => {
+    events.read();
+    roll();
+    events.as('owner', () => events.emit('atelier', 'pace', 'plan limits: stop at 90%'));
+    roll();
+    assert.equal(inbox.decidedToday().length, before + 4);
+  });
+});
