@@ -61,6 +61,13 @@ test('a switch-over waits for the running task, then tick finishes it even with 
   assert.equal(statusOf('q2'), 'running');
 });
 
+test('tick starts no leftover-helper sweep from a throwaway home (it would judge this PC by a test board)', () => {
+  cfg();
+  fs.rmSync(path.join(paths.runs, 'reap.stamp'), { force: true });
+  tick({ quiet: true });
+  assert.equal(fs.existsSync(path.join(paths.runs, 'reap.stamp')), false);
+});
+
 test('agentAccount unset: a queued task is scheduled, whatever an old sign-in record says', () => {
   cfg();
   writeJson(inbox.SIGNIN_STATE, { since: new Date().toISOString(), task: 'x' });
