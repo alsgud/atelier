@@ -1,0 +1,176 @@
+<!doctype html>
+<!-- The passkey trial page (passkey-trial.mjs serves it). Two buttons and one big plain answer, so the owner can tell
+     on the phone, without reading anything technical, whether Face ID passkeys work at this address. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Passkey trial">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="data:,">
+<title>Passkey trial</title>
+<style>
+  :root { --bg: #0f1115; --panel: #171a21; --line: #262a33; --text: #e8eaf0; --muted: #9aa1ae;
+          --lilac: #b4a6f5; --green: #5fd08a; --red: #ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text);
+         font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+         padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width: 30rem; margin: 0 auto; display: grid; gap: 20px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 8px 0 0; }
+  .sub { color: var(--muted); margin: 0; }
+  .mode { color: var(--muted); font-size: 15px; margin: 0; }
+  .mode b { color: var(--text); font-weight: 600; }
+  .buttons { display: grid; gap: 12px; }
+  button { appearance: none; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
+           font: inherit; font-size: 20px; font-weight: 600; min-height: 64px; padding: 0 20px; cursor: pointer; }
+  button.primary { background: var(--lilac); border-color: var(--lilac); color: #15121f; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible { outline: 3px solid var(--lilac); outline-offset: 3px; }
+  #answer { border-radius: 16px; border: 1px solid var(--line); background: var(--panel); padding: 20px; min-height: 120px; }
+  #answer .big { font-size: 28px; font-weight: 700; line-height: 1.2; margin: 0 0 8px; }
+  #answer .why { margin: 0; color: var(--muted); }
+  #answer.good { border-color: var(--green); } #answer.good .big { color: var(--green); }
+  #answer.bad { border-color: var(--red); } #answer.bad .big { color: var(--red); }
+  #answer.busy .big { color: var(--lilac); }
+  ol { margin: 0; padding-left: 1.2em; color: var(--muted); font-size: 15px; }
+  ol li + li { margin-top: 4px; }
+  #log { list-style: none; padding: 0; margin: 0; font-size: 15px; color: var(--muted); }
+  #log li { padding: 6px 0; border-top: 1px solid var(--line); }
+  #log .ok { color: var(--green); } #log .no { color: var(--red); }
+  @media (prefers-reduced-motion: no-preference) { button { transition: transform .08s ease; } button:active { transform: scale(.98); } }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Passkey trial</h1>
+    <p class="sub">Checks that Face ID passkeys work at this address before the real sign-in is built.</p>
+  </div>
+  <p class="mode" id="mode"></p>
+  <div class="buttons">
+    <button class="primary" id="reg" type="button">Register</button>
+    <button id="sign" type="button">Sign in</button>
+  </div>
+  <section id="answer" aria-live="polite"><p class="big">Tap Register to start.</p><p class="why">Face ID will ask to save a passkey for this address.</p></section>
+  <ol>
+    <li>In Safari: tap Register, then Sign in.</li>
+    <li>Then Share, Add to Home Screen, open it from there, and tap Register and Sign in again.</li>
+    <li>Afterwards you can delete the "Atelier passkey trial" passkeys in Settings, Passwords.</li>
+  </ol>
+  <ul id="log" aria-label="What happened so far"></ul>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const mode = standalone ? 'the home-screen app' : 'the browser';
+  $('mode').innerHTML = 'Testing in <b></b>';
+  $('mode').querySelector('b').textContent = mode;
+
+  const b64 = buf => { let s = ''; for (const x of new Uint8Array(buf)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+  function say(kind, big, why) {
+    const a = $('answer');
+    a.className = kind;
+    a.replaceChildren();
+    const p = document.createElement('p'); p.className = 'big'; p.textContent = big; a.append(p);
+    if (why) { const w = document.createElement('p'); w.className = 'why'; w.textContent = why; a.append(w); }
+    if (kind === 'good' || kind === 'bad') {
+      const li = document.createElement('li');
+      const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      li.innerHTML = '<span></span> <span></span>';
+      li.children[0].className = kind === 'good' ? 'ok' : 'no';
+      li.children[0].textContent = kind === 'good' ? 'Worked' : 'Failed';
+      li.children[1].textContent = `${t}, ${mode}: ${big}${kind === 'bad' && why ? ' ' + why : ''}`;
+      $('log').prepend(li);
+    }
+  }
+
+  async function post(path, body) {
+    let r;
+    try { r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }); }
+    catch { return { ok: false, reason: 'The page could not reach the PC. Check Tailscale is on, on the phone and the PC, then try again.' }; }
+    try { return await r.json(); } catch { return { ok: false, reason: `The PC answered with an error (${r.status}). Try again.` }; }
+  }
+
+  // The phone's own errors, in words. NotAllowedError covers both "cancelled" and "timed out" on iOS.
+  function phoneError(e) {
+    switch (e && e.name) {
+      case 'NotAllowedError': return 'The passkey prompt was cancelled or timed out. Tap the button again and finish Face ID.';
+      case 'InvalidStateError': return 'This phone already has a passkey for this trial. Tap Sign in instead.';
+      case 'SecurityError': return `The phone refused this address for passkeys (${location.host}). Open it at its https ts.net address.`;
+      case 'NotSupportedError': return 'This browser does not support Face ID passkeys of this kind.';
+      case 'AbortError': return 'The passkey prompt was interrupted. Try again.';
+      default: return `The phone said: ${(e && (e.name + ': ' + e.message)) || 'something unknown'}`;
+    }
+  }
+
+  function busy(on) { $('reg').disabled = on; $('sign').disabled = on; }
+
+  async function register() {
+    if (!window.PublicKeyCredential) return say('bad', 'Register failed', 'This browser has no passkey support at all.');
+    busy(true); say('busy', 'Waiting for Face ID…');
+    try {
+      const start = await post('/api/register/start');
+      if (!start.challenge) return say('bad', 'Register failed', start.reason || 'The PC did not start the request.');
+      let cred;
+      try {
+        cred = await navigator.credentials.create({ publicKey: {
+          challenge: bytes(start.challenge),
+          rp: { id: start.rpId, name: 'Atelier passkey trial' },
+          user: { id: bytes(start.user.id), name: start.user.name, displayName: start.user.name },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+          authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+          attestation: 'none', timeout: 120000,
+        } });
+      } catch (e) { return say('bad', 'Register failed', phoneError(e)); }
+      const r = cred.response;
+      if (typeof r.getPublicKey !== 'function' || !r.getPublicKey()) {
+        return say('bad', 'Register failed', 'The phone made a passkey but would not share its key in a form this page reads. Note your iOS version.');
+      }
+      const out = await post('/api/register/finish', { challenge: start.challenge, credential: {
+        id: cred.id, rawId: b64(cred.rawId), type: cred.type,
+        response: {
+          clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.getAuthenticatorData()),
+          publicKey: b64(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm(),
+        },
+      } });
+      if (out.ok) say('good', 'Register worked', `Saved "${out.name}". Now tap Sign in.`);
+      else say('bad', 'Register failed', out.reason);
+    } finally { busy(false); }
+  }
+
+  async function signIn() {
+    if (!window.PublicKeyCredential) return say('bad', 'Sign in failed', 'This browser has no passkey support at all.');
+    busy(true); say('busy', 'Waiting for Face ID…');
+    try {
+      const start = await post('/api/signin/start');
+      if (!start.challenge) return say('bad', 'Sign in failed', start.reason || 'The PC did not start the request.');
+      let cred;
+      try {
+        cred = await navigator.credentials.get({ publicKey: {
+          challenge: bytes(start.challenge), rpId: start.rpId, allowCredentials: [], userVerification: 'required', timeout: 120000,
+        } });
+      } catch (e) { return say('bad', 'Sign in failed', phoneError(e)); }
+      const r = cred.response;
+      const out = await post('/api/signin/finish', { challenge: start.challenge, credential: {
+        id: cred.id, rawId: b64(cred.rawId), type: cred.type,
+        response: { clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.authenticatorData), signature: b64(r.signature) },
+      } });
+      if (out.ok) say('good', 'Sign in worked', `Face ID signed in with "${out.name}".${out.flags && out.flags.bs ? ' It is synced through iCloud Keychain.' : ''}`);
+      else say('bad', 'Sign in failed', out.reason);
+    } finally { busy(false); }
+  }
+
+  $('reg').addEventListener('click', register);
+  $('sign').addEventListener('click', signIn);
+})();
+</script>
+</body>
+</html>
