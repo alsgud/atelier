@@ -292,6 +292,19 @@ try {
     foreach ($k in $D.Keys) { if ($k -ne 'clone') { [void](New-Item -ItemType Directory -Force -Path $D[$k]) } }
     Write-Text (Join-Path $D.ownerState 'decision.json') '{"stands-in-for":"an owner decision"}'
   }
+  # The second real run (2026-12-20): node, started in granted\, died with "EPERM: operation not permitted, lstat
+  # 'C:\atelier-agent-trial'", because node examines every folder on its path and this one was closed to the test
+  # account. Read-attributes, list and synchronize on this one folder only (no (OI)(CI), so nothing below inherits
+  # them, and no write) is all it needs: it then sees the folder names here, but none of their contents. Without
+  # synchronize (S) node still fails: Windows asks for it with every open (runs/v6d8 evidence, variants.txt).
+  Step "let the test account read the attributes of $Root itself and list its folder names (no write, nothing inherited), so node can examine the folders above its work, then check node runs in granted\" {
+    $r = Invoke-Owner $Icacls "$(Quote $Root) /grant $(Quote "${TrialUser}:(RD,RA,S)")" $env:SystemRoot
+    if ($r.code -ne 0) { throw "icacls could not grant the test account read-attributes on $Root`: $($r.out)$($r.err)" }
+    $file = Join-Path $D.scripts 'node-ok.js'; Write-Text $file "console.log('node ok')"
+    $n = Invoke-Bridge $Node (Quote $file) $D.granted $S.cred 60
+    if ($n.out.Trim() -eq 'node ok') { Say '      node runs there as the test account' }
+    else { Say "      node still does not run there as the test account (exit $($n.code)): $($n.err.Trim()). Checks 6 and 7 will show it." }
+  }
   Step 'give the test account Modify on granted\, markers\, owner-rights\, no-rule\ and the deep granted\, Read and run on tools\, and nothing on owner-state\ or owner-repo\' {
     foreach ($k in 'granted', 'markers', 'withRule', 'withoutRule', 'deep') {
       $r = Invoke-Owner $Icacls "$(Quote $D[$k]) /grant $(Quote "${TrialUser}:(OI)(CI)(M)")"
