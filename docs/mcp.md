@@ -5,8 +5,12 @@
 ## Start it
 
 ```
-node C:\path\to\atelier\bin\atelier.mjs mcp [--url http://my-pc.tailnet.ts.net:4747] [--port 4747]
+node C:\path\to\atelier\lib\mcp.mjs [--url http://my-pc.tailnet.ts.net:4747] [--port 4747]
 ```
+
+Start `lib/mcp.mjs` itself: it is one process that loads only what it reads with. `atelier mcp` runs the same server, but as a child of the CLI, which loads far more and can leave the server behind if a host kills only the parent.
+
+As soon as it starts it reads every project's status on a second thread, so the first question is answered sooner. The handshake, `tools/list` and `ping` are answered while it reads; a question asked while it is still reading waits for it. A status or "what's waiting" answer may be up to 5 seconds old, the same as the dashboard's overview.
 
 It speaks MCP over stdio: newline-delimited JSON-RPC 2.0, one message per line. Only JSON-RPC goes to stdout; its one log line ("ready, read only, links to …") and any errors go to stderr. It has no network listener and exits when its stdin closes. It needs no environment variables; it reads the same Atelier home as the dashboard (`ATELIER_HOME`, default `~/.atelier`).
 
@@ -17,7 +21,7 @@ Client config (Claude Desktop, Claude Code and most MCP hosts take this shape):
   "mcpServers": {
     "atelier": {
       "command": "node",
-      "args": ["C:\\Users\\<you>\\Documents\\atelier\\bin\\atelier.mjs", "mcp"]
+      "args": ["C:\\Users\\<you>\\Documents\\atelier\\lib\\mcp.mjs"]
     }
   }
 }
