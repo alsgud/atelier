@@ -134,6 +134,28 @@ test("the owner takes the agent's work into refs/agent/<id> and moves its branch
   assert.deepEqual(ag.collect(meta), { ok: true, sha, moved: false }, 'nothing new: nothing moves');
 });
 
+test("a task switched back to the owner mid-run still reads its commits from the owner repo, and never runs the owner's git in the clone", () => {
+  const m = { id: 'strd', repo, project: 'proj', base: 'main' };
+  ag.ensureCheckout(m);
+  const wt = ag.checkoutOf(m);
+  const sha = agentCommit(wt, 'stranded.txt', 'work\n', 'work before the switch');
+  // The owner turns the account off: no agentAccount, and (as on the owner's PC) no agentRoot either.
+  fs.writeFileSync(configFile, '{}');
+  try {
+    assert.equal(ag.enabled(), false);
+    const tg = ag.taskGit(m, wt);
+    assert.equal(tg.agent, true, 'it stays on the agent side it started on');
+    assert.equal(tg.at, repo);
+    assert.deepEqual(tg.collect(), { ok: true, sha, moved: true });
+    assert.equal(g(repo, 'rev-list', '--count', 'refs/heads/atelier/strd', '^main'), '1', 'the commit is counted in the owner repo');
+    const w = tg.write('status', '--porcelain');
+    assert.equal(w.ok, false);
+    assert.match(w.err, /switched back to your own account/);
+    // An ordinary worktree is still the owner's own, as before.
+    assert.equal(ag.taskGit(m, repo).agent, false);
+  } finally { setConfig({}); }
+});
+
 test("a hook, core.fsmonitor and core.hooksPath planted in the agent's clone never run during the owner's fetch", () => {
   const L = ag.layout('proj');
   const wt = ag.checkoutOf(meta);
