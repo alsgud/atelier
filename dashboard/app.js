@@ -1101,7 +1101,7 @@ const Inbox = (() => {
     // Face ID: what went wrong at the last tap, or (no passkey on this PC yet) a quiet pointer to adding one.
     const risky = !!d.send && ['primary', 'secondary'].some(w => (w === 'primary' ? d.primary : d.secondary) && [].concat(d.send(w, '', '')).some(b => faceRisky(b, x.q.ask)));
     const face = S.faceErr && S.faceErr.id === x.id ? `<p class="dock-msg is-error" role="alert">${I('alert')}<span>${esc(S.faceErr.text)}</span></p>`
-      : risky && !faceOn() && !offline ? `<p class="dock-face">Add Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>, so approvals like this need your phone.</p>` : '';
+      : risky && !faceOn() && !offline ? `<p class="dock-face">Protect approvals with Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>.</p>` : '';
     return `<div class="dock" aria-label="Your decision" role="group"${vt('dock')}>${field ? `<div class="field">${field}${err}</div>` : ''}<div class="dock-row">${primary}${second}${ghost}${msg}</div>${face}</div>`;
   }
   function head() {
@@ -3685,7 +3685,7 @@ const Task = (() => {
       <textarea class="input" id="t-own" rows="1" placeholder="${v.t.ask?.options?.length ? 'Or write your own answer' : 'Your answer'}" aria-describedby="t-msg"></textarea>
       <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg hidden></span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Send answer</button></div></form>`
     : `<form class="dock t-dock" aria-label="Approve the plan" data-dock="plan">
-      <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg>Up to ${v.of} tries${v.limit ? ` · at most ${money(v.limit)}` : ''}</span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Approve plan</button></div>${faceOn() ? '' : '<p class="dock-face">Add Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>, so approvals like this need your phone.</p>'}</form>`;
+      <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg>Up to ${v.of} tries${v.limit ? ` · at most ${money(v.limit)}` : ''}</span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Approve plan</button></div>${faceOn() ? '' : '<p class="dock-face">Protect approvals with Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>.</p>'}</form>`;
 
   // ── Shown working (R18): pictures large, the recording first; the run log under it ──
   function proof(v) {
