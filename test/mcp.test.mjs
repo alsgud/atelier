@@ -203,7 +203,8 @@ test('handshake, tool list, and each tool answers in plain words with the dashbo
     const d = await c.call('digest', { since: '2h' });
     assert.equal(d.isError, false);
     const dt = d.content[0].text;
-    assert.match(dt, /^Since \d\d:\d\d: 3 things happened, and 1 work step ran across 1 task\./);
+    // The weekday and date are there when "2h ago" was yesterday, so a run just after midnight reads differently.
+    assert.match(dt, /^Since (?:\w{3},? \d{1,2} \w{3,4},? )?\d\d:\d\d: 3 things happened, and 1 work step ran across 1 task\./);
     assert.ok(dt.includes(`mcpp (task run1): An agent, started: "${INJECT}".`), 'agent text is quoted, with who wrote it');
     assert.match(dt, /mcpp: Atelier, asked you to approve a phase: "design is ready for your OK"\./);
     assert.match(dt, /mcpp: The lead, asked you: "A-1 \[approval\] Copy the files over\./);
