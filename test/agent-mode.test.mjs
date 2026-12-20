@@ -414,3 +414,53 @@ test('assertOwner refuses agent code even inside asOwner, and caller() never say
   assert.match(got.b, /needs the owner/);
   assert.notEqual(got.who, 'owner');
 });
+
+// ---- checks run as the agent (huem) ----
+// The runner's checks run through agentgit.runAsAgent, so they used to inherit agent mode, and lib/home.mjs then
+// ignored every test's own throwaway ATELIER_HOME for the read-only view: Atelier's own suite failed as the agent.
+// A check gets no agent mode; an agent session (runAsAgent without check) still does.
+const CHECK_PROBE = path.join(root, 'probe', 'home.test.mjs');
+fs.mkdirSync(path.dirname(CHECK_PROBE), { recursive: true });
+fs.mkdirSync(path.join(AGENT_ROOT, 'home', 'temp'), { recursive: true });
+fs.writeFileSync(CHECK_PROBE, `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const own = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-home-'));
+process.env.ATELIER_HOME = own;
+const h = await import(${JSON.stringify(pathToFileURL(path.join(PKG, 'lib', 'home.mjs')).href)});
+test('a test gets its own ATELIER_HOME', () => {
+  try {
+    assert.equal(h.HOME, own, 'HOME is ' + h.HOME);
+    assert.equal(h.AGENT, false);
+    h.ensureHome();
+    assert.ok(fs.existsSync(path.join(own, 'config.json')), 'writes land in the test home');
+    assert.equal(process.env.ATELIER_NO_TICK, '1');
+  } finally { fs.rmSync(own, { recursive: true, force: true }); }
+});
+`);
+const probeCmd = `"${process.execPath}" --test "${CHECK_PROBE}"`;
+
+test('a check run as the agent uses the test\'s own ATELIER_HOME; an agent session stays in agent mode', async () => {
+  const before = tree(VIEW);
+  process.env.ATELIER_AGENT_CLONES = '1';
+  try {
+    const runner = await import('../lib/runner.mjs');
+    const agentgit = await import('../lib/agentgit.mjs');
+    const check = runner.runCheck(probeCmd, root, 2);
+    assert.ok(check.ok, `the check passes through runAsAgent:\n${check.tail}`);
+    const session = agentgit.runAsAgent(probeCmd, [], { shell: true, cwd: root, timeout: 120_000 });
+    assert.notEqual(session.status, 0, 'without check, it is an agent session: agent mode, HOME is the view');
+    assert.match(`${session.stdout}${session.stderr}`, new RegExp(`HOME is ${VIEW.replace(/[\\.]/g, '\\$&')}`));
+    const env = agentgit.checkEnv({ ATELIER_AGENT: '1', ATELIER_HOME: AGENT_ROOT, ATELIER_VIEW: VIEW, ATELIER_TASK: 't' });
+    assert.deepEqual(env, { ATELIER_TASK: 't', ATELIER_NO_TICK: '1' });
+  } finally { delete process.env.ATELIER_AGENT_CLONES; }
+  assert.deepEqual(tree(VIEW), before, 'nothing was written to the view');
+});
+
+test('through the bridge, a check gets no agent mode', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const agentgit = await import('../lib/agentgit.mjs');
+  const r = agentgit.runAsAgent(probeCmd, [], { shell: true, check: true, self: true, cwd: root, timeout: 120_000 });
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+});
