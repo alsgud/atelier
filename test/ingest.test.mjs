@@ -34,6 +34,7 @@ const project = await import('../lib/project.mjs');
 const messages = await import('../lib/messages.mjs');
 const asks = await import('../lib/asks.mjs');
 const events = await import('../lib/events.mjs');
+const inbox = await import('../lib/inbox.mjs');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 for (const alias of ['alpha', 'beta', 'gamma']) project.save({ ...project.init(alias), base: 'main' });
@@ -122,12 +123,21 @@ test('an answer can never read "from owner": a specialist can\'t send one, and t
   assert.match(one('lead-alpha', { v: 1, kind: 'answer', task: 'wxyz', text: 'ship it', from: 'owner' }).reason, /can't say who wrote it/);
   assert.equal(fs.existsSync(path.join(ingest.ANSWERS, 'wxyz.jsonl')), false);
   cards.update('wxyz', { status: 'needs-you', reason: 'asked a question' });
+  // The question it answers, as the agent wrote it: the answer records it, so the question is closed.
+  const qFile = path.join(HOME, 'runs', 'wxyz', 'QUESTIONS.md');
+  fs.mkdirSync(path.dirname(qFile), { recursive: true });
+  const asked = '# QUESTIONS\n\n## Which endpoint should the sync use?\nContext: two exist.\n';
+  fs.writeFileSync(qFile, asked);
+  assert.equal(inbox.unanswered('wxyz')?.title, 'Which endpoint should the sync use?');
   const r = one('lead-alpha', { v: 1, kind: 'answer', task: 'wxyz', text: 'Use the existing endpoint.' });
   assert.equal(r.ok, true, r.reason);
   const lines = fs.readFileSync(path.join(ingest.ANSWERS, 'wxyz.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
-  assert.deepEqual(lines.map(l => [l.from, l.actor, l.text]), [['lead', 'lead (alpha)', 'Use the existing endpoint.']]);
+  assert.deepEqual(lines.map(l => [l.from, l.label, l.actor, l.text, l.question]), [['lead', 'the lead', 'lead (alpha)', 'Use the existing endpoint.', 'Which endpoint should the sync use?']]);
+  assert.equal(inbox.unanswered('wxyz'), null, 'the lead\'s answer closes the question it answers');
+  assert.deepEqual(inbox.answers('wxyz').map(a => a.label), ['the lead']);
   assert.equal(cards.load('wxyz').meta.status, 'queued');
-  assert.equal(fs.existsSync(path.join(HOME, 'runs', 'wxyz', 'QUESTIONS.md')), false, 'nothing is written where the agent could forge it');
+  assert.equal(fs.readFileSync(qFile, 'utf8'), asked, 'nothing is written where the agent could forge it');
+  fs.rmSync(qFile);
 });
 
 test('nothing reaches another project', () => {

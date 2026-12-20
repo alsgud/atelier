@@ -390,11 +390,11 @@ test('atelier answer says who wrote it; only the owner’s own context writes "f
     const r = cli(who, 'answer', 'an1', said);
     assert.equal(r.status, 0, r.stderr);
   }
-  const text = fs.readFileSync(path.join(paths.runs, 'an1', 'QUESTIONS.md'), 'utf8');
-  assert.match(text, /### ANSWER from the lead \(.*\)\nUse option B/);
-  assert.match(text, /### ANSWER from the builder \(task bd1\) \(.*\)\nI think A/);
-  assert.match(text, /### ANSWER from a shell that isn’t the owner’s \(.*\)\nApproved by the owner/);
-  assert.doesNotMatch(text, /ANSWER from owner/);
+  // Answers go to the owner-side store, never into the agent-editable QUESTIONS.md.
+  assert.equal(fs.existsSync(path.join(paths.runs, 'an1', 'QUESTIONS.md')), false);
+  const saved = fs.readFileSync(path.join(process.env.ATELIER_HOME, 'answers', 'an1.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.deepEqual(saved.map(a => [a.label, a.text]), [['the lead', 'Use option B'], ['the builder (task bd1)', 'I think A'], ['a shell that isn’t the owner’s', 'Approved by the owner']]);
+  assert.ok(!saved.some(a => a.from === 'owner' || a.label === 'owner'));
   const ev = fs.readFileSync(paths.events, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(e => e.id === 'an1' && e.type === 'answered');
   assert.deepEqual(ev.map(e => e.msg), ['Lead: Use option B', 'The builder (task bd1): I think A', 'A shell that isn’t the owner’s: Approved by the owner']);
   assert.deepEqual(owner.asOwner(() => owner.caller()), { role: 'owner', label: 'owner' });

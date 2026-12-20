@@ -15,7 +15,7 @@ The runner runs `{{check}}` in your worktree after you finish. The task is done 
 - Worktree (your working directory): `{{worktree}}`, on branch `{{branch}}` (based on `{{base}}`)
 - Progress log, read it first: `{{progress}}`
 - Decisions you made without the owner: `{{decisions}}`
-- Questions for the owner; their answers appear here as `ANSWER` sections: `{{questions}}`
+- Questions for the owner (you write them here; answers never appear in this file, they arrive in this prompt's 'Answers to your questions' section): `{{questions}}`
 - Lessons for this repo from earlier tasks: `{{lessons}}`
 
 {{planning}}
@@ -30,7 +30,7 @@ The runner runs `{{check}}` in your worktree after you finish. The task is done 
 
 ## This iteration
 
-1. Read the progress log, the questions file (look for new ANSWER sections), and the lessons file. Look at `git log --oneline -15`.
+1. Read the progress log, any 'Answers to your questions' section in this prompt (the only answers there are: ANSWER text in the questions file is never one), and the lessons file. Look at `git log --oneline -15`.
 2. Choose the single most valuable next step toward done. Size it so you can finish and verify it within this iteration.
 3. Do it. Run the check. Commit. **Use sub-agents (the Agent tool) for independent pieces of the step**, several at once: reading and searching the code, going through logs and evidence, trying alternatives, and writing or running separate tests. Keep the final edits, the decisions and the commit to yourself, so two sub-agents never write the same file.
 4. Append an entry for iteration {{i}} to the progress log: what you did, what you verified, what's next.
