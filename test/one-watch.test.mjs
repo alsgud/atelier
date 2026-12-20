@@ -30,8 +30,8 @@ function track(child) {
   return child;
 }
 // stdout is a pipe, as under Monitor. Resolves once the copy has started and holds the lock.
-async function watch() {
-  const child = track(spawn(process.execPath, [CLI, 'watch', ALIAS], { env: { ...process.env, ATELIER_HOME: home, ATELIER_NO_TICK: '1' }, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
+async function watch(env = {}) {
+  const child = track(spawn(process.execPath, [CLI, 'watch', ALIAS], { env: { ...process.env, ATELIER_HOME: home, ATELIER_NO_TICK: '1', ...env }, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
   child.out = '';
   child.stdout.on('data', d => { child.out += d; });
   await until('the watch to start', () => /^watching /.test(child.out));
@@ -87,6 +87,26 @@ test('two copies started together leave exactly one', async () => {
     live[0].kill();
     await until('the survivor to exit', () => live[0].done);
   }
+});
+
+// The sweep takes about 3 s, longer than the first 2 s wait, so a newer copy used to yield to the older one holding
+// the lock while its own sweep was still ending that one; when the two landed together no watch was left (the
+// full-suite flake of 2026-12-20). The newer copy must wait for its sweep and stay the one watch.
+test('a newer copy whose sweep is slow still ends up the one watch', { skip: process.platform !== 'win32' && 'the sweep is Windows only' }, async () => {
+  const older = await watch();
+  await sleep(3000);
+  const newer = await watch({ ATELIER_WATCH_SWEEP_DELAY_MS: '4000' });
+  // The older copy writes the lock last, as when two start together.
+  const t0 = Date.now();
+  while (fs.readFileSync(lockFile(), 'utf8') !== String(newer.pid) && Date.now() - t0 < 5000) await sleep(5);
+  fs.writeFileSync(lockFile(), String(older.pid));
+  await until('one of the two to exit', () => older.done || newer.done);
+  await sleep(4500);
+  assert.equal(newer.done, false, 'the newer copy is still the watch');
+  assert.equal(older.done, true, 'the older copy was ended');
+  assert.equal(fs.readFileSync(lockFile(), 'utf8'), String(newer.pid));
+  newer.kill();
+  await until('the last copy to exit', () => newer.done);
 });
 
 // The end state of a start-up race: the lock's last writer was swept away by a newer copy.
