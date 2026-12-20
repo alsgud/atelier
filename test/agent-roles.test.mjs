@@ -8,7 +8,11 @@
 //     lib/, the charter, or a lib/ change undone again, is refused with the file named; a rewrite is refused; the
 //     ledger stays out of the clone's git; a hook planted in the clone never runs during the owner's fetch;
 //   - claude's arguments under the account name the published CLI copy, never the owner's checkout or profile;
-//   - the auditor's checkers run in a plan-blind checkout of the agent's clone, writing only agent-side.
+//   - the auditor's checkers run in a plan-blind checkout of the agent's clone, writing only agent-side;
+//   - `atelier lead` (as the dashboard's lead start runs it) starts claude in the lead's checkout with its prompt in
+//     its own run folder, lands its planning commits and refuses a code commit, telling the lead; the lead's hooks
+//     and watch work in agent mode (these tests share the leadp project and run in file order);
+//   - `atelier mcp` runs as the agent and answers from the view, not the owner's board.
 // "The agent" is a plain spawn with the bridge's environment (agentAccount unset), as on any PC before setup.
 //   node --test test/agent-roles.test.mjs
 import { test, after } from 'node:test';
@@ -279,4 +283,128 @@ test("the auditor checks a plan-blind checkout in the agent's clone, never a wor
     seen = fs.readFileSync(auditSeen, 'utf8').trim().split('\n').map(l => JSON.parse(l));
     assert.ok(seen.every(s => s.plan === false));
   } finally { delete process.env.ATELIER_AGENT_CLONES; }
+});
+
+// ---------- `atelier lead` as the agent ----------
+
+// The lead's stand-in claude: notes how it was started, makes the commit leadStub.mode names in its checkout, leaves a
+// transcript where Claude Code keeps it in the account's home\claude, and exits. Its env is the bridge's allowlist,
+// so everything it needs is baked into the file.
+const leadSeen = path.join(tmp, 'lead-seen.json'), leadMode = path.join(tmp, 'lead-mode.txt');
+const leadStub = path.join(tmp, 'lead-claude.mjs');
+fs.writeFileSync(leadStub, `import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process';
+process.on('uncaughtException', e => { fs.writeFileSync(${JSON.stringify(leadSeen + '.err')}, String(e.stack) + String(e.stderr || '') + String(e.stdout || '')); process.exit(1); });
+const args = process.argv.slice(2);
+const prompt = args[args.indexOf('--append-system-prompt-file') + 1];
+fs.writeFileSync(${JSON.stringify(leadSeen)}, JSON.stringify({ cwd: process.cwd(), args, prompt, promptText: fs.readFileSync(prompt, 'utf8').slice(0, 4000),
+  env: { ATELIER_AGENT: process.env.ATELIER_AGENT, ATELIER_ROLE: process.env.ATELIER_ROLE, ATELIER_PROJECT: process.env.ATELIER_PROJECT, USERPROFILE: process.env.USERPROFILE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR } }));
+const mode = fs.readFileSync(${JSON.stringify(leadMode)}, 'utf8'), file = mode.slice(0, mode.indexOf('\\n')), text = mode.slice(mode.indexOf('\\n') + 1);
+fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text + '\\n');
+execFileSync('git', ['add', '-A']); execFileSync('git', ['commit', '-q', '-m', 'lead: ' + file], { stdio: 'pipe' });
+const t = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), 'sess-' + Date.now() + '.jsonl');
+fs.mkdirSync(path.dirname(t), { recursive: true });
+fs.writeFileSync(t, JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { id: 'm1', model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 5 } } }) + '\\n');
+`);
+
+test("atelier lead runs claude as the agent in the lead's checkout, and lands only the planning commits it may make", async () => {
+  const lrepo = path.join(tmp, 'lead-repo');
+  fs.mkdirSync(lrepo);
+  g(lrepo, 'init', '-q', '-b', 'main');
+  g(lrepo, 'config', 'user.name', 'Owner'); g(lrepo, 'config', 'user.email', 'owner@example.invalid');
+  write(path.join(lrepo, 'lib', 'app.mjs'), 'export const v = 1;\n');
+  write(path.join(lrepo, 'atelier', 'PLAN.md'), '# Plan\n');
+  g(lrepo, 'add', '-A'); g(lrepo, 'commit', '-q', '-m', 'first');
+  const repos = path.join(home, 'repos.json');
+  const known = fs.existsSync(repos) ? JSON.parse(fs.readFileSync(repos, 'utf8')) : {};
+  fs.writeFileSync(repos, JSON.stringify({ ...known, leadp: lrepo }));
+  const project = await import('../lib/project.mjs');
+  project.init('leadp');
+  const events = path.join(home, 'events.jsonl');
+  const lead = async () => {
+    const child = spawn(process.execPath, [CLI, 'lead', 'leadp'], {
+      env: { ...process.env, ATELIER_AGENT_CLONES: '1', ATELIER_LEAD_CLAUDE: leadStub, ATELIER_LEAD_KEEP_MS: '200' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let err = ''; child.stderr.on('data', c => { err += c; });
+    const code = await new Promise(r => child.on('close', r));
+    assert.equal(code, 0, `${err}${fs.existsSync(leadSeen + '.err') ? fs.readFileSync(leadSeen + '.err', 'utf8') : ''}`);
+    return JSON.parse(fs.readFileSync(leadSeen, 'utf8'));
+  };
+
+  fs.writeFileSync(leadMode, 'atelier/PLAN.md\n# Plan\n\nRound 2: the lead\'s own words.');
+  const seen = await lead();
+  const checkout = path.join(agentRoot, 'clones', 'leadp', 'lead');
+  assert.equal(path.resolve(seen.cwd).toLowerCase(), checkout.toLowerCase(), "claude ran in the lead's checkout of the agent clone, not the owner's repo");
+  assert.equal(path.resolve(seen.prompt), path.join(agentRoot, 'runs', 'lead-leadp', 'lead.md'), 'its instructions are in its own run folder');
+  assert.match(seen.promptText, /leadp/, 'with the project filled in');
+  assert.ok(!seen.args.some(a => a.toLowerCase().includes(home.toLowerCase())), `no argument names the owner's ~/.atelier:\n${seen.args.join('\n')}`);
+  assert.deepEqual([seen.env.ATELIER_AGENT, seen.env.ATELIER_ROLE, seen.env.ATELIER_PROJECT], ['1', 'lead', 'leadp']);
+  assert.equal(path.resolve(seen.env.USERPROFILE), path.join(agentRoot, 'home'), "the agent's own profile, not the owner's");
+  // The wrapper took the planning commit onto the owner's main, in the main checkout, and recorded the transcript.
+  assert.match(fs.readFileSync(path.join(lrepo, 'atelier', 'PLAN.md'), 'utf8'), /the lead's own words/);
+  assert.match(g(lrepo, 'log', '-1', '--format=%s', 'main'), /^lead: atelier\/PLAN\.md/);
+  assert.match(fs.readFileSync(events, 'utf8'), /planning commits landed on main/);
+  const transcript = fs.readFileSync(path.join(project.dir('leadp'), 'lead-transcript.txt'), 'utf8');
+  assert.ok(transcript.startsWith(path.join(agentRoot, 'home', 'claude', 'projects')), transcript);
+
+  // A lead commit to code is refused, the lead is told on its watch, and main stays where it was.
+  const before = g(lrepo, 'rev-parse', 'main');
+  fs.writeFileSync(leadMode, 'lib/app.mjs\nexport const v = 666;');
+  await lead();
+  assert.equal(g(lrepo, 'rev-parse', 'main'), before);
+  assert.equal(fs.readFileSync(path.join(lrepo, 'lib', 'app.mjs'), 'utf8'), 'export const v = 1;\n');
+  const told = fs.readFileSync(events, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(e => e.type === 'needs-lead' && e.id === 'leadp');
+  assert.equal(told.length, 1, 'told once');
+  assert.match(told[0].msg, /lib\/app\.mjs/);
+});
+
+test("the lead's hooks run in agent mode against the view, keeping their own notes in the lead's run folder", async () => {
+  const view = await import('../lib/view.mjs');
+  const vdir = path.join(agentRoot, 'view');
+  view.publish(vdir);
+  const env = { SystemRoot: process.env.SystemRoot, Path: process.env.Path || process.env.PATH, PATH: process.env.PATH || process.env.Path,
+    ATELIER_AGENT: '1', ATELIER_HOME: agentRoot, ATELIER_VIEW: vdir, ATELIER_ROLE: 'lead', ATELIER_PROJECT: 'leadp', ATELIER_NO_TICK: '1' };
+  const cli = (argv, input) => spawnSync(process.execPath, [CLI, ...argv], { env, input, encoding: 'utf8', windowsHide: true, cwd: path.join(agentRoot, 'clones', 'leadp', 'lead') });
+  const stop = cli(['lead-stop', 'leadp'], JSON.stringify({ session_id: 's', transcript_path: path.join(tmp, 'nowhere.jsonl'), stop_hook_active: false }));
+  assert.equal(stop.status, 0, stop.stderr);
+  assert.match(stop.stdout, /Your watch isn't running/, 'it still keeps the lead listening');
+  const ctx = cli(['lead-context', 'leadp'], '{}');
+  assert.equal(ctx.status, 0, ctx.stderr);
+  assert.match(JSON.parse(ctx.stdout).hookSpecificOutput.additionalContext, /You are the lead for leadp/);
+  const line = cli(['statusline'], '{}');
+  assert.equal(line.status, 0, line.stderr);
+  assert.match(line.stdout, /^atelier · \d+ running/);
+  assert.ok(!fs.existsSync(path.join(vdir, 'projects', 'leadp', 'lead-transcript.txt')), 'nothing owner-side was written from the hooks');
+  // An owner-only command is still refused in the same shell.
+  const refused = cli(['gate', 'leadp', 'spec', 'approve'], '');
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /needs the owner/);
+});
+
+test("Tuesday's connector runs as the agent and reads only the view", async () => {
+  const view = await import('../lib/view.mjs');
+  const vdir = path.join(agentRoot, 'view');
+  const card = (id, title) => `---\nid: ${id}\ntitle: ${title}\nstatus: running\nproject: leadp\nrepo: ${path.join(tmp, 'lead-repo')}\n---\n\n${title}.\n`;
+  // One card the owner's board has but the view doesn't yet, and one only in the view: what it answers shows where it read.
+  view.publish(vdir);
+  write(path.join(vdir, 'board', 'vw01.md'), card('vw01', 'Only the view has this'));
+  write(path.join(home, 'board', 'ow01.md'), card('ow01', 'Only the owner board has this'));
+  const child = spawn(process.execPath, [CLI, 'mcp', '--url', 'http://127.0.0.1:4747'], { env: { ...process.env, ATELIER_AGENT_CLONES: '1' }, windowsHide: true });
+  let out = '', err = '';
+  child.stderr.on('data', d => { err += d; });
+  const replies = new Map();
+  child.stdout.setEncoding('utf8').on('data', d => { out += d; let i; while ((i = out.indexOf('\n')) >= 0) { const m = JSON.parse(out.slice(0, i)); out = out.slice(i + 1); replies.set(m.id, m); } });
+  const send = (id, method, params) => { child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); };
+  const reply = async id => { for (const until = Date.now() + 30_000; Date.now() < until; await new Promise(r => setTimeout(r, 50))) if (replies.has(id)) return replies.get(id); throw new Error(`no reply ${id}: ${err}`); };
+  try {
+    send(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
+    await reply(1);
+    send(2, 'tools/call', { name: 'task', arguments: { id: 'vw01' } });
+    assert.match(JSON.stringify(await reply(2)), /Only the view has this/);
+    send(3, 'tools/call', { name: 'task', arguments: { id: 'ow01' } });
+    assert.match(JSON.stringify(await reply(3)), /There's no task \\"ow01\\"/, "the owner's own board is out of its reach");
+  } finally {
+    child.stdin.end();
+    await new Promise(r => child.on('close', r));
+    fs.rmSync(path.join(home, 'board', 'ow01.md'), { force: true });
+  }
 });

@@ -29,6 +29,9 @@ import * as capacity from '../lib/capacity.mjs';
 import * as models from '../lib/models.mjs';
 import * as metrics from '../lib/metrics.mjs';
 import * as inbox from '../lib/inbox.mjs';
+import * as agentgit from '../lib/agentgit.mjs';
+import * as agentcli from '../lib/agentcli.mjs';
+import { spawnAgent } from '../lib/bridge.mjs';
 
 const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for Claude Code
 
@@ -214,6 +217,9 @@ async function agentMain() {
     events: !flags.mark, // the seen marks are owner state today; reading is fine
     criteria: !a1 || a1 === 'list', checklist: !a1, project: a0 === 'status', limits: !a0, charter: a1 === 'status',
     audit: a1 === 'findings', screen: !a0,
+    // The lead's hooks and watch (design section 5, the Lead row): they read the view and write only into the
+    // lead's own run folder; what they recorded owner side before, the wrapper records now.
+    'lead-context': 1, 'lead-stop': 1, statusline: 1, watch: 1,
   };
   if (cmd === undefined || read[cmd] === 1 || read[cmd] === true) {
     if (cmd === undefined || ['help', '--help', '-h'].includes(cmd)) return console.log(HELP);
@@ -259,6 +265,10 @@ async function agentRead() {
     case 'charter': return charterCmd();
     case 'audit': return auditCmd();
     case 'screen': return screenCmd();
+    case 'lead-context': return leadContext(need(0, 'project'));
+    case 'lead-stop': return leadStopHook(need(0, 'project'));
+    case 'statusline': return statusline();
+    case 'watch': return watchCmd();
   }
 }
 
@@ -629,7 +639,18 @@ function show(id) {
 // Tuesday's read-only connector. It runs lib/mcp.mjs in its own process: this file loads the runner, the scheduler
 // and owner.mjs at the top, and the process that answers Tuesday must never load those (audit 2026-12-20).
 function mcpCmd() {
-  const r = spawnSync(process.execPath, [path.join(PKG, 'lib', 'mcp.mjs'), ...(flags.port ? ['--port', String(flags.port)] : []), ...(typeof flags.url === 'string' ? ['--url', flags.url] : [])], { stdio: 'inherit', windowsHide: true, env: { ...process.env, ATELIER_NO_TICK: '1' } });
+  const argv = [path.join(PKG, 'lib', 'mcp.mjs'), ...(flags.port ? ['--port', String(flags.port)] : []), ...(typeof flags.url === 'string' ? ['--url', flags.url] : [])];
+  // Under the agent account it runs as the agent from the published CLI copy, in agent mode, so it reads only the
+  // view: even if its read-only rule broke, it couldn't act (design section 5, "Tuesday's connector").
+  if (!AGENT && agentgit.enabled()) {
+    const child = spawnAgent(process.execPath, agentcli.forAgent(argv), { vars: { ATELIER_NO_TICK: '1' } });
+    process.stdin.pipe(child.stdin);
+    child.stdout.pipe(process.stdout);
+    child.stderr.pipe(process.stderr);
+    child.on('close', code => process.exit(code ?? 1));
+    return;
+  }
+  const r = spawnSync(process.execPath, argv, { stdio: 'inherit', windowsHide: true, env: { ...process.env, ATELIER_NO_TICK: '1' } });
   process.exit(r.status ?? 1);
 }
 
@@ -877,7 +898,7 @@ async function statusline() {
   for await (const chunk of process.stdin) raw += chunk;
   let input = null;
   try { input = JSON.parse(raw); } catch { /* not JSON */ }
-  limits.saveFromStatusline(input);
+  if (!AGENT) limits.saveFromStatusline(input); // owner state; as the agent, the owner's limits.json is in the view
   const all = cards.all();
   const n = s => all.filter(c => c.meta.status === s).length;
   const parts = [`${n('running')} running`];
@@ -1457,7 +1478,7 @@ async function watchCmd() {
   const TEAM = new Set(['done', 'review', 'needs-you', 'stalled', 'failed', 'requested', 'audit', 'finding-to-lead', 'push-failed', 'needs-lead', 'budget-day', 'budget-warn', 'paced']);
   const mine = id => id === alias || cards.all().some(c => c.meta.id === id && c.meta.project === alias);
   const once = !!flags.once;
-  const mark = path.join(project.dir(alias), 'watch.offset');
+  const mark = path.join(leadState(alias), 'watch.offset');
   const size0 = events.end();
   const kept = Number(fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8') : NaN);
   // A kept place more than a day of events back is from an old session; start from now rather than replay it all.
@@ -1465,14 +1486,16 @@ async function watchCmd() {
   if (!once) console.log(`watching ${alias}: owner decisions and task changes will appear here`);
   // One watch per project, and the newest wins. A re-arm ends only the shell around the old copy, so that copy
   // can't tell it's orphaned and nobody reads its output: it must not be able to keep the new one out.
-  const lock = path.join(project.dir(alias), 'watch.lock');
+  const lock = path.join(leadState(alias), 'watch.lock');
   fs.writeFileSync(lock, String(process.pid));
   const lockHolder = () => { try { return Number(fs.readFileSync(lock, 'utf8').trim()) || 0; } catch { return 0; } };
   process.on('exit', () => { if (lockHolder() === process.pid) fs.rmSync(lock, { force: true }); });
   process.stdout.on('error', () => process.exit(0));
   const swept = endOlderWatches(alias);
   const leadPidFile = path.join(project.dir(alias), 'lead.pid');
-  const myLead = fs.existsSync(leadPidFile) ? fs.readFileSync(leadPidFile, 'utf8').trim() : '';
+  // As the agent there is no lead.pid to read (owner state), and none is needed: the watch is in the lead's job
+  // object, which Windows ends with the session.
+  const myLead = !AGENT && fs.existsSync(leadPidFile) ? fs.readFileSync(leadPidFile, 'utf8').trim() : '';
   for (let n = 0; ; n++) {
     if (n || !once || offset === size0) await new Promise(r => setTimeout(r, 2000));
     // The sweep below can end the lock's last writer (start order and write order differ), so only a live holder
@@ -1513,7 +1536,16 @@ async function watchCmd() {
 
 // A watch is running for this project: the lock's holder is alive.
 function watching(alias) {
-  try { return alive(Number(fs.readFileSync(path.join(project.dir(alias), 'watch.lock'), 'utf8').trim())); } catch { return false; }
+  try { return alive(Number(fs.readFileSync(path.join(leadState(alias), 'watch.lock'), 'utf8').trim())); } catch { return false; }
+}
+
+// Where the lead's own bookkeeping (its watch's lock and place, the Stop hook's memory) lives: the project's folder
+// owner side; as the agent, the lead's run folder, since the view is read-only and these aren't owner state.
+function leadState(alias) {
+  if (!AGENT) return project.dir(alias);
+  const dir = agentRun(alias);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
 }
 
 // Copies from before the lock never look at it, so they're ended from here. Only older ones: two copies starting
@@ -1704,8 +1736,11 @@ function folderTrusted(dir) {
 }
 
 function lead(alias) {
-  project.load(alias);
-  const trusted = folderTrusted(resolveRepo(alias));
+  const p0 = project.load(alias);
+  // Under the agent account (or ATELIER_AGENT_CLONES in tests) claude runs as the agent in its own checkout,
+  // started by the bridge with its own hidden console, so this wrapper needs no terminal (design section 5).
+  const asAgent = agentgit.enabled();
+  const trusted = asAgent || folderTrusted(resolveRepo(alias));
   // Untrusted: the window opens normal-sized so the question can be seen, and the owner is told in the Inbox.
   if (!trusted) {
     const title = 'The lead is waiting for you to trust the project folder';
@@ -1721,7 +1756,7 @@ function lead(alias) {
   const opener = process.env.ATELIER_LEAD_OPENED === alias; // the hidden console this process's opener started
   if (starting && !opener && Date.now() - Number(starting[1]) < 30_000) return console.log(`the ${alias} lead is already starting`);
   if (!starting && Number(held) && Number(held) !== process.pid && alive(Number(held))) return console.log(`the ${alias} lead is already running (pid ${held})`);
-  if (needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
+  if (!asAgent && needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
     // The new console takes a few seconds to start its loop; hold the slot meanwhile so nothing else opens one.
     fs.writeFileSync(loopFile, `starting ${Date.now()}`);
     return;
@@ -1729,11 +1764,16 @@ function lead(alias) {
   fs.writeFileSync(loopFile, String(process.pid));
   const repoPath = resolveRepo(alias);
   if (!trusted) console.log(`\nClaude is about to ask whether you trust ${repoPath}. Choose "Yes, proceed" so the ${alias} lead can start.\n`);
-  const promptFile = path.join(project.PROJECTS, `${alias}.lead.md`);
-  // Rewritten at every (re)launch, so a restart always picks up the latest lead instructions.
+  let promptFile = path.join(project.PROJECTS, `${alias}.lead.md`);
+  const base = p0.base || gitx.git(repoPath, 'symbolic-ref', '--short', 'HEAD').out || 'main';
+  let cwd = repoPath;
+  // Rewritten at every (re)launch, so a restart always picks up the latest lead instructions. As the agent it goes
+  // in the lead's run folder (the account can't read ~/.atelier), with the checkout refreshed and receipts\ sealed.
   const writePrompt = () => {
     const tpl = fs.readFileSync(path.join(PKG, 'roles', 'lead.md'), 'utf8').replace(/^---[\s\S]*?---\r?\n/, '');
-    fs.writeFileSync(promptFile, tpl.replaceAll('{{alias}}', alias));
+    const text = tpl.replaceAll('{{alias}}', alias);
+    if (!asAgent) return fs.writeFileSync(promptFile, text);
+    ({ cwd, promptFile } = agentcli.prepareLead(alias, repoPath, { base, prompt: text }));
   };
   // The lead may read anything, edit planning docs and housekeeping files, run atelier and read-only git,
   // and commit. Landing task branches and pushing go through atelier (land, the GitHub sync), not raw git.
@@ -1776,10 +1816,16 @@ function lead(alias) {
       ...(team ? ['--model', models.effective(team.id), ...(team.effort ? ['--effort', team.effort] : [])] : models.defaultArgs()),
       '--append-system-prompt-file', promptFile, '--settings', JSON.stringify({ ...settings, ...(advisor() && { advisorModel: advisor() }) }),
       first ? 'Start your shift.' : 'Fresh restart: start your shift. Read atelier/PLAN.md and atelier/LEDGER.md first; nothing from before the restart is in your memory.'];
-    const child = spawn('claude', claudeArgs, { cwd: repoPath, stdio: 'inherit', env: atelierEnv({ role: 'lead', project: alias }, '', repoPath) });
+    // ATELIER_LEAD_CLAUDE: a test's stand-in .mjs for claude on the agent path, run with node.
+    const stub = process.env.ATELIER_LEAD_CLAUDE;
+    const child = asAgent
+      ? spawnAgent(stub ? process.execPath : 'claude', [...(stub ? [stub] : []), ...agentcli.forAgent(claudeArgs)], { mode: 'console', cwd, vars: { ATELIER_ROLE: 'lead', ATELIER_PROJECT: alias, ATELIER_ROOT: cwd } })
+      : spawn('claude', claudeArgs, { cwd: repoPath, stdio: 'inherit', env: atelierEnv({ role: 'lead', project: alias }, '', repoPath) });
     fs.writeFileSync(path.join(project.dir(alias), 'lead.pid'), String(child.pid));
     events.emit(alias, 'lead', first ? 'lead started' : 'lead restarted fresh');
+    const keeper = asAgent && leadKeeper(alias, repoPath, base, cwd);
     child.on('exit', code => {
+      if (keeper) keeper.stop();
       // The dashboard's "restart lead" ends the session with a restart flag; anything else ends the loop.
       if (fs.existsSync(restartFlag) && !fs.existsSync(stopFlag)) return launch(false);
       process.exit(code ?? 0);
@@ -1788,15 +1834,34 @@ function lead(alias) {
   launch(true);
 }
 
+// What the wrapper does owner side while the lead runs as the agent: every minute (and once more at the end) it
+// takes the lead's planning commits onto the owner's base if they touch only what the lead owns, telling the lead
+// on its watch when they don't, and records the trusted files the lead's hooks wrote before (lead-transcript.txt,
+// its spend) from the transcript in the account's home\claude. ATELIER_LEAD_KEEP_MS: tests' shorter interval.
+function leadKeeper(alias, repo, base, cwd) {
+  const told = new Set();
+  const pass = () => {
+    agentcli.landLeadPass(alias, repo, base, { told, emit: events.emit });
+    const t = agentcli.leadTranscript(cwd);
+    if (t) {
+      fs.writeFileSync(path.join(project.dir(alias), 'lead-transcript.txt'), t.file);
+      try { budget.recordLead(alias, t.session, t.file); } catch { /* a transcript mid-write: the next pass */ }
+    }
+  };
+  const timer = setInterval(pass, Number(process.env.ATELIER_LEAD_KEEP_MS) || 60_000);
+  return { stop() { clearInterval(timer); pass(); } };
+}
+
 // SessionStart hook for the lead: hands it the decision layer and ledger as fresh context.
 function leadContext(alias) {
   // Record this session's transcript from its start, not only once it finishes a turn: a lead whose first turn
   // dies on an API error never reaches its Stop hook (lib/tick.mjs restartErroredLeads reads this).
-  if (!process.stdin.isTTY) try {
+  // As the agent, the owner-side wrapper records it instead (leadKeeper), and the lead's files are its own checkout.
+  if (!process.stdin.isTTY && !AGENT) try {
     const input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
     if (input.transcript_path) fs.writeFileSync(path.join(project.dir(alias), 'lead-transcript.txt'), input.transcript_path);
   } catch { /* still give the context */ }
-  const repo = resolveRepo(alias);
+  const repo = AGENT ? process.env.ATELIER_ROOT || process.cwd() : resolveRepo(alias);
   const p = project.load(alias);
   const crit = decisions.loadCriteria(alias).criteria;
   const parts = [
@@ -1826,9 +1891,10 @@ async function leadStopHook(alias) {
   for await (const chunk of process.stdin) raw += chunk;
   let input = {};
   try { input = JSON.parse(raw); } catch { /* still decide */ }
-  if (input.session_id) budget.recordLead(alias, input.session_id, input.transcript_path);
+  // As the agent these are the wrapper's to record (leadKeeper): they are owner state.
+  if (input.session_id && !AGENT) budget.recordLead(alias, input.session_id, input.transcript_path);
   // The tick's wake-up reads this to tell an idle lead from a busy one (lib/tick.mjs wakeIdleLeads).
-  if (input.transcript_path) fs.writeFileSync(path.join(project.dir(alias), 'lead-transcript.txt'), input.transcript_path);
+  if (input.transcript_path && !AGENT) fs.writeFileSync(path.join(project.dir(alias), 'lead-transcript.txt'), input.transcript_path);
   // Going idle with no watch running means the owner's answers reach nobody until a restart. The watch costs
   // nothing while it waits, so this holds even when the day's budget is spent.
   if (!input.stop_hook_active && !watching(alias)) return console.log(JSON.stringify({ decision: 'block', reason: `Your watch isn't running, so the owner's answers and your team's news would not reach you. Start it now as a background command (Bash with run_in_background): atelier watch ${alias} --once. It costs nothing while it waits and wakes you when something arrives. Then stop.` }));
@@ -1856,7 +1922,7 @@ async function leadStopHook(alias) {
   if (idle.length) items.push([`idle:${idle.map(i => i.id).join(',')}`, `your team is idle: round ${round.n} still has ${idle.map(i => `${i.id} ("${i.text}")`).join(', ')} with no task working on it. Start the work now. If it can't be built yet (it waits on another team, or on something only the owner can do), tell the owner in the Inbox now with options: wait, a cheaper partial step, or move it to the next round so they can review the rest (with their agreement: atelier checklist ${alias} move <C-n> --owner "<their words>"). Never wait silently. If they already have that question in their Inbox, just stop.`]);
   for (const n of asks.forLead(alias)) items.push([`note:${n.id}:${n.thread.length}`, `the owner wrote to you (${n.id}): "${n.body.slice(0, 160)}". Act on it, then answer with atelier ask ${alias} reply ${n.id} "..."`]);
   if (!items.length) return;
-  const stateFile = path.join(project.dir(alias), 'lead-continue.json');
+  const stateFile = path.join(leadState(alias), 'lead-continue.json');
   let st = {}; try { st = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* first time */ }
   const told = st.told || {}, now = Date.now();
   const fresh = items.filter(([k]) => !(now - (told[k] || 0) < 12 * 3600_000));
