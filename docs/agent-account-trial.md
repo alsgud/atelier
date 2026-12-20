@@ -26,4 +26,4 @@ Each check prints **PASS**, **FAIL** or **SKIP** with a plain reason. A FAIL tel
 
 **Not covered here:** building the real agent account, moving agent state behind a drop folder, and changing the runner. Those are later R-23 stage 2 tasks, and they use what this trial finds.
 
-**If it stops early or can't clean up**, it says so. Run it again: it removes its own leftovers first. It only deletes an `atelier-trial` account if that account carries its own description. If Windows was still holding the profile folder, restart the PC and run it again.
+**If it stops early or can't clean up**, it says so. Run it again: it removes its own leftovers first. It only deletes an `atelier-trial` account if that account carries its own description. It deletes the test account's profile folder before the account. If Windows is still holding that folder, it keeps the account, switched off, and says so: restart the PC and run it again, and it finds the account and removes both. It also removes profile folders left by trial accounts that no longer exist.

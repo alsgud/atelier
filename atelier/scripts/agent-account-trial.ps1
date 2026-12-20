@@ -28,7 +28,7 @@ $D = @{
   withoutRule = Join-Path $Root 'no-rule'       # agent may write; no rule (the control)
 }
 $Me = $env:USERNAME
-$S = @{ cred = $null; sid = $null; jobs = New-Object System.Collections.ArrayList; results = New-Object System.Collections.ArrayList }
+$S = @{ cred = $null; sid = $null; leftover = $false; jobs = New-Object System.Collections.ArrayList; results = New-Object System.Collections.ArrayList }
 
 function Say([string]$text) { Write-Output $text }
 
@@ -159,22 +159,40 @@ function Skip($why) { @{ status = 'SKIP'; reason = $why } }
 
 # ---- cleanup: also used before the run, for leftovers of an earlier one ----
 function Remove-Trial {
+  $S.leftover = $false
   foreach ($j in @($S.jobs)) { [AtelierTrialJob]::Close($j) }; $S.jobs.Clear()
   $u = Get-LocalUser -Name $TrialUser -ErrorAction SilentlyContinue
   if ($u) {
     $sid = $u.SID.Value
     Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$TrialUser" } |
       ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction Stop } catch {} }
-    Remove-LocalUser -SID $sid
-    Say "  removed the test account $TrialUser"
+    # The profile goes first, while the account still exists. If the profile can't go, the account stays
+    # (disabled), so the next run finds it again and finishes both. Deleting the account first would hide the
+    # profile from every later run, and after -ClaudeLogin that folder holds a live Claude sign-in.
     $gone = $false
     for ($i = 0; $i -lt 10 -and -not $gone; $i++) {
       $prof = Get-CimInstance Win32_UserProfile -Filter "SID='$sid'" -ErrorAction SilentlyContinue
       if (-not $prof) { $gone = $true; break }
       try { $prof | Remove-CimInstance -ErrorAction Stop; $gone = $true } catch { Start-Sleep -Seconds 2 }
     }
-    if ($gone) { Say '  removed its user profile folder' }
-    else { Say "  could not remove its profile folder yet (Windows still had it open). Restart, then run this script again to finish." }
+    if ($gone) {
+      Say '  removed its user profile folder'
+      Remove-LocalUser -SID $sid
+      Say "  removed the test account $TrialUser"
+    } else {
+      Disable-LocalUser -SID $sid
+      Say "  could not remove its profile folder yet (Windows still had it open), so the test account is kept, switched off, until it can go. Restart the PC, then run this script again: it finds the account and removes both."
+      $S.leftover = $true
+    }
+  }
+  # Profiles of trial accounts that no longer exist (an account removed by hand, say): their SID no longer
+  # resolves, so nothing else would ever find them. Only folders named atelier-trial or atelier-trial.<suffix>.
+  foreach ($p in @(Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue)) {
+    $leaf = Split-Path -Leaf $p.LocalPath
+    if ($leaf -ne $TrialUser -and $leaf -notlike "$TrialUser.*") { continue }
+    try { [void](New-Object Security.Principal.SecurityIdentifier $p.SID).Translate([Security.Principal.NTAccount]); continue } catch {}
+    try { $p | Remove-CimInstance -ErrorAction Stop; Say "  removed a profile folder left by an earlier trial account ($($p.LocalPath))" }
+    catch { Say "  could not remove $($p.LocalPath), left by an earlier trial account. Restart the PC, then run this script again."; $S.leftover = $true }
   }
   if (Test-Path -LiteralPath $Root) {
     # The control check lets the test account lock you out of a file on purpose: take ownership back first.
@@ -223,7 +241,10 @@ if (-not $DryRun) {
 $code = 0
 try {
   Say 'Setting up:'
-  Step 'remove anything left by an earlier run of this script (its test account and temp folders)' { Remove-Trial }
+  Step 'remove anything left by an earlier run of this script (its test account, its profile folder and temp folders)' {
+    Remove-Trial
+    if ($S.leftover) { throw 'an earlier run left a profile folder Windows still has open. Restart the PC, then run this script again.' }
+  }
   Step "create the throwaway standard account $TrialUser with a random password kept only in this window's memory, and add it to Users" {
     $pw = ConvertTo-SecureString (New-Password) -AsPlainText -Force
     $u = New-LocalUser -Name $TrialUser -Password $pw -Description $TrialDesc -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword
@@ -405,10 +426,11 @@ if (`$LASTEXITCODE -eq 0) { 'OK' } else { 'ERROR the commit failed' }
   }
   Check "Fetching the agent's branch into your repo runs none of its hooks or config as you" "as you, in owner-repo\ fetch $branch from the agent's repo, first plainly, then trusting only that one folder (-c safe.directory=<it>); expect no line with your name in markers\" {
     $from = $D.clone.Replace('\', '/')
+    $before = @(Read-Hits).Count   # only lines written by these fetches count, not anything from check 11
     $plain = Invoke-Owner $Git "-C $(Quote $D.ownerRepo) fetch $(Quote $from) ${branch}:refs/remotes/agent/trial"
     $trusted = Invoke-Owner $Git "-c safe.directory=$(Quote $from) -C $(Quote $D.ownerRepo) fetch $(Quote $from) ${branch}:refs/remotes/agent/trial2"
     $got = Invoke-Owner $Git "-C $(Quote $D.ownerRepo) rev-parse --verify --quiet refs/remotes/agent/trial2"
-    $mine = @(Read-Hits | Where-Object { $_ -like "$Me *" })
+    $mine = @(Read-Hits | Select-Object -Skip $before | Where-Object { $_ -like "$Me *" })
     $how = "A plain fetch $(if ($plain.code -eq 0) { 'worked' } else { 'was refused' }); trusting just that folder it $(if ($trusted.code -eq 0 -and $got.code -eq 0) { 'worked' } else { 'failed' })."
     if ($mine) { Fail "The agent's code ran as you during the fetch ($(($mine | ForEach-Object { ($_ -split ' ')[1] }) -join ', ')). $how The owner-side runner must not fetch this way." }
     elseif ($trusted.code -ne 0 -or $got.code -ne 0) { Fail "Nothing ran as you, but the fetch never worked, so the runner could not collect agents' work this way. $how $($trusted.err.Trim())" }
@@ -447,9 +469,9 @@ if (`$LASTEXITCODE -eq 0) {{ 'CHANGED' }} else {{ 'REFUSED' }}
 } finally {
   Say 'Cleaning up:'
   if ($DryRun) {
-    Say '  would: close every job (ending anything the test account still runs), delete the test account and its profile folder, take back and delete the temp folders'
+    Say "  would: close every job (ending anything the test account still runs), delete the test account's profile folder and then the account (kept, switched off, if Windows still holds the folder, so a rerun can finish), remove profile folders of earlier trial accounts that no longer exist, take back and delete the temp folders"
   } else {
-    try { Remove-Trial } catch { Say "  cleanup hit a problem: $($_.Exception.Message). Run this script again to finish it."; $code = 2 }
+    try { Remove-Trial; if ($S.leftover) { $code = 2 } } catch { Say "  cleanup hit a problem: $($_.Exception.Message). Run this script again to finish it."; $code = 2 }
   }
 }
 
