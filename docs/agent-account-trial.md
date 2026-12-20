@@ -4,7 +4,7 @@
 
 **Run it** from an administrator PowerShell, in the Atelier folder:
 `powershell -NoProfile -ExecutionPolicy Bypass -File atelier\scripts\agent-account-trial.ps1 -ClaudeLogin`
-With `-ClaudeLogin`, a Claude window opens as the test account. Sign in with your usual Claude account, then type `/exit`. Without it, check 9 is skipped. `-DryRun` prints every step and changes nothing. Running it twice is safe. It takes about 5 minutes.
+With `-ClaudeLogin`, a Claude window opens as the test account. Sign in with your usual Claude account, then type `/exit` (don't log out: check 9 uses that sign-in). The sign-in's files go with the test account's profile at cleanup. Without it, check 9 is skipped. `-DryRun` prints every step and changes nothing. Running it twice is safe. It takes about 5 minutes.
 
 Each check prints **PASS**, **FAIL** or **SKIP** with a plain reason. A FAIL tells us the plan must change. It doesn't mean something is broken today.
 
