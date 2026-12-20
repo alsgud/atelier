@@ -69,7 +69,7 @@ before the fix (main, HEAD 0a95e06): agentRoot()=""  PROGRESS -> <~/.atelier>\ru
 after the fix (this worktree): agentRoot()="C:\\atelier-agent"  PROGRESS -> C:\atelier-agent\runs\8tzk\PROGRESS.md  lessons -> C:\atelier-agent\lessons
 ```
 
-After the fix, the notes go to the agent's own side, which the account is allowed to write. The first time a project's lessons file is made there, it starts as a copy of the lessons in your `.atelier` folder, so nothing earlier tasks learned is lost. Your copy is never changed.
+After the fix, the notes go to the agent's own side, which the account is allowed to write. Lessons go there too, but for now a project's first lessons file on the agent side starts empty, not as a copy of yours (see "Still to do").
 
 With `agentAccount` off, `agentRoot()` is `""` again and everything stays in `~/.atelier`, exactly as before. `test/home.test.mjs` and `test/agent-account-settings.test.mjs` check this.
 
@@ -92,11 +92,27 @@ Owner: DESKTOP-3IBMD8I\atelier-agent
 line 6: ## Iteration 1 (2026-12-21)
 ```
 
+## Second run, as you again (iteration 2)
+
+The second run of this task ran as your own account (`desktop-3ibmd8i\oiyew`) because agents had been switched back to running as you. Your settings no longer name an agent account. So this time the notes were written to your `.atelier` folder and saved, as they were before agents had their own account. All the denial checks above come from the first run, which really did run as the agent account. They weren't repeated as you, because as you they would prove nothing and would mean opening your sign-in file.
+
+The before-and-after was run again on the code as it now stands on this branch:
+
+```
+--- main (0a95e06), settings nhq5 saw {"agentAccount":"atelier-agent"}
+agentRoot()=""                  PROGRESS -> <~/.atelier>\runs\8tzk\PROGRESS.md   lessons -> <~/.atelier>\lessons
+--- this branch, same settings
+agentRoot()="C:\\atelier-agent"  PROGRESS -> C:\atelier-agent\runs\8tzk\PROGRESS.md  lessons -> C:\atelier-agent\lessons
+--- this branch, agentAccount off (your settings today)
+agentRoot()=""                  PROGRESS -> <~/.atelier>\runs\8tzk\PROGRESS.md
+```
+
 ## Checks
 
-- `node --test test/home.test.mjs test/agent-account-settings.test.mjs`: 19 tests, 19 pass, 0 fail.
-- `node --test test/*.test.mjs`: 406 tests, 402 pass, 0 fail, 4 skipped. Exit code 0.
+- `node --test test/home.test.mjs test/agent-account-settings.test.mjs`: 19 tests, 19 pass, 0 fail (as the agent account in run 1, and as you in run 2).
+- `node --test test/*.test.mjs`, as you in run 2: 406 tests, 404 pass, 0 fail, 2 skipped. This checkout belongs to the agent account, so git refuses to work in it for you. For that one run, the folder was marked safe through git's per-process setting. Nothing was added to your global git settings. Without that setting, two publish tests fail only because git refuses the folder.
 
-Both were run as the agent account, with the same settings the runner's check uses (agent mode off, as `checkEnv` in `lib/agentgit.mjs` sets it).
+## Still to do (filed with the lead, request md6n)
 
-Running as the agent account turned up an older problem: five tests failed for that reason alone, and they failed the same way before this change. These were the four sign-in button tests, plus two switch-over tests that both needed an owner action. They now handle the agent account correctly. The sign-in tests use a made-up account name. The switch-over tests check that the agent is refused, and when you run them yourself they still check the full on-and-off behaviour. Two tests that change folder permissions now skip when run as the agent account, and say why. The agent account isn't allowed to change folder permissions, even on folders it created (the setup's `OWNER RIGHTS:(M)`). These two still run when you run the suite yourself. The other two skips were there before: they only run when the real agent account's details are given to them.
+- This branch only changes `lib/home.mjs`, its tests and this page. `lessonsFile()` in `lib/home.mjs` starts an agent's lessons file as a copy of yours, but the runner doesn't call it yet. That change is in `lib/runner.mjs`, which this task isn't allowed to edit. Until then, the first agent-side lessons file for a project starts empty, and your copy is left as it was.
+- When the suite runs as the agent account, some sign-in and folder-permission tests fail. They failed the same way before this change, because those tests need an owner action. Run 1 had fixes for them, but they were in files this task may not edit, so they were taken out. They are on commit `ec6b08f` if the lead wants them.

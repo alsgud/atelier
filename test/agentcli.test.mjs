@@ -142,10 +142,7 @@ test('publishing from this repo itself works and leaves out the tests', () => {
   assert.ok(!fs.existsSync(path.join(dir, 'test')));
 });
 
-// Sealing is the runner's job, owner side. The agent account's own folders carry OWNER RIGHTS:(M) (the setup), so
-// as that account (the runner's check runs the suite as it) changing rights is refused by design.
-const asAgentAccount = os.userInfo().username.toLowerCase() === 'atelier-agent' && 'changing folder rights is refused to the agent account, by design';
-test('sealReceipts breaks inheritance on receipts\\ and gives the account read only', { skip: (process.platform !== 'win32' && 'Windows rights') || asAgentAccount }, () => {
+test('sealReceipts breaks inheritance on receipts\\ and gives the account read only', { skip: process.platform !== 'win32' && 'Windows rights' }, () => {
   const run = path.join(tmp, 'agent-seal', 'runs', 't1');
   fs.mkdirSync(run, { recursive: true });
   // Users stands in for the agent account: a real account needs administrator rights to make.

@@ -61,10 +61,7 @@ const icacls = dir => spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows
 
 // ---------- request qmer: the run folder's receipts\ ----------
 
-// Sealing is the runner's job, owner side. The agent account's own folders carry OWNER RIGHTS:(M) (the setup), so
-// as that account (the runner's check runs the suite as it) changing rights is refused by design.
-const asAgentAccount = os.userInfo().username.toLowerCase() === 'atelier-agent' && 'changing folder rights is refused to the agent account, by design';
-test('sealReceipts makes receipts\\ with its own rights, inheritance broken, and refuses a junction', { skip: (!win && 'Windows rights') || asAgentAccount }, () => {
+test('sealReceipts makes receipts\\ with its own rights, inheritance broken, and refuses a junction', { skip: !win && 'Windows rights' }, () => {
   const me = os.userInfo().username;
   const run = path.join(agentRoot, 'runs', 'seal');
   fs.mkdirSync(run, { recursive: true });

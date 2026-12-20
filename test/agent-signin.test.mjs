@@ -26,9 +26,6 @@ const events = await import('../lib/events.mjs');
 const runner = await import('../lib/runner.mjs');
 const inbox = await import('../lib/inbox.mjs');
 const owner = await import('../lib/owner.mjs');
-// The account the switch-over turns on (runner.AGENT_ACCOUNT). When the suite runs as that Windows user, as the
-// runner's check does, owner actions are refused once config names it: rightly, so those tests assert the refusal.
-const asAgentAccount = os.userInfo().username.toLowerCase() === runner.AGENT_ACCOUNT;
 
 const AGENT = path.join(root, 'agent');
 const signin = path.join(AGENT, 'home', 'claude', '.credentials.json');
@@ -159,12 +156,6 @@ test('setAgentAccount on with nothing running: on at once; off: back to today at
   assert.equal(c.agentAccount, 'atelier-agent');
   assert.equal(c.agentAccountPending, undefined);
   assert.equal(c.agentRoot, AGENT, 'the rest of config is kept');
-  if (asAgentAccount) {
-    // The runner runs this suite as the agent account, which may not switch itself off (owner.assertOwner); the
-    // same switch is then turned off under a name this process isn't.
-    assert.throws(() => owner.asOwner(() => owner.setAgentAccount(false)), /needs the owner/);
-    writeJson(paths.config, { ...readJson(paths.config, {}), agentAccount: 'atelier-agent-test-nobody' });
-  }
   assert.equal(owner.asOwner(() => owner.setAgentAccount(false)), 'off');
   c = readJson(paths.config, {});
   assert.equal(c.agentAccount, undefined);
@@ -195,8 +186,7 @@ test('setAgentAccount on while a task runs: new tasks held until it finishes, th
   assert.equal(c.agentAccount, 'atelier-agent');
   assert.equal(c.agentAccountPending, undefined);
   assert.equal(inbox.agentHold(), '');
-  if (asAgentAccount) assert.throws(() => owner.asOwner(() => owner.setAgentAccount(true)), /needs the owner/, 'as the agent account, any switch is refused');
-  else assert.equal(owner.asOwner(() => owner.setAgentAccount(true)), 'on');
+  assert.equal(owner.asOwner(() => owner.setAgentAccount(true)), 'on');
 });
 
 test('setAgentAccount off during a switch-over cancels it at once', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
