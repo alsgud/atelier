@@ -55,6 +55,12 @@ const out = o => console.log(JSON.stringify(o));
 function Get-Plan {
   Invoke-Node @'
 const env = bridge.agentEnv({}, { root, account: 'atelier-agent' });
+// Started from Git Bash, Atelier finds git in mingw64\bin, and the agents' Path gets that folder alone: there, git
+// can't start the helper a clone needs and crashes. Git's cmd folder sets its own Path, so use that one.
+env.Path = env.Path.split(path.delimiter).map(d => {
+  const cmd = path.resolve(d, '..', '..', 'cmd');
+  return /[\\/]mingw(32|64)[\\/]bin[\\/]?$/i.test(d) && fs.existsSync(path.join(cmd, 'git.exe')) ? cmd : d;
+}).join(path.delimiter);
 out({
   root, repo, base, bare: L.base, clone: L.repo, lead: L.lead, env,
   claudeOnPath: bridge.resolveOn('claude', env.Path) || '',
