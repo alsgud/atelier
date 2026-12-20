@@ -2539,20 +2539,30 @@ const pairHtml = () => !pairShown || Date.now() > pairShown.until ? '' : `<ol cl
 // Signed-in devices (GET /api/sessions): read per visit to Settings, never from the overview, because "this device"
 // differs per browser. null until the first read answers.
 // The same read carries this PC's Face ID passkeys and whether this address can add one (only the https one can).
-let devs = null, devsAt = 0, pks = [], pkHere = false;
+// A read that fails, or doesn't answer in 15 s, ends in devsErr and a Try again button, never an endless "Reading"
+// (n7p3: the live server predated /api/sessions, answered 404, and the phone showed "Reading your devices…" for good).
+// 'old' is that 404: the page is newer than the running server, which only a restart of the dashboard fixes.
+let devs = null, devsAt = 0, devsErr = '', pks = [], pkHere = false;
 async function loadDevs(force) {
   if (!force && Date.now() - devsAt < 30_000) return;
   devsAt = Date.now();
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15_000);
   try {
-    const r = await fetch('/api/sessions', { credentials: 'same-origin' });
-    if (r.ok) { const j = await r.json(); devs = j.sessions || []; pks = j.passkeys || []; pkHere = !!j.passkeyAvailable && pkCould(); }
-  } catch { /* offline: the list stays as it was */ }
+    const r = await fetch('/api/sessions', { credentials: 'same-origin', signal: stop.signal });
+    if (r.status === 401) { renderLogin(); return; }
+    if (!r.ok) devsErr = r.status === 404 ? 'old' : 'fail';
+    else { const j = await r.json(); devs = j.sessions || []; pks = j.passkeys || []; pkHere = !!j.passkeyAvailable && pkCould(); devsErr = ''; }
+  } catch { devsErr = 'fail'; /* offline, timed out or not JSON; a list already shown stays */ }
+  finally { clearTimeout(timer); }
   // Ready ahead, so the tap on "Add Face ID" goes straight to Face ID (see pkWarm).
   if (pkHere) pkWarm('register').catch(() => { /* said on the tap */ });
   if (state && /^#\/settings(\?|$)/.test(location.hash) && !new URLSearchParams(location.hash.split('?')[1] || '').get('p')) Settings.show();
 }
 const devsHtml = () => {
-  if (!devs) return '<p class="s-p">Reading your devices…</p>';
+  if (!devs && devsErr) return `<div class="hf-notice" role="alert">${I('refresh')}<span class="t">${devsErr === 'old'
+    ? 'Your devices can’t be listed yet: the dashboard running on your PC is older than this page.<small>Restart the dashboard on your PC, then try again.</small>'
+    : 'Your devices didn’t load.<small>Check this device is online, then try again.</small>'}</span><button class="btn btn-secondary btn-sm" type="button" data-dev-retry>Try again</button></div>`;
+  if (!devs) return '<p class="s-p" aria-busy="true">Reading your devices…</p>';
   const others = devs.filter(d => !d.current).length;
   return `<ul class="s-devs" aria-label="Signed-in devices">${devs.map(d => `<li class="s-dev"><span class="t"><b>${esc(d.label)}</b><span class="s">${d.current ? `This device, signed in ${esc(longAgo(d.created))}` : `Last used ${esc(longAgo(d.lastUsed))}`}</span></span><button class="btn btn-ghost" type="button" data-dev-end="${esc(d.id)}"${d.current ? ' data-dev-me' : ''} aria-label="Sign out ${esc(d.label)}${d.current ? ' (this device)' : ''}">${d.current ? 'Sign out this device' : 'Sign out'}</button></li>`).join('')}</ul>
     <p class="f-actions"><button class="btn btn-secondary" type="button" data-pair>Add a device</button>${others ? `<button class="btn btn-secondary" type="button" data-dev-others>Sign out everywhere else</button>` : ''}</p>
@@ -2584,6 +2594,14 @@ document.addEventListener('click', async e => {
   } catch (x) { toast(x.message, { error: true }); }
   if (b.isConnected) { b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = text; }
   await loadDevs(true);
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-dev-retry]');
+  if (!b) return;
+  b.disabled = true; b.setAttribute('aria-busy', 'true'); b.textContent = 'Trying…';
+  await loadDevs(true);
+  // Still here when the same failure redraws nothing new: the button comes back for another go.
+  if (b.isConnected) { b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = 'Try again'; }
 });
 async function devPost(path, body) {
   const r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body || {}) });
