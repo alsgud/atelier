@@ -9,7 +9,7 @@ import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
 import * as gitx from '../lib/git.mjs';
 import { tick } from '../lib/tick.mjs';
-import { run, alive, atelierEnv, spawnDetached, runCheck, runEnv, runnerPid, stopRunner } from '../lib/runner.mjs';
+import { run, alive, atelierEnv, spawnDetached, runCheck, runEnv, runnerPid, stopRunner, recordAnswer } from '../lib/runner.mjs';
 import * as budget from '../lib/budget.mjs';
 import * as toolkit from '../lib/toolkit.mjs';
 import * as projenv from '../lib/projenv.mjs';
@@ -618,7 +618,11 @@ function show(id) {
   const tail = (f, n) => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8').trim().split('\n').slice(-n).join('\n') : '(none)';
   console.log(`--- progress (latest) ---\n${tail('PROGRESS.md', 25)}\n`);
   console.log(`--- decisions ---\n${tail('DECISIONS.md', 15)}\n`);
-  console.log(`--- questions ---\n${tail('QUESTIONS.md', 20)}\n`);
+  // The agent's questions without anything posing as an answer, then the real answers from the owner-side store.
+  const asked = inbox.questionsText(id).trim().split('\n').slice(-20).join('\n');
+  console.log(`--- questions ---\n${asked || '(none)'}\n`);
+  const said = inbox.answers(id);
+  if (said.length) console.log(`--- answers ---\n${said.slice(-5).map(a => `ANSWER from ${a.label} (${a.at.slice(0, 16).replace('T', ' ')}): ${a.text}`).join('\n')}\n`);
   console.log(`--- last check ---\n${tail('last-check.txt', 15)}`);
 }
 
@@ -662,12 +666,12 @@ function digest() {
 
 function answer(id, text) {
   if (!text) throw new Error('usage: atelier answer <id> "<text>"');
-  const dir = runDir(id);
-  // Labelled with who really answered (audit 2026-12-20, finding 3): only the owner's own context writes "from owner",
-  // and the standing orders tell specialists to trust only that as the owner's word.
+  // Labelled with who really answered (audit 2026-12-20, finding 3): only the owner's own context records "from owner",
+  // and the standing orders tell specialists to trust only that as the owner's word. Kept in the owner-side answers
+  // store, never in the agent-editable QUESTIONS.md (agent-account design, build step 3).
   const who = owner.caller();
   const m = cards.load(id).meta;
-  fs.appendFileSync(path.join(dir, 'QUESTIONS.md'), `\n### ANSWER from ${who.label} (${new Date().toLocaleString()})\n${text}\n`);
+  recordAnswer(id, { from: who.role === 'owner' ? 'owner' : who.role === 'lead' ? 'lead' : who.role, label: who.label, text });
   // The Activity feed reads "Lead: …" as the lead's answer; anyone else but the owner is named the same way.
   const said = who.role === 'owner' || /^Lead\b/.test(text) && who.role === 'lead' ? text : `${who.role === 'lead' ? 'Lead' : who.label.replace(/^./, c => c.toUpperCase())}: ${text}`;
   events.emit(id, 'answered', said.slice(0, 120));
