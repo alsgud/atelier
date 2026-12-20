@@ -2,7 +2,8 @@
 // folder becomes a real record only after the owner-side checks, stamped with who wrote it from the folder name.
 // Covers: a good request lands with its actor; forged identity, owner decisions, owner-type events, owner-labelled
 // answers and other projects are refused; links, junctions and hard links to a secret are refused unread; oversize,
-// unknown-field and malformed files get a refusal receipt; card changes stay in scope; the hourly limit. Runs in a
+// unknown-field and malformed files get a refusal receipt; card changes stay in scope; the hourly limit; an out\,
+// receipts\ or evidence folder swapped for a junction, and a task id that climbs out of the board, are refused. Runs in a
 // throwaway ATELIER_HOME.
 //   node --test test/ingest.test.mjs
 import { test, after } from 'node:test';
@@ -18,7 +19,7 @@ process.env.ATELIER_NO_TICK = '1';
 const REPO = path.join(root, 'repo');
 fs.mkdirSync(REPO, { recursive: true });
 fs.mkdirSync(path.join(HOME, 'board'), { recursive: true });
-fs.writeFileSync(path.join(HOME, 'repos.json'), JSON.stringify({ alpha: REPO, beta: REPO }));
+fs.writeFileSync(path.join(HOME, 'repos.json'), JSON.stringify({ alpha: REPO, beta: REPO, gamma: REPO }));
 const ingest = await import('../lib/ingest.mjs');
 const cards = await import('../lib/card.mjs');
 const project = await import('../lib/project.mjs');
@@ -27,7 +28,7 @@ const asks = await import('../lib/asks.mjs');
 const events = await import('../lib/events.mjs');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-for (const alias of ['alpha', 'beta']) project.save({ ...project.init(alias), base: 'main' });
+for (const alias of ['alpha', 'beta', 'gamma']) project.save({ ...project.init(alias), base: 'main' });
 const task = (id, alias, role, extra = {}) => cards.save({ meta: { id, title: `${role} work`, status: 'running', project: alias, role, base: 'main', iteration: 1, created: new Date().toISOString(), ...extra }, body: '' });
 task('abcd', 'alpha', 'backend');
 task('wxyz', 'alpha', 'frontend');
@@ -190,6 +191,60 @@ test('a junction, a link or a hard link to a secret is refused unread', () => {
     ...fs.readdirSync(path.join(runOf('abcd'), 'receipts')).map(f => fs.readFileSync(path.join(runOf('abcd'), 'receipts', f), 'utf8'))].join('\n');
   assert.ok(!said.includes(SECRET));
   assert.ok(fs.readFileSync(secret, 'utf8').includes(SECRET), 'the secret itself is untouched');
+});
+
+test('an out\\ or receipts\\ swapped for a junction to an owner folder is refused: nothing there is read, moved or written', () => {
+  task('jnct', 'alpha', 'backend');
+  const boardDir = path.join(HOME, 'board');
+  const boardBefore = fs.readdirSync(boardDir).sort();
+  const runDir = runOf('jnct');
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.symlinkSync(boardDir, path.join(runDir, 'out'), 'junction');
+  const r = run('jnct');
+  assert.equal(r.length, 1);
+  assert.equal(r[0].ok, false);
+  assert.match(r[0].reason, /out\\ is a link or junction/);
+  assert.deepEqual(fs.readdirSync(boardDir).sort(), boardBefore, 'the owner\'s board is untouched');
+  assert.equal(fs.existsSync(path.join(runDir, 'receipts')), false);
+  assert.equal(ingest.sweep(AGENT).filter(x => !x.ok && /junction/.test(x.reason)).length, 1, 'the sweep refuses it too');
+  assert.deepEqual(fs.readdirSync(boardDir).sort(), boardBefore);
+
+  // receipts\ pointing at ~/.atelier: a drop named repos.json must not overwrite the owner's repos.json.
+  fs.rmSync(path.join(runDir, 'out'));
+  const repos = fs.readFileSync(path.join(HOME, 'repos.json'), 'utf8');
+  fs.symlinkSync(HOME, path.join(runDir, 'receipts'), 'junction');
+  drop('jnct', { v: 1, kind: 'event', type: 'note', text: 'hello' }, 'repos.json');
+  const [ok] = run('jnct');
+  assert.equal(ok.ok, true, ok.reason);
+  assert.equal(fs.readFileSync(path.join(HOME, 'repos.json'), 'utf8'), repos, 'no receipt is written through the junction');
+  fs.rmSync(path.join(runDir, 'receipts'));
+});
+
+test('a task id that climbs out of the board is refused, and the other project\'s card is untouched', () => {
+  const efgh = fs.readFileSync(path.join(HOME, 'board', 'efgh.md'), 'utf8');
+  for (const [kind, extra] of [['card', { action: 'close' }], ['card', { action: 'resume' }], ['answer', { text: 'do it' }]]) {
+    for (const t of ['../board/efgh', '..\\board\\efgh', 'efgh.md', '../runs/lead-gamma/x']) {
+      const r = one('lead-gamma', { v: 1, kind, task: t, ...extra });
+      assert.equal(r.ok, false, `${kind} ${t}`);
+      assert.match(r.reason, /"task" must be a task id/);
+    }
+  }
+  assert.equal(fs.readFileSync(path.join(HOME, 'board', 'efgh.md'), 'utf8'), efgh);
+  assert.equal(fs.existsSync(path.join(HOME, 'runs', 'lead-gamma', 'x.jsonl')), false, 'no answer file outside the answers folder');
+  assert.equal(fs.existsSync(path.join(HOME, 'board', 'efgh.jsonl')), false);
+});
+
+test('an ask\'s evidence through a junctioned folder is refused unread', () => {
+  const vault = path.join(root, 'vault2');
+  fs.mkdirSync(vault, { recursive: true });
+  fs.writeFileSync(path.join(vault, 'dashboard-token'), SECRET);
+  fs.mkdirSync(runOf('lead-gamma'), { recursive: true });
+  fs.symlinkSync(vault, path.join(runOf('lead-gamma'), 'shots'), 'junction');
+  const r = one('lead-gamma', { v: 1, kind: 'ask', type: 'update', title: 'Status', evidence: ['shots/dashboard-token'] });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /link or junction/);
+  assert.ok(!JSON.stringify(asks.all('gamma')).includes('dashboard-token'));
+  fs.rmSync(path.join(runOf('lead-gamma'), 'shots'));
 });
 
 test('oversize, unknown-field, malformed and wrong-version files are refused with a receipt', () => {
