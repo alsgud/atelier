@@ -4,7 +4,8 @@
 // core.hooksPath (and the trial's other traps) planted in the agent's clone never run (a marker file stays
 // empty, while the same traps do fire for the agent's own git, so they are live); a branch tip that doesn't
 // descend from the last one taken is refused; and the done-check and suite run as the agent, never falling back
-// to the owner. Here "the agent" is a plain spawn with the bridge's environment (agentAccount unset), as on any
+// to the owner; and a whole runner task in the clone keeps proof media out of git, moved out as the agent and
+// taken back. Here "the agent" is a plain spawn with the bridge's environment (agentAccount unset), as on any
 // PC before setup. The last test runs a check as the real account and is skipped unless you give it one:
 //   ATELIER_TEST_AGENT_ACCOUNT=<user> ATELIER_TEST_AGENT_CRED=<Export-Clixml credential file>
 //   ATELIER_TEST_AGENT_CWD=<a folder the account may use>  node --test test/agentgit.test.mjs
@@ -211,6 +212,8 @@ if (step === 'work1') {
   put('src/left.txt', 'left uncommitted\\n');
 }
 if (step === 'rewrite1') { put('src/a.txt', 'a\\n'); commit('first'); status = 'CONTINUE'; }
+if (step === 'media1') { put('atelier/design/notes.md', 'notes\\n'); put('atelier/design/evidence/shot.png', 'png one'); git('add', '-f', '--', 'atelier'); commit('work and a screenshot'); status = 'CONTINUE'; }
+if (step === 'media2') { put('atelier/design/evidence/later.png', 'png two'); commit('another screenshot'); }
 if (step === 'rewrite2') { put('src/a.txt', 'a, rewritten\\n'); git('add', '-A'); git('commit', '-q', '--amend', '-m', 'first, rewritten'); }
 console.log(JSON.stringify({ type: 'result', result: 'ATELIER_STATUS: ' + status, usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0 }));
 `;
@@ -266,6 +269,22 @@ test("an agent that rewrites commits already taken can't land them: the owner's 
   assert.match(log, /refused the agent's branch/);
   assert.equal(field('status'), 'paused', log);
   assert.equal(field('last_check'), 'fail');
+});
+
+test("proof media stays out of git in the agent clone too: moved out as the agent, taken back, and the clone's exclude list keeps the next one out", () => {
+  const { field, log } = runTask('ac3', 'media', { iterations: 2, role: 'designer', files: 'atelier/design/**' });
+  assert.equal(field('status'), 'review', log);
+  const tree = g(runRepo, 'ls-tree', '-r', '--name-only', 'atelier/ac3').split('\n');
+  assert.ok(tree.includes('atelier/design/notes.md'), 'the work itself was taken');
+  assert.ok(!tree.some(f => f.endsWith('.png')), `no screenshot on the owner's branch: ${tree.join(', ')}`);
+  assert.equal(g(runRepo, 'rev-parse', 'refs/agent/ac3'), g(runRepo, 'rev-parse', 'atelier/ac3'), 'the commit that moved media out was taken back');
+  assert.match(g(runRepo, 'log', '--format=%s', 'atelier/ac3'), /keep proof media out of git/);
+  const ev = path.join(runTask.home.agentRunFolder('ac3'), 'evidence', 'from-worktree', 'atelier', 'design', 'evidence');
+  assert.equal(fs.readFileSync(path.join(ev, 'shot.png'), 'utf8'), 'png one', 'the committed screenshot is in the run folder');
+  assert.equal(fs.readFileSync(path.join(ev, 'later.png'), 'utf8'), 'png two', 'the one the exclude list kept out was copied too');
+  const wt = field('worktree');
+  assert.match(read(path.join(ag.agentMust(wt, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'info', 'exclude')), /proof screenshots and recordings stay out of git/);
+  assert.equal(ag.agentMust(wt, 'ls-files', '--', 'atelier/design/evidence'), '', "no screenshot is tracked in the agent's checkout");
 });
 
 const account = process.env.ATELIER_TEST_AGENT_ACCOUNT, cred = process.env.ATELIER_TEST_AGENT_CRED, cwd = process.env.ATELIER_TEST_AGENT_CWD;
