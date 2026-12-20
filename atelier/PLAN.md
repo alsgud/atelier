@@ -31,6 +31,13 @@ Later round: build the owner's pick from C-16 (passkey signing or separate accou
 ### Round 4 outcome (2026-12-20)
 All six lines built; C-16, C-17 accepted; C-13, C-14, C-15, C-18 with the owner. Owner picked **both, in stages** (R-23). Extra fixes landed outside the lines: 7s7m CRLF test, 5wgx main/GitHub catch-up, qyzk watch race, ek77 watch across log rotation, yapg/25hb/jg4v/55fy read-only paths, wxbj proof-link TTL, stfm reuse existing serve route.
 
+### Round 5 (approved 2026-12-20, by 12-27, $190): split
+- C-19 passkey sign-in: vg3e lib/webauthn.mjs verifier (backend) → nwbx phone trial page + ps1 (--after vg3e) → owner device test via --run → then the dashboard sign-in (backend lib/dashboard.mjs + frontend dashboard/**), queued after the trial result.
+- C-20 Face ID on risky approvals: after C-19 sign-in lands; challenge = webauthn action hash of {action, alias, key, version}. Full signing is held until C-21 ships (research: enrolment can't be trusted before B).
+- C-21 agent account: asgg trial script (dry run) → owner runs it once, elevated, via --run → build setup command, drop folder ingest, B-owned clones, runner spawn bridge (split by files after the trial).
+- C-22 Tuesday fast: f2er (backend sonnet).
+- Audit at the end (~$12).
+
 ### Next round candidates (round 5, propose once round 4 is all accepted)
 - R-23 stage 1: passkey sign-in on the existing https address (:4443), owner iPhone device test first (~$45). Stage 2: agent Windows account (~$100). Stage 3: Face ID on risky approvals (~$30). Research: atelier/research/owner-action-protection.md.
 - Tuesday connector: warm status at start (first call ~16 s), docs point at `node lib/mcp.mjs`, verify the 2026-07-28 MCP handshake path, clearer latest-step text.
