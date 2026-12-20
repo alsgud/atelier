@@ -1,0 +1,29 @@
+# Agent account trial: what each result means
+
+`atelier/scripts/agent-account-trial.ps1` tests, on this PC, whether Atelier's agents could run under their own Windows account (R-23 stage 2; the unknowns in rows 3 to 6 of `atelier/research/owner-action-protection.md`). It makes a throwaway standard account, `atelier-trial`, and temp folders under your TEMP folder. At the end it deletes both, even if something fails. It never touches your real repos, and it never reads your secrets: it only checks that the test account is refused.
+
+**Run it** from an administrator PowerShell, in the Atelier folder:
+`powershell -NoProfile -ExecutionPolicy Bypass -File atelier\scripts\agent-account-trial.ps1 -ClaudeLogin`
+With `-ClaudeLogin`, a Claude window opens as the test account. Sign in with your usual Claude account, then type `/exit`. Without it, check 9 is skipped. `-DryRun` prints every step and changes nothing. Running it twice is safe. It takes about 5 minutes.
+
+Each check prints **PASS**, **FAIL** or **SKIP** with a plain reason. A FAIL tells us the plan must change. It doesn't mean something is broken today.
+
+| # | Check | PASS means | FAIL means |
+|---|---|---|---|
+| 1 | Can't list your user folder | Windows' default rights already keep a second account out of your files | A folder above your files is shared with all users; fix that before Option B |
+| 2, 3 | Can't open your dashboard secret or Claude sign-in file | The two files an agent could use to act as you are out of its reach | Someone widened the rights on that file; nothing was read |
+| 4 | Can work in a granted folder inside your profile | Agents' runs and clones can stay where they are today, granted folder by folder | Agent folders must move outside your user folder |
+| 5 | Can't read or change a stand-in for owner state | Files kept out of its folders (board, asks, criteria) are safe from it | The rights plan doesn't hold here |
+| 6 | The bridge pipes a program as the account, line by line, with no window | The runner can start agents as that account and keep the stream-json pipe (unknown 3) | Needs a compiled helper or OpenSSH, as the research's fallback says |
+| 7 | Closing the job ends the program and all it started | Stopping an agent ends its whole tree, though it runs as another account | Stopped agents would leave stray processes |
+| 8 | Claude Code starts as the account | A copy outside your profile runs for it (unknown 4, part 1) | It needs its own install |
+| 9 | Signed in, Claude answers a prompt in stream-json beside your sessions | Agents can use your plan from their own account (unknown 4) | Read the reason: sign-in, plan or a clash with your sessions |
+| 10 | The planted hooks run for the test account | The git test below is real: the trap was armed | The git checks prove nothing; tell the lead |
+| 11 | Your git refuses to work inside its repo | Git's ownership check holds, and your config doesn't trust every folder | Something trusts its repo; its fsmonitor could run as you |
+| 12 | Fetching its branch runs none of its code as you | The owner-side runner can collect agents' work by fetch (unknown 5); the reason says whether `-c safe.directory=<that folder>` was needed | Its code ran as you: the runner must not fetch this way |
+| 13 | With the OWNER RIGHTS rule it can't re-lock its own files | You can always read agent run logs (unknown 6) | The rule doesn't hold here; logs need another guard |
+| 14 | Without the rule it can lock you out | Proves the rule in 13 is what protects you | 13's PASS doesn't prove anything |
+
+**Not covered here:** building the real agent account, moving agent state behind a drop folder, and changing the runner. Those are later R-23 stage 2 tasks, and they use what this trial finds.
+
+**If it stops early or can't clean up**, it says so. Run it again: it removes its own leftovers first. It only deletes an `atelier-trial` account if that account carries its own description. If Windows was still holding the profile folder, restart the PC and run it again.
