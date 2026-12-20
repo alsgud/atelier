@@ -1,0 +1,485 @@
+# Trial: can Atelier's agents run under their own Windows account on this PC? (R-23 stage 2, step 1)
+# Why: atelier/research/owner-action-protection.md, Option B, says a second Windows account is the real lock
+# between agents and the owner's secrets and decisions, but four things were never tried here ("What's still
+# unknown", rows 3 to 6): a PowerShell bridge that pipes a program run as that account and kills its whole tree;
+# Claude Code running as that account; whether the owner's git can fetch from an agent-owned clone without running
+# the agent's hooks or config; and whether an OWNER RIGHTS rule stops the agent re-locking its own files.
+# This script answers them with a throwaway user and temp folders, then removes both (try/finally), even on error.
+# It never touches your real repos. For your secrets it only tests that the test account is refused: it never
+# reads them. Safe to run twice: leftovers from an earlier run are removed first. What each result means:
+# docs/agent-account-trial.md.
+#   -DryRun       prints every step and changes nothing (no administrator needed).
+#   -ClaudeLogin  also opens a Claude window as the test account so you can sign in, then tests a real prompt.
+param([switch]$DryRun, [switch]$ClaudeLogin)
+$ErrorActionPreference = 'Stop'
+
+$TrialUser = 'atelier-trial'
+$TrialDesc = 'Atelier trial user, safe to delete'   # how a rerun knows a leftover user is ours (48 chars max)
+$Root = Join-Path ([IO.Path]::GetTempPath()) 'atelier-agent-trial'
+$D = @{
+  granted     = Join-Path $Root 'granted'       # the agent's workspace (like runs/ and its clones)
+  scripts     = Join-Path $Root 'granted\scripts'
+  clone       = Join-Path $Root 'granted\agent-clone'
+  markers     = Join-Path $Root 'markers'       # planted git hooks write here; a line with your name = they ran as you
+  ownerState  = Join-Path $Root 'owner-state'   # stands in for board, asks, criteria: no rights for the agent
+  ownerRepo   = Join-Path $Root 'owner-repo'    # stands in for your repo that fetches the agent's branch
+  tools       = Join-Path $Root 'tools'         # a copy of Claude Code the agent can run
+  withRule    = Join-Path $Root 'owner-rights'  # agent may write; OWNER RIGHTS rule added
+  withoutRule = Join-Path $Root 'no-rule'       # agent may write; no rule (the control)
+}
+$Me = $env:USERNAME
+$S = @{ cred = $null; sid = $null; leftover = $false; jobs = New-Object System.Collections.ArrayList; results = New-Object System.Collections.ArrayList }
+
+function Say([string]$text) { Write-Output $text }
+
+# ---- finding the tools (read only, also in a dry run) ----
+function Find-Tool([string]$name, [string]$fallback) {
+  $c = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($c) { return $c.Source }
+  if ($fallback -and (Test-Path $fallback)) { return $fallback }
+  return $null
+}
+$Git = Find-Tool 'git.exe' (Join-Path $env:ProgramFiles 'Git\cmd\git.exe')
+$Node = Find-Tool 'node.exe' (Join-Path $env:ProgramFiles 'nodejs\node.exe')
+$Claude = Find-Tool 'claude.exe' (Join-Path $env:USERPROFILE '.local\bin\claude.exe')
+$PS = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$Icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
+$Takeown = Join-Path $env:SystemRoot 'System32\takeown.exe'
+$AtelierHome = if ($env:ATELIER_HOME) { $env:ATELIER_HOME } else { Join-Path $env:USERPROFILE '.atelier' }
+$Secrets = @(
+  @{ what = 'your dashboard login secret'; path = Join-Path $AtelierHome 'dashboard-token' },
+  @{ what = 'your Claude sign-in file'; path = Join-Path $env:USERPROFILE '.claude\.credentials.json' }
+)
+
+# ---- kill-on-close job object: closing the handle ends the process and everything it started ----
+function Add-JobType {
+  if ('AtelierTrialJob' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class AtelierTrialJob {
+  [StructLayout(LayoutKind.Sequential)] struct Basic {
+    public long PerProcessUserTimeLimit; public long PerJobUserTimeLimit; public uint LimitFlags;
+    public UIntPtr MinimumWorkingSetSize; public UIntPtr MaximumWorkingSetSize; public uint ActiveProcessLimit;
+    public UIntPtr Affinity; public uint PriorityClass; public uint SchedulingClass; }
+  [StructLayout(LayoutKind.Sequential)] struct Io { public ulong R, W, O, RB, WB, OB; }
+  [StructLayout(LayoutKind.Sequential)] struct Extended {
+    public Basic BasicLimits; public Io IoInfo; public UIntPtr ProcessMemoryLimit; public UIntPtr JobMemoryLimit;
+    public UIntPtr PeakProcessMemoryUsed; public UIntPtr PeakJobMemoryUsed; }
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string name);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int cls, ref Extended info, int size);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
+  public static IntPtr Create() {
+    IntPtr job = CreateJobObject(IntPtr.Zero, null);
+    if (job == IntPtr.Zero) throw new Win32Exception();
+    Extended e = new Extended(); e.BasicLimits.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if (!SetInformationJobObject(job, 9, ref e, Marshal.SizeOf(typeof(Extended)))) throw new Win32Exception();
+    return job; }
+  public static void Assign(IntPtr job, IntPtr process) { if (!AssignProcessToJobObject(job, process)) throw new Win32Exception(); }
+  public static void Close(IntPtr job) { CloseHandle(job); }
+}
+'@
+}
+
+# ---- the bridge: start a program (as the test account when $Cred is set) with no window and piped stdio ----
+# EnvironmentVariables is never touched, so a program run as the test account gets that account's own
+# environment (its TEMP, USERPROFILE and PATH), not yours.
+function Start-Bridge([string]$File, [string]$Arguments, [string]$WorkDir, $Cred) {
+  Add-JobType
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $File; $psi.Arguments = $Arguments; $psi.WorkingDirectory = $WorkDir
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+  if ($Cred) {
+    $psi.UserName = $Cred.UserName; $psi.Password = $Cred.Password; $psi.Domain = $env:COMPUTERNAME
+    $psi.LoadUserProfile = $true
+  }
+  $p = [System.Diagnostics.Process]::Start($psi)
+  $job = [AtelierTrialJob]::Create()
+  [void]$S.jobs.Add($job)
+  [AtelierTrialJob]::Assign($job, $p.Handle)
+  return @{ process = $p; job = $job }
+}
+function Stop-Bridge($b) {
+  if ($S.jobs.Contains($b.job)) { [AtelierTrialJob]::Close($b.job); $S.jobs.Remove($b.job) }
+}
+# Run to the end and collect output. On timeout the whole tree is killed.
+function Invoke-Bridge([string]$File, [string]$Arguments, [string]$WorkDir, $Cred, [int]$TimeoutSec = 120) {
+  $b = Start-Bridge $File $Arguments $WorkDir $Cred
+  $out = $b.process.StandardOutput.ReadToEndAsync(); $err = $b.process.StandardError.ReadToEndAsync()
+  $b.process.StandardInput.Close()
+  $done = $b.process.WaitForExit($TimeoutSec * 1000)
+  if ($done) { $b.process.WaitForExit() }
+  Stop-Bridge $b
+  [void]$out.Wait(5000); [void]$err.Wait(5000)
+  return @{ code = $(if ($done) { $b.process.ExitCode } else { -1 }); timedOut = -not $done
+            out = $(if ($out.IsCompleted) { $out.Result } else { '' }); err = $(if ($err.IsCompleted) { $err.Result } else { '' }) }
+}
+function Quote([string]$a) { '"' + $a + '"' }
+function Lit([string]$a) { "'" + $a.Replace("'", "''") + "'" }   # a PowerShell single-quoted literal
+function Write-Text([string]$path, [string]$text) { [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n")) }
+function Invoke-Owner([string]$File, [string]$Arguments, [string]$WorkDir = $Root) { Invoke-Bridge $File $Arguments $WorkDir $null 60 }
+# Run a PowerShell snippet as the test account; it prints one word (ALLOWED, DENIED, OK...) or ERROR <reason>.
+function Invoke-AsAgent([string]$name, [string]$code, [int]$TimeoutSec = 120) {
+  $file = Join-Path $D.scripts "$name.ps1"
+  $wrapped = @"
+`$ErrorActionPreference = 'Stop'
+function Denied(`$e) { while (`$e.InnerException) { `$e = `$e.InnerException }; return (`$e -is [UnauthorizedAccessException]) }
+try {
+$code
+} catch { if (Denied `$_.Exception) { 'DENIED' } else { 'ERROR ' + `$_.Exception.Message } }
+"@
+  Write-Text $file $wrapped
+  $r = Invoke-Bridge $PS "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File $(Quote $file)" $D.granted $S.cred $TimeoutSec
+  if ($r.timedOut) { return 'ERROR it did not finish in time' }
+  $last = @(($r.out -split "`r?`n") | Where-Object { $_.Trim() }) | Select-Object -Last 1
+  if (-not $last) { return "ERROR no answer (exit $($r.code)) $($r.err.Trim())" }
+  return $last.Trim()
+}
+
+# ---- reporting ----
+function Check([string]$name, [string]$plan, [scriptblock]$body) {
+  $n = $S.results.Count + 1
+  if ($DryRun) { Say "  would check $n. $name"; Say "       how: $plan"; [void]$S.results.Add('DRY'); return }
+  try { $r = & $body } catch { $r = @{ status = 'FAIL'; reason = "the check itself broke: $($_.Exception.Message)" } }
+  [void]$S.results.Add($r.status)
+  Say ("{0}  {1}. {2}" -f $r.status, $n, $name)
+  Say "       $($r.reason)"
+}
+function Step([string]$what, [scriptblock]$body) {
+  if ($DryRun) { Say "  would: $what"; return }
+  Say "  ... $what"
+  & $body
+}
+function Pass($why) { @{ status = 'PASS'; reason = $why } }
+function Fail($why) { @{ status = 'FAIL'; reason = $why } }
+function Skip($why) { @{ status = 'SKIP'; reason = $why } }
+
+# ---- cleanup: also used before the run, for leftovers of an earlier one ----
+function Remove-Trial {
+  $S.leftover = $false
+  foreach ($j in @($S.jobs)) { [AtelierTrialJob]::Close($j) }; $S.jobs.Clear()
+  $u = Get-LocalUser -Name $TrialUser -ErrorAction SilentlyContinue
+  if ($u) {
+    $sid = $u.SID.Value
+    Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$TrialUser" } |
+      ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction Stop } catch {} }
+    # The profile goes first, while the account still exists. If the profile can't go, the account stays
+    # (disabled), so the next run finds it again and finishes both. Deleting the account first would hide the
+    # profile from every later run, and after -ClaudeLogin that folder holds a live Claude sign-in.
+    $gone = $false
+    for ($i = 0; $i -lt 10 -and -not $gone; $i++) {
+      $prof = Get-CimInstance Win32_UserProfile -Filter "SID='$sid'" -ErrorAction SilentlyContinue
+      if (-not $prof) { $gone = $true; break }
+      try { $prof | Remove-CimInstance -ErrorAction Stop; $gone = $true } catch { Start-Sleep -Seconds 2 }
+    }
+    if ($gone) {
+      Say '  removed its user profile folder'
+      Remove-LocalUser -SID $sid
+      Say "  removed the test account $TrialUser"
+    } else {
+      Disable-LocalUser -SID $sid
+      Say "  could not remove its profile folder yet (Windows still had it open), so the test account is kept, switched off, until it can go. Restart the PC, then run this script again: it finds the account and removes both."
+      $S.leftover = $true
+    }
+  }
+  # Profiles of trial accounts that no longer exist (an account removed by hand, say): their SID no longer
+  # resolves, so nothing else would ever find them. Only folders named atelier-trial or atelier-trial.<suffix>.
+  foreach ($p in @(Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue)) {
+    $leaf = Split-Path -Leaf $p.LocalPath
+    if ($leaf -ne $TrialUser -and $leaf -notlike "$TrialUser.*") { continue }
+    try { [void](New-Object Security.Principal.SecurityIdentifier $p.SID).Translate([Security.Principal.NTAccount]); continue } catch {}
+    try { $p | Remove-CimInstance -ErrorAction Stop; Say "  removed a profile folder left by an earlier trial account ($($p.LocalPath))" }
+    catch { Say "  could not remove $($p.LocalPath), left by an earlier trial account. Restart the PC, then run this script again."; $S.leftover = $true }
+  }
+  if (Test-Path -LiteralPath $Root) {
+    # The control check lets the test account lock you out of a file on purpose: take ownership back first.
+    [void](Invoke-Owner $Takeown "/f $(Quote $Root) /r /d Y")
+    [void](Invoke-Owner $Icacls "$(Quote $Root) /reset /t /c /q")
+    Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $Root) { Say "  could not fully remove $Root. Delete it by hand." } else { Say "  removed the temp folders ($Root)" }
+  }
+}
+
+function New-Password {
+  $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#%+=?'
+  $bytes = New-Object byte[] 24
+  [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+  return 'Aa1!' + (-join ($bytes | ForEach-Object { $chars[$_ % $chars.Length] }))
+}
+
+# ================= start =================
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+Say 'Agent account trial: can agents run under their own Windows account on this PC?'
+if ($DryRun) { Say 'DRY RUN: every step is printed and nothing is changed.' }
+Say ''
+Say 'What this PC has:'
+Say "  git:          $(if ($Git) { $Git } else { 'not found' })"
+Say "  node:         $(if ($Node) { $Node } else { 'not found' })"
+Say "  Claude Code:  $(if ($Claude) { $Claude } else { 'not found' })"
+Say "  temp folders: $Root"
+Say "  administrator PowerShell: $(if ($admin) { 'yes' } else { 'no' })"
+Say ''
+if (-not $DryRun -and -not $admin) {
+  Say 'This needs an administrator PowerShell to make the throwaway account. Right-click PowerShell, choose "Run as administrator", then run this again. Nothing was changed.'
+  exit 2
+}
+if (-not $DryRun -and (-not $Git -or -not $Node)) {
+  Say 'git and node must both be installed for these checks. Install the missing one, then run this again. Nothing was changed.'
+  exit 2
+}
+if (-not $DryRun) {
+  $other = Get-LocalUser -Name $TrialUser -ErrorAction SilentlyContinue
+  if ($other -and $other.Description -ne $TrialDesc) {
+    Say "A Windows account named $TrialUser already exists and this script didn't make it, so it was left alone. Nothing was changed."
+    exit 2
+  }
+}
+
+$code = 0
+try {
+  Say 'Setting up:'
+  Step 'remove anything left by an earlier run of this script (its test account, its profile folder and temp folders)' {
+    Remove-Trial
+    if ($S.leftover) { throw 'an earlier run left a profile folder Windows still has open. Restart the PC, then run this script again.' }
+  }
+  Step "create the throwaway standard account $TrialUser with a random password kept only in this window's memory, and add it to Users" {
+    $pw = ConvertTo-SecureString (New-Password) -AsPlainText -Force
+    $u = New-LocalUser -Name $TrialUser -Password $pw -Description $TrialDesc -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $TrialUser
+    $S.sid = $u.SID.Value
+    $S.cred = New-Object System.Management.Automation.PSCredential($TrialUser, $pw)
+  }
+  Step "make the temp folders under $Root (inside your user folder, which the test account has no rights to)" {
+    foreach ($k in $D.Keys) { [void](New-Item -ItemType Directory -Force -Path $D[$k]) }
+    Write-Text (Join-Path $D.ownerState 'decision.json') '{"stands-in-for":"an owner decision"}'
+  }
+  Step 'give the test account Modify on granted\, markers\, owner-rights\ and no-rule\, Read and run on tools\, and nothing on owner-state\ or owner-repo\' {
+    foreach ($k in 'granted', 'markers', 'withRule', 'withoutRule') {
+      $r = Invoke-Owner $Icacls "$(Quote $D[$k]) /grant $(Quote "${TrialUser}:(OI)(CI)(M)")"
+      if ($r.code -ne 0) { throw "icacls could not grant $k`: $($r.out)$($r.err)" }
+    }
+    $r = Invoke-Owner $Icacls "$(Quote $D.tools) /grant $(Quote "${TrialUser}:(OI)(CI)(RX)")"
+    if ($r.code -ne 0) { throw "icacls could not grant tools: $($r.out)$($r.err)" }
+  }
+  Step 'add the OWNER RIGHTS rule (S-1-3-4, Modify, for files created inside) to owner-rights\ only' {
+    $r = Invoke-Owner $Icacls "$(Quote $D.withRule) /grant $(Quote '*S-1-3-4:(OI)(CI)(IO)(M)')"
+    if ($r.code -ne 0) { throw "icacls could not add the OWNER RIGHTS rule: $($r.out)$($r.err)" }
+  }
+  Say ''
+
+  Say 'Your secrets and state (the test account must be refused):'
+  Check "The test account can't list your user folder" 'as the test account, list the names in your user folder; expect "access denied"' {
+    $a = Invoke-AsAgent 'list-profile' "[void][IO.Directory]::GetFileSystemEntries($(Lit $env:USERPROFILE)); 'ALLOWED'"
+    if ($a -eq 'DENIED') { Pass 'Windows refused, as it should: the default rights on your user folder already keep other accounts out.' }
+    elseif ($a -eq 'ALLOWED') { Fail 'It could list your user folder. Some folder above your files grants rights to all users; Option B needs that fixed first.' }
+    else { Fail "No clear answer: $a" }
+  }
+  foreach ($sec in $Secrets) {
+    $what = $sec.what; $path = $sec.path
+    Check "The test account can't open $what" "as the test account, try to open the file for reading and close it at once without reading; expect ""access denied""" {
+      if (-not (Test-Path -LiteralPath $path)) { return (Skip "There is no such file on this PC ($path), so there is nothing to test.") }
+      $a = Invoke-AsAgent 'open-secret' "`$f = [IO.File]::Open($(Lit $path), 'Open', 'Read', 'ReadWrite'); `$f.Dispose(); 'ALLOWED'"
+      if ($a -eq 'DENIED') { Pass 'Windows refused to open it. Nothing was read.' }
+      elseif ($a -eq 'ALLOWED') { Fail "It could open $what (nothing was read). Someone has widened the rights on that file or a folder above it." }
+      else { Fail "No clear answer: $a" }
+    }
+  }
+  Check 'The test account can work in a folder granted to it deep inside your user folder' 'as the test account, write and read a file in granted\ by its full path, with no rights on the folders above' {
+    $a = Invoke-AsAgent 'granted-write' "Set-Content -LiteralPath $(Lit (Join-Path $D.granted 'hello.txt')) -Value hi; if ((Get-Content -LiteralPath $(Lit (Join-Path $D.granted 'hello.txt'))) -eq 'hi') { 'OK' } else { 'ERROR read back something else' }"
+    if ($a -eq 'OK') { Pass 'It could, so agents can keep their runs and clones where they are today, granted folder by folder.' }
+    else { Fail "It could not ($a). Agent folders would have to move outside your user folder." }
+  }
+  Check "The test account can't read or change a stand-in for your owner state" 'as the test account, read and then overwrite owner-state\decision.json; expect both refused' {
+    $f = Join-Path $D.ownerState 'decision.json'
+    $r = Invoke-AsAgent 'owner-state-read' "[void][IO.File]::ReadAllText($(Lit $f)); 'ALLOWED'"
+    $w = Invoke-AsAgent 'owner-state-write' "[IO.File]::WriteAllText($(Lit $f), 'forged'); 'ALLOWED'"
+    if ($r -eq 'DENIED' -and $w -eq 'DENIED') { Pass 'Both were refused: files you keep out of its folders are safe from it.' }
+    else { Fail "Reading said $r and writing said $w; both should be DENIED." }
+  }
+  Say ''
+
+  Say 'The bridge (unknown 3: run a program as the agent account, stream it, kill it):'
+  Check 'A program started as the test account streams in and out, line by line, with no window' 'start node as the test account through .NET Process (piped stdin/stdout, no window); send three lines one at a time and wait for each reply before the next' {
+    $echo = "const os=require('os');process.stdin.setEncoding('utf8');let buf='';process.stdin.on('data',d=>{buf+=d;let i;while((i=buf.indexOf('\n'))>=0){const l=buf.slice(0,i).trim();buf=buf.slice(i+1);if(l)process.stdout.write(JSON.stringify({user:os.userInfo().username,echo:l})+'\n');}});"
+    $file = Join-Path $D.scripts 'echo.js'; Write-Text $file $echo
+    $b = Start-Bridge $Node (Quote $file) $D.granted $S.cred
+    try {
+      $replies = @()
+      foreach ($word in 'one', 'two', 'three') {
+        $b.process.StandardInput.WriteLine($word); $b.process.StandardInput.Flush()
+        $t = $b.process.StandardOutput.ReadLineAsync()
+        if (-not $t.Wait(60000)) { return (Fail "No reply to line '$word' within 60 seconds: the output does not stream.") }
+        $replies += ($t.Result | ConvertFrom-Json)
+      }
+      Start-Sleep -Milliseconds 500
+      $b.process.Refresh(); $window = $b.process.MainWindowHandle
+      $users = @($replies | ForEach-Object { $_.user } | Select-Object -Unique)
+      if (($replies | ForEach-Object { $_.echo }) -join ',' -ne 'one,two,three') { return (Fail "The replies came back wrong: $(($replies | ForEach-Object { $_.echo }) -join ',').") }
+      if ($users.Count -ne 1 -or $users[0] -ne $TrialUser) { return (Fail "It ran as '$($users -join ',')', not as $TrialUser.") }
+      if ($window -ne [IntPtr]::Zero) { return (Fail 'It works but opened a window, which would pop up on your screen for every agent.') }
+      Pass "It ran as $TrialUser, answered each line as it was sent, and had no window. The runner's stream-json pipe can work this way."
+    } finally { Stop-Bridge $b }
+  }
+  Check 'Closing the job ends the program and everything it started' 'as the test account, start node, have it start a second node, then close the kill-on-close job and check both are gone within 5 seconds' {
+    $tree = "const {spawn}=require('child_process');process.stdin.setEncoding('utf8');process.stdin.on('data',d=>{if(d.includes('spawn')){const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});process.stdout.write(JSON.stringify({parent:process.pid,child:c.pid})+'\n');}});setInterval(()=>{},1000);"
+    $file = Join-Path $D.scripts 'tree.js'; Write-Text $file $tree
+    $b = Start-Bridge $Node (Quote $file) $D.granted $S.cred
+    try {
+      $b.process.StandardInput.WriteLine('spawn'); $b.process.StandardInput.Flush()
+      $t = $b.process.StandardOutput.ReadLineAsync()
+      if (-not $t.Wait(60000)) { return (Fail 'The program never reported its second process.') }
+      $ids = $t.Result | ConvertFrom-Json
+      if (-not (Get-Process -Id $ids.child -ErrorAction SilentlyContinue)) { return (Fail 'The second process was not running, so there was nothing to test.') }
+    } finally { Stop-Bridge $b }
+    $left = @()
+    for ($i = 0; $i -lt 10; $i++) {
+      $left = @($ids.parent, $ids.child | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+      if (-not $left) { break }; Start-Sleep -Milliseconds 500
+    }
+    if (-not $left) { Pass 'Both were gone. Stopping an agent can end its whole tree even though it runs as another account.' }
+    else { Fail "Still running after 5 seconds: process $($left -join ', '). Stopping an agent would leave strays." }
+  }
+  Say ''
+
+  Say 'Claude Code as the agent account (unknown 4):'
+  Step 'copy Claude Code into tools\ (your copy lives in your user folder, where the test account cannot run it)' {
+    if ($Claude) { Copy-Item -LiteralPath $Claude -Destination (Join-Path $D.tools 'claude.exe') -Force }
+  }
+  $agentClaude = Join-Path $D.tools 'claude.exe'
+  Check 'Claude Code starts as the test account' 'as the test account, run claude --version through the bridge' {
+    if (-not $Claude) { return (Skip 'Claude Code was not found on this PC.') }
+    $r = Invoke-Bridge $agentClaude '--version' $D.granted $S.cred 120
+    if ($r.code -eq 0 -and $r.out.Trim()) { Pass "It started and said: $($r.out.Trim())" }
+    else { Fail "It did not start (exit $($r.code)). $($r.err.Trim())" }
+  }
+  if ($ClaudeLogin -and $Claude) {
+    Step "open a Claude window as the test account: sign in with your usual Claude account, then type /exit to come back here" {
+      Start-Process -FilePath $agentClaude -Credential $S.cred -LoadUserProfile -WorkingDirectory $D.granted -Wait
+    }
+  }
+  Check 'Claude Code signed in as the test account answers a prompt in stream-json, beside your own sessions' 'only with -ClaudeLogin: as the test account, claude -p "Reply with the single word ok" --output-format stream-json --verbose --max-turns 1; expect a result line with no error' {
+    if (-not $Claude) { return (Skip 'Claude Code was not found on this PC.') }
+    if (-not $ClaudeLogin) { return (Skip 'Not tested: it needs you to sign in as the test account. Run again with -ClaudeLogin to test it.') }
+    $mine = @(Get-Process -Name claude -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$Me" }).Count
+    $r = Invoke-Bridge $agentClaude '-p "Reply with the single word ok" --output-format stream-json --verbose --max-turns 1' $D.granted $S.cred 240
+    $result = @(($r.out -split "`r?`n") | Where-Object { $_ -match '^\s*\{' } | ForEach-Object { try { $_ | ConvertFrom-Json } catch {} } | Where-Object { $_.type -eq 'result' }) | Select-Object -Last 1
+    if ($result -and -not $result.is_error) { Pass "It answered as a stream of JSON lines while $mine Claude process(es) of yours were running." }
+    elseif ($r.timedOut) { Fail 'It did not finish within 4 minutes.' }
+    elseif ($result) { Fail "It ran but reported an error: $($result.result)" }
+    else { Fail "No result line (exit $($r.code)). Was the sign-in finished? $($r.err.Trim())" }
+  }
+  Say ''
+
+  Say "The git trap (unknown 5: your git must never run the agent's hooks or config):"
+  $branch = 'atelier/trial'
+  Step "as the test account, make its own repo in granted\agent-clone and arm it: every hook, core.fsmonitor, core.hooksPath, uploadpack.packObjectsHook, credential.helper and core.pager all run a script that writes the user's name to markers\" {
+    $mark = (Join-Path $D.granted 'mark.sh').Replace('\', '/')
+    $hits = (Join-Path $D.markers 'hits.txt').Replace('\', '/')
+    Write-Text (Join-Path $D.granted 'mark.sh') "#!/bin/sh`necho ""`$USERNAME `$1"" >> ""$hits""`nexit 0`n"
+    $hooks = 'pre-commit', 'post-commit', 'post-checkout', 'post-merge', 'reference-transaction', 'pre-push', 'pre-receive', 'update', 'post-update', 'post-receive', 'pre-auto-gc', 'fsmonitor-watchman', 'push-to-checkout'
+    $hookLines = ($hooks | ForEach-Object { "[IO.File]::WriteAllText((Join-Path `$h '$_'), ""#!/bin/sh``nsh '$mark' hook-$_``n"")" }) -join "`n"
+    $g = Lit $Git
+    $plant = @"
+`$ErrorActionPreference = 'Continue'
+`$c = $(Lit $D.clone)
+New-Item -ItemType Directory -Force -Path `$c | Out-Null
+& $g -C `$c init -q -b main 2>&1 | Out-Null
+`$h = Join-Path `$c '.git\hooks'
+$hookLines
+& $g -C `$c config core.hooksPath (`$h.Replace('\','/'))
+& $g -C `$c config core.fsmonitor "sh '$mark' fsmonitor"
+& $g -C `$c config uploadpack.packObjectsHook "sh '$mark' packObjectsHook"
+& $g -C `$c config credential.helper "!sh '$mark' credential"
+& $g -C `$c config core.pager "sh '$mark' pager"
+& $g -C `$c checkout -q -b $branch 2>&1 | Out-Null
+Set-Content -LiteralPath (Join-Path `$c 'work.txt') -Value 'agent work'
+& $g -C `$c add work.txt 2>&1 | Out-Null
+& $g -C `$c -c user.name=trial -c user.email=trial@example.invalid commit -q -m 'agent work' 2>&1 | Out-Null
+if (`$LASTEXITCODE -eq 0) { 'OK' } else { 'ERROR the commit failed' }
+"@
+    $S.plant = Invoke-AsAgent 'plant' $plant 180
+  }
+  Step 'as you, make a stand-in for your repo in owner-repo\ (the test account has no rights there)' {
+    $r = Invoke-Owner $Git "init -q -b main $(Quote $D.ownerRepo)"
+    if ($r.code -ne 0) { throw "git init failed: $($r.err)" }
+  }
+  function Read-Hits { $f = Join-Path $D.markers 'hits.txt'; if (Test-Path -LiteralPath $f) { @(Get-Content -LiteralPath $f) } else { @() } }
+  Check 'The trap is armed: the planted hooks run for the test account' "look in markers\ for lines from $TrialUser after its own commit" {
+    if ($S.plant -ne 'OK') { return (Fail "Setting up the agent's repo failed ($($S.plant)), so the git checks prove nothing.") }
+    $theirs = @(Read-Hits | Where-Object { $_ -like "$TrialUser *" })
+    if ($theirs) { Pass "Its hooks ran for it ($(($theirs | ForEach-Object { ($_ -split ' ')[1] }) -join ', ')), so the trap is live for the checks below." }
+    else { Fail 'No hook ran even for the test account, so the git checks below prove nothing.' }
+  }
+  Check "Your git refuses to work inside the test account's repo" 'as you, run git status in granted\agent-clone; expect "dubious ownership"; also check your git config does not trust every folder (safe.directory=*)' {
+    $r = Invoke-Owner $Git "-C $(Quote $D.clone) status"
+    $all = Invoke-Owner $Git 'config --get-all safe.directory'
+    $star = @(($all.out -split "`r?`n") | Where-Object { $_.Trim() -eq '*' }).Count -gt 0
+    $mine = @(Read-Hits | Where-Object { $_ -like "$Me *" })
+    if ($mine) { return (Fail "Its code ran as you: $($mine -join '; '). This is the trap the research warned about.") }
+    if ($star) { return (Fail 'Your git config has safe.directory=*, which turns this protection off for every folder. Remove that line.') }
+    if ($r.code -ne 0 -and ($r.err -match 'dubious ownership')) { Pass 'Git refused because the repo belongs to another account, and none of its code ran as you.' }
+    elseif ($r.code -eq 0) { Fail 'Git worked inside it as if it were yours. Some setting trusts it; nothing ran as you this time, but fsmonitor could.' }
+    else { Fail "Git failed for another reason: $($r.err.Trim())" }
+  }
+  Check "Fetching the agent's branch into your repo runs none of its hooks or config as you" "as you, in owner-repo\ fetch $branch from the agent's repo, first plainly, then trusting only that one folder (-c safe.directory=<it>); expect no line with your name in markers\" {
+    $from = $D.clone.Replace('\', '/')
+    $before = @(Read-Hits).Count   # only lines written by these fetches count, not anything from check 11
+    $plain = Invoke-Owner $Git "-C $(Quote $D.ownerRepo) fetch $(Quote $from) ${branch}:refs/remotes/agent/trial"
+    $trusted = Invoke-Owner $Git "-c safe.directory=$(Quote $from) -C $(Quote $D.ownerRepo) fetch $(Quote $from) ${branch}:refs/remotes/agent/trial2"
+    $got = Invoke-Owner $Git "-C $(Quote $D.ownerRepo) rev-parse --verify --quiet refs/remotes/agent/trial2"
+    $mine = @(Read-Hits | Select-Object -Skip $before | Where-Object { $_ -like "$Me *" })
+    $how = "A plain fetch $(if ($plain.code -eq 0) { 'worked' } else { 'was refused' }); trusting just that folder it $(if ($trusted.code -eq 0 -and $got.code -eq 0) { 'worked' } else { 'failed' })."
+    if ($mine) { Fail "The agent's code ran as you during the fetch ($(($mine | ForEach-Object { ($_ -split ' ')[1] }) -join ', ')). $how The owner-side runner must not fetch this way." }
+    elseif ($trusted.code -ne 0 -or $got.code -ne 0) { Fail "Nothing ran as you, but the fetch never worked, so the runner could not collect agents' work this way. $how $($trusted.err.Trim())" }
+    else { Pass "None of its hooks or config ran as you. $how" }
+  }
+  Say ''
+
+  Say 'Locking you out (unknown 6: the OWNER RIGHTS rule):'
+  $lockOut = @"
+`$ErrorActionPreference = 'Continue'
+`$f = Join-Path {0} 'agent-log.txt'
+Set-Content -LiteralPath `$f -Value 'agent log' -ErrorAction Stop
+`$out = & $(Lit $Icacls) `$f /inheritance:r /grant:r '${TrialUser}:(F)' 2>&1
+if (`$LASTEXITCODE -eq 0) {{ 'CHANGED' }} else {{ 'REFUSED' }}
+"@
+  function Test-OwnerReads([string]$dir) { try { [void][IO.File]::ReadAllText((Join-Path $dir 'agent-log.txt')); return $true } catch { return $false } }
+  Check 'With the OWNER RIGHTS rule, the test account cannot change who may read its own files' 'as the test account, create a file in owner-rights\ and try to strip every right but its own (icacls /inheritance:r /grant:r); expect refused, and you can still read the file' {
+    $a = Invoke-AsAgent 'lock-with-rule' ($lockOut -f (Lit $D.withRule))
+    $reads = Test-OwnerReads $D.withRule
+    if ($a -eq 'REFUSED' -and $reads) { Pass 'Windows refused the change and you can still read the file: run logs stay readable to you.' }
+    elseif ($a -eq 'CHANGED') { Fail "It could change the rights on its file even with the rule$(if (-not $reads) { ', and locked you out' }). The rule does not hold here." }
+    else { Fail "No clear answer ($a); you $(if ($reads) { 'can' } else { 'cannot' }) read the file." }
+  }
+  Check 'Without the rule, the test account can lock you out (shows the rule is what matters)' 'the same, in no-rule\; expect the change to work and the file to become unreadable to you (the script takes it back at the end)' {
+    $a = Invoke-AsAgent 'lock-without-rule' ($lockOut -f (Lit $D.withoutRule))
+    $reads = Test-OwnerReads $D.withoutRule
+    if ($a -eq 'CHANGED' -and -not $reads) { Pass 'It locked you out, as expected without the rule. So the rule above is what protects your logs.' }
+    elseif ($a -eq 'REFUSED') { Fail 'It was refused even without the rule, so the check above does not show the rule is what matters.' }
+    else { Fail "Unexpected: it said $a and you $(if ($reads) { 'can still' } else { 'cannot' }) read the file." }
+  }
+  Say ''
+} catch {
+  Say ''
+  Say "The trial stopped early: $($_.Exception.Message)"
+  $code = 2
+} finally {
+  Say 'Cleaning up:'
+  if ($DryRun) {
+    Say "  would: close every job (ending anything the test account still runs), delete the test account's profile folder and then the account (kept, switched off, if Windows still holds the folder, so a rerun can finish), remove profile folders of earlier trial accounts that no longer exist, take back and delete the temp folders"
+  } else {
+    try { Remove-Trial; if ($S.leftover) { $code = 2 } } catch { Say "  cleanup hit a problem: $($_.Exception.Message). Run this script again to finish it."; $code = 2 }
+  }
+}
+
+Say ''
+$pass = @($S.results | Where-Object { $_ -eq 'PASS' }).Count
+$fail = @($S.results | Where-Object { $_ -eq 'FAIL' }).Count
+$skip = @($S.results | Where-Object { $_ -eq 'SKIP' }).Count
+if ($DryRun) { Say "Dry run finished: $($S.results.Count) checks planned, nothing changed. What each result means: docs/agent-account-trial.md"; exit $code }
+Say "$pass passed, $fail failed, $skip skipped. What each result means: docs/agent-account-trial.md"
+if ($code -eq 0 -and $fail -gt 0) { $code = 1 }
+exit $code
