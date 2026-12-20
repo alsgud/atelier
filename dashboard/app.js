@@ -1408,28 +1408,114 @@ const Inbox = (() => {
   };
 })();
 
+// ---------- Face ID (passkeys; atelier/briefs/passkey-signin-contract.md, server in lib/passkeys.mjs) ----------
+// The browser half of the owner's tested trial page (atelier/scripts/passkey-trial.html), against the dashboard's
+// routes. Passkeys exist only at the https address `tailscale serve` gives the dashboard: on plain http the browser
+// would refuse, so the page offers the code sign-in only. iOS wants the Face ID prompt to come straight from the tap,
+// so a one-use challenge (2 minutes) is fetched ahead and kept fresh, and create()/get() is the tap's first await.
+const b64u = buf => { let s = ''; for (const x of new Uint8Array(buf)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const pkCould = () => location.protocol === 'https:' && window.isSecureContext && !!window.PublicKeyCredential;
+const PK_OFFLINE = 'Couldn’t reach Atelier. Check Tailscale is on, on this device and the PC, then try again.';
+async function pkPost(step, body) {
+  let r;
+  try { r = await fetch(`/api/passkey/${step}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body || {}) }); }
+  catch { throw new Error(PK_OFFLINE); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw Object.assign(new Error(j.error || `Atelier answered with an error (${r.status}). Try again.`), { status: r.status });
+  return j;
+}
+// Challenges kept ready per kind ('signin' | 'register'), dropped before they expire and never used twice.
+const pkReady = {};
+function pkWarm(kind) {
+  const c = pkReady[kind];
+  if (c && (c.wait || Date.now() - c.at < 90_000)) return c.wait || Promise.resolve(c.opts);
+  const e = pkReady[kind] = { at: 0, opts: null };
+  e.wait = pkPost('options', { kind }).then(o => { e.opts = o; e.at = Date.now(); return o; }, x => { delete pkReady[kind]; throw x; }).finally(() => { e.wait = null; });
+  return e.wait;
+}
+async function pkTake(kind) {
+  const c = pkReady[kind];
+  const o = c && !c.wait && c.opts && Date.now() - c.at < 90_000 ? c.opts : await pkWarm(kind);
+  delete pkReady[kind];
+  return o;
+}
+// What the device itself said, in words. iOS says NotAllowedError both for "cancelled" and "timed out".
+function pkPhoneError(e, kind) {
+  switch (e && e.name) {
+    case 'NotAllowedError': return kind === 'register' ? 'Face ID was cancelled, so nothing was added.' : 'Face ID was cancelled. Tap Sign in with Face ID to try again, or use your code below.';
+    case 'InvalidStateError': return 'This device already has Face ID for Atelier. Next time, sign in with it.';
+    case 'SecurityError': return 'This address can’t use Face ID. Open the dashboard at its secure (https) address.';
+    case 'NotSupportedError': return 'This browser can’t use Face ID passkeys. Sign in with your code instead.';
+    case 'AbortError': return 'Face ID was interrupted. Try again.';
+    default: return 'Face ID didn’t work this time. Try again, or sign in with your code.';
+  }
+}
+// Sign in with a passkey: true when this device now has a session.
+async function pkSignIn() {
+  const o = await pkTake('signin');
+  if (!o.credentialIds?.length) throw new Error('No Face ID is set up for Atelier yet. Sign in with your code below, then add it in Settings > Devices.');
+  let cred;
+  try {
+    cred = await navigator.credentials.get({ publicKey: {
+      challenge: unb64u(o.challenge), rpId: o.rpId, userVerification: 'required', timeout: 120000,
+      allowCredentials: o.credentialIds.map(id => ({ type: 'public-key', id: unb64u(id) })),
+    } });
+  } catch (e) { throw new Error(pkPhoneError(e, 'signin')); }
+  const r = cred.response;
+  await pkPost('signin', { challenge: o.challenge, credentialId: cred.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature) });
+  return true;
+}
+// Add a passkey for this device (needs a sign-in at most 10 minutes old; the server says so if not).
+async function pkAdd(label) {
+  const o = await pkTake('register');
+  let cred;
+  try {
+    cred = await navigator.credentials.create({ publicKey: {
+      challenge: unb64u(o.challenge), rp: { id: o.rpId, name: 'Atelier' },
+      user: { id: unb64u(o.userId), name: 'Atelier', displayName: 'Atelier' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+      excludeCredentials: (o.credentialIds || []).map(id => ({ type: 'public-key', id: unb64u(id) })),
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+      attestation: 'none', timeout: 120000,
+    } });
+  } catch (e) { throw new Error(pkPhoneError(e, 'register')); }
+  const r = cred.response;
+  const key = typeof r.getPublicKey === 'function' ? r.getPublicKey() : null;
+  if (!key) throw new Error('This browser made a passkey but won’t share it in a form Atelier reads. Try Safari on your iPhone.');
+  return pkPost('register', { challenge: o.challenge, credentialId: cred.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.getAuthenticatorData()), publicKey: b64u(key), label });
+}
+
 // ---------- sign in ----------
 // The one screen without the shell: nothing else is readable before the token. It posts to /login as today
 // (HttpOnly, SameSite=Strict cookie); fetch follows the server's redirect, so a wrong token keeps what you pasted.
+// At the https address Face ID comes first, the code below it as the fallback; on http only the code.
 function renderLogin() {
   document.body.classList.add('is-login');
   document.title = 'Sign in · Atelier';
+  const pk = pkCould();
   document.body.innerHTML = `<main class="l-wrap" id="main"><form class="l-card" method="post" action="/login" novalidate>
     <span class="l-mark">${markN1(40)}</span>
     <h1>Sign in to Atelier</h1>
+    ${pk ? `<div class="l-pk">
+      <button class="btn btn-primary l-go" type="button" data-pk-signin>Sign in with Face ID</button>
+      <p class="field-error" id="pk-err" role="alert" hidden></p>
+    </div>
+    <p class="l-or"><span>or use a code</span></p>` : ''}
     <p class="l-lede">On your PC, run <code>atelier open</code> in your own terminal and paste the key it shows. On a phone, use a 6-digit code from <b>Settings &gt; Devices &gt; Add a device</b> on a device that’s already signed in.</p>
     <div class="field">
       <label class="field-label" for="token">Code or access token</label>
-      <input class="input" id="token" name="token" type="password" autocomplete="current-password" spellcheck="false" required aria-describedby="t-help" autofocus>
+      <input class="input" id="token" name="token" type="password" autocomplete="current-password" spellcheck="false" required aria-describedby="t-help"${pk ? '' : ' autofocus'}>
       <span class="field-help" id="t-help">It stays signed in on this device until 30 days after you last use it.</span>
     </div>
-    <button class="btn btn-primary l-go" type="submit">Sign in</button>
+    <button class="btn ${pk ? 'btn-secondary' : 'btn-primary'} l-go" type="submit" data-code-go>${pk ? 'Sign in with code' : 'Sign in'}</button>
     <p class="l-note">Signed in here before? Sign in once more the same way: each device now has its own sign-in, which you can end from Settings.</p>
   </form></main>`;
   document.body.insertAdjacentHTML('afterbegin', `<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICON.alert}</symbol></svg>`);
-  const f = document.querySelector('form'), inp = $('token'), b = f.querySelector('.l-go');
+  const f = document.querySelector('form'), inp = $('token'), b = f.querySelector('[data-code-go]'), goText = b.textContent;
+  if (pk) loginFaceId(f);
   const fail = text => {
-    let msg = f.querySelector('.field-help, .field-error');
+    let msg = f.querySelector('.field > .field-help, .field > .field-error');
     msg.className = 'field-error'; msg.id = 't-err'; msg.setAttribute('role', 'alert'); msg.innerHTML = `${I('alert')}<span>${text}</span>`;
     inp.setAttribute('aria-invalid', 'true'); inp.setAttribute('aria-describedby', 't-err'); inp.focus();
   };
@@ -1446,8 +1532,32 @@ function renderLogin() {
       location.reload();
       return;
     } catch (err) {
-      b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = 'Sign in';
+      b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = goText;
       fail(err.message === 'wrong' ? 'That token didn’t match. Copy it again from <code>atelier open</code>.' : 'Couldn’t reach Atelier. Is it running on your PC?');
+    }
+  });
+}
+// The Face ID button on the sign-in card. The challenge is fetched on load (and again before it expires), so the
+// tap goes straight to Face ID. If this address turns out to have no passkeys after all, the button goes quietly.
+function loginFaceId(f) {
+  const go = f.querySelector('[data-pk-signin]'), err = $('pk-err');
+  const say = text => { err.hidden = !text; err.innerHTML = text ? `${I('alert')}<span>${esc(text)}</span>` : ''; };
+  const warm = () => pkWarm('signin').catch(x => { if (x.status === 400 && /https/.test(x.message)) { f.querySelector('.l-pk')?.remove(); f.querySelector('.l-or')?.remove(); const g = f.querySelector('[data-code-go]'); g.className = 'btn btn-primary l-go'; g.textContent = 'Sign in'; } });
+  warm();
+  const timer = setInterval(() => { if (!go.isConnected) clearInterval(timer); else if (!go.disabled) warm(); }, 30_000);
+  go.addEventListener('click', async () => {
+    say('');
+    go.disabled = true; go.setAttribute('aria-busy', 'true'); go.textContent = 'Waiting for Face ID…';
+    try {
+      await pkSignIn();
+      go.textContent = 'Signing in…';
+      history.replaceState(null, '', '/' + (location.hash || '#/inbox'));
+      location.reload();
+      return;
+    } catch (x) {
+      say(x.message);
+      go.disabled = false; go.removeAttribute('aria-busy'); go.textContent = 'Sign in with Face ID';
+      warm();
     }
   });
 }
@@ -2428,19 +2538,53 @@ let pairShown = null;
 const pairHtml = () => !pairShown || Date.now() > pairShown.until ? '' : `<ol class="m-lines"><li>On your phone, open Safari and go to ${pairShown.phoneUrl ? `<b>${esc(pairShown.phoneUrl)}</b>` : 'this PC’s Tailscale address (Tailscale isn’t connected on this PC right now)'}</li><li>Enter this code: <b class="s-code num">${esc(pairShown.code)}</b> It works once, for 10 minutes.</li><li>Tap Share, then <b>Add to Home Screen</b>.</li></ol>`;
 // Signed-in devices (GET /api/sessions): read per visit to Settings, never from the overview, because "this device"
 // differs per browser. null until the first read answers.
-let devs = null, devsAt = 0;
+// The same read carries this PC's Face ID passkeys and whether this address can add one (only the https one can).
+let devs = null, devsAt = 0, pks = [], pkHere = false;
 async function loadDevs(force) {
   if (!force && Date.now() - devsAt < 30_000) return;
   devsAt = Date.now();
-  try { const r = await fetch('/api/sessions', { credentials: 'same-origin' }); if (r.ok) devs = (await r.json()).sessions || []; } catch { /* offline: the list stays as it was */ }
+  try {
+    const r = await fetch('/api/sessions', { credentials: 'same-origin' });
+    if (r.ok) { const j = await r.json(); devs = j.sessions || []; pks = j.passkeys || []; pkHere = !!j.passkeyAvailable && pkCould(); }
+  } catch { /* offline: the list stays as it was */ }
+  // Ready ahead, so the tap on "Add Face ID" goes straight to Face ID (see pkWarm).
+  if (pkHere) pkWarm('register').catch(() => { /* said on the tap */ });
   if (state && /^#\/settings(\?|$)/.test(location.hash) && !new URLSearchParams(location.hash.split('?')[1] || '').get('p')) Settings.show();
 }
 const devsHtml = () => {
   if (!devs) return '<p class="s-p">Reading your devices…</p>';
   const others = devs.filter(d => !d.current).length;
   return `<ul class="s-devs" aria-label="Signed-in devices">${devs.map(d => `<li class="s-dev"><span class="t"><b>${esc(d.label)}</b><span class="s">${d.current ? `This device, signed in ${esc(longAgo(d.created))}` : `Last used ${esc(longAgo(d.lastUsed))}`}</span></span><button class="btn btn-ghost" type="button" data-dev-end="${esc(d.id)}"${d.current ? ' data-dev-me' : ''} aria-label="Sign out ${esc(d.label)}${d.current ? ' (this device)' : ''}">${d.current ? 'Sign out this device' : 'Sign out'}</button></li>`).join('')}</ul>
-    <p class="f-actions"><button class="btn btn-secondary" type="button" data-pair>Add a device</button>${others ? `<button class="btn btn-secondary" type="button" data-dev-others>Sign out everywhere else</button>` : ''}</p>`;
+    <p class="f-actions"><button class="btn btn-secondary" type="button" data-pair>Add a device</button>${others ? `<button class="btn btn-secondary" type="button" data-dev-others>Sign out everywhere else</button>` : ''}</p>
+    ${pkHtml()}`;
 };
+// Face ID passkeys: each with when it was added and last used, and Remove. Adding works only at the https address
+// and within 10 minutes of a code sign-in (the server's rule against a stolen long-lived cookie), so the help says so.
+const pkHtml = () => `<div class="s-pk"><h3 class="s-sub" id="ss-pk-h">Face ID</h3>
+  ${pks.length ? `<ul class="s-devs" aria-labelledby="ss-pk-h">${pks.map(k => `<li class="s-dev"><span class="t"><b>${esc(k.label)}</b><span class="s">Added ${esc(longAgo(k.created))} · ${k.lastUsed ? `last used ${esc(longAgo(k.lastUsed))}` : 'not used yet'}</span></span><button class="btn btn-ghost" type="button" data-pk-remove="${esc(k.id)}" aria-label="Remove Face ID ${esc(k.label)}">Remove</button></li>`).join('')}</ul>`
+    : `<p class="s-p">${pkHere ? 'No Face ID yet. Add it here and this device signs in with a glance.' : 'No Face ID yet.'}</p>`}
+  ${pkHere ? `<p class="f-actions"><button class="btn btn-secondary" type="button" data-pk-add>Add Face ID on this device</button></p><p class="field-help">Works within 10 minutes of signing in with your code.</p>`
+    : '<p class="field-help">To add Face ID, open the dashboard on your phone at its secure (https) address.</p>'}
+</div>`;
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-pk-add], [data-pk-remove]');
+  if (!b) return;
+  const text = b.textContent;
+  b.disabled = true;
+  try {
+    if (b.hasAttribute('data-pk-add')) {
+      b.setAttribute('aria-busy', 'true'); b.textContent = 'Waiting for Face ID…';
+      await pkAdd(devs?.find(d => d.current)?.label || 'Passkey');
+      toast('Face ID added. Next time, sign in with it.');
+    } else {
+      const label = pks.find(k => k.id === b.dataset.pkRemove)?.label || 'that passkey';
+      await pkPost('remove', { id: b.dataset.pkRemove });
+      toast(`Removed Face ID for ${label}`);
+    }
+  } catch (x) { toast(x.message, { error: true }); }
+  if (b.isConnected) { b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = text; }
+  await loadDevs(true);
+});
 async function devPost(path, body) {
   const r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({}));
