@@ -2,7 +2,10 @@
 // into its run's out\ folder instead of owner files, waits for the owner side's receipt, and reads everything from
 // the owner's read-only snapshot in view\ (never ~/.atelier\config.json).
 // Covers: each drop command (request, msg, answer, ask, stop, cancel, close, resume) writes one drop of the right
-// shape and nothing else, and lands through lib/ingest.mjs with the actor taken from the folder; a refusal reaches
+// shape and nothing else, and lands through lib/ingest.mjs with the actor taken from the folder; every other "drop"
+// row (gate and criteria requests, criteria, checklist, screen request, audit fixed, overrule, project changes, add,
+// extend, approve, ask reply and withdraw) writes one drop of its shape, refusing another project, owner-only flags
+// and bad input before sending (owner side stubbed until ingest accepts those kinds); a refusal reaches
 // the agent as an error; a drop nobody ingests is reported as queued; owner-only and admin commands refuse with no
 // drop and no write; read commands work from the view without writing to it; agent mode starts with no
 // config.json present and takes settings from view\config.json; the view holds no secret file or field;
@@ -82,7 +85,9 @@ const ls = d => { try { return fs.readdirSync(d); } catch { return []; } };
 // Run the CLI as agent code: only the variables the bridge gives it (no owner ATELIER_HOME). While it runs, each
 // drop that appears is read, the owner home is snapshotted (so a direct write by the CLI would show), and then it
 // is ingested owner side as the runner would. ingest: false leaves drops waiting.
-function agent(argv, { task: t = '', role = '', project: alias = '', agentRoot = AGENT_ROOT, ingest: doIngest = true } = {}) {
+// stub: true stands in for owner-side handling that lib/ingest.mjs doesn't have yet (the LATER kinds and the card
+// actions add, extend, approve): it answers each drop with an ok receipt and records nothing.
+function agent(argv, { task: t = '', role = '', project: alias = '', agentRoot = AGENT_ROOT, ingest: doIngest = true, stub = false } = {}) {
   const env = {
     SystemRoot: process.env.SystemRoot || '', Path: process.env.PATH || process.env.Path || '', PATH: process.env.PATH || process.env.Path || '',
     ATELIER_AGENT: '1', ATELIER_HOME: agentRoot, ATELIER_VIEW: path.join(agentRoot, 'view'),
@@ -103,7 +108,10 @@ function agent(argv, { task: t = '', role = '', project: alias = '', agentRoot =
         if (!names.length) continue;
         for (const n of names) { seen.add(`${id}/${n}`); drops.push({ run: id, name: n, body: JSON.parse(fs.readFileSync(path.join(runs, id, 'out', n), 'utf8')) }); }
         ownerAtDrop ??= tree(HOME);
-        if (doIngest) ingest.ingestRun(path.join(runs, id));
+        if (stub) {
+          fs.mkdirSync(path.join(runs, id, 'receipts'), { recursive: true });
+          for (const n of names) { fs.writeFileSync(path.join(runs, id, 'receipts', n), JSON.stringify({ name: n, ok: true, reason: '', ref: 'R-9' })); fs.rmSync(path.join(runs, id, 'out', n)); }
+        } else if (doIngest) ingest.ingestRun(path.join(runs, id));
       }
     }, 40);
     child.on('close', code => {
@@ -227,6 +235,75 @@ test('the lead\'s ask is a drop with its attachment named inside the run folder;
   assert.equal(outside.drops.length, 0);
 });
 
+// Every other "drop" row of the design's section 1 table: one drop each, the shape the owner side gets
+// (runs/fnuj/DECISIONS.md), and no direct write anywhere.
+test('the rest of the drop rows: gates, criteria, checklist, screen, audit, overrule, project changes, cards and ask replies', async () => {
+  const leadRun = path.join(AGENT_ROOT, 'runs', 'lead-alpha');
+  fs.writeFileSync(path.join(leadRun, 'try.png'), 'png bytes');
+  const cases = [
+    [['gate', 'alpha', 'design', 'request', '--summary', 'The Inbox design, ready for you.'], { kind: 'gate-request', phase: 'design', action: 'request', summary: 'The Inbox design, ready for you.' }, /design gate requested/],
+    [['gate', 'alpha', 'brief', 'reopen', '--quote', 'owner: reopen the brief'], { kind: 'gate-request', phase: 'brief', action: 'reopen', quote: 'owner: reopen the brief' }, /asked the owner to reopen brief/],
+    [['criteria', 'alpha', 'add', 'The suite passes', '--kind', 'test', '--level', 'team', '--verify', 'node --test', '--serves', 'AC-25'], { kind: 'criteria', action: 'add', statement: 'The suite passes', type: 'test', level: 'team', verify: 'node --test', serves: 'AC-25' }, /^Added R-9/],
+    [['criteria', 'alpha', 'retire', 'AC-3', '--note', 'superseded by AC-25'], { kind: 'criteria', action: 'retire', id: 'AC-3', note: 'superseded by AC-25' }, /AC-3 retired/],
+    [['criteria', 'alpha', 'request'], { kind: 'criteria-request' }, /review the draft criteria/],
+    [['checklist', 'alpha', 'propose', 'Inbox round', '--items', 'Inbox | Bell ', '--by', '2026-12-30', '--finish', '2027-01-31', '--cost', '40', '--no-research', 'known ground'],
+      { kind: 'checklist', action: 'propose', goal: 'Inbox round', items: ['Inbox', 'Bell'], by: '2026-12-30', finish: '2027-01-31', cost: 40, noResearch: 'known ground' }, /Round sent/],
+    [['checklist', 'alpha', 'ready', 'C-1', '--how', 'Open the Inbox', '--attach', 'try.png=The Inbox'], { kind: 'checklist', action: 'ready', id: 'C-1', how: 'Open the Inbox', evidence: ['try.png=The Inbox'] }, /C-1 is in the owner's Inbox/],
+    [['checklist', 'alpha', 'add', 'A bell', '--owner', 'add a bell'], { kind: 'checklist', action: 'add', text: 'A bell', owner: 'add a bell' }, /Added R-9/],
+    [['checklist', 'alpha', 'move', 'C-2', '--owner', 'later'], { kind: 'checklist', action: 'move', id: 'C-2', owner: 'later' }, /C-2 moves/],
+    [['checklist', 'alpha', 'withdraw'], { kind: 'checklist', action: 'withdraw' }, /Withdrew/],
+    [['audit', 'alpha', 'fixed', 'F-2', '--note', 'escaped now'], { kind: 'audit-fixed', id: 'F-2', note: 'escaped now' }, /F-2 marked fixed/],
+    [['overrule', 'alpha', 'two screens → one screen'], { kind: 'overrule', text: 'two screens → one screen' }, /Logged the overrule/],
+    [['project', 'role', 'add', 'alpha', 'designer', '--owns', 'dashboard/**, docs/**'], { kind: 'project-change', change: 'role-add', role: 'designer', owns: ['dashboard/**', 'docs/**'] }, /applies once they accept it/],
+    [['project', 'role', 'remove', 'alpha', 'frontend'], { kind: 'project-change', change: 'role-remove', role: 'frontend' }, /roster change/],
+    [['project', 'setup', 'alpha', 'npm', 'ci'], { kind: 'project-change', change: 'setup', command: 'npm ci' }, /setup change/],
+    [['project', 'suite', 'alpha', 'node --test test/*.test.mjs'], { kind: 'project-change', change: 'suite', command: 'node --test test/*.test.mjs' }, /suite change/],
+    [['project', 'runenv', 'alpha', 'STT_PRIORITY=normal', 'OLD='], { kind: 'project-change', change: 'runenv', env: { STT_PRIORITY: 'normal', OLD: '' } }, /runenv change/],
+    [['add', 'alpha', 'Build the bell', '--check', 'node --test test/bell.test.mjs', '--role', 'frontend', '--for', 'C-2', '--criteria', 'AC-25', '--budget', '8', '--after', 'abcd'],
+      { kind: 'card', action: 'add', title: 'Build the bell', check: 'node --test test/bell.test.mjs', role: 'frontend', for: 'C-2', criteria: 'AC-25', budget: 8, after: ['abcd'] }, /^added R-9: Build the bell \[alpha · frontend\]/],
+    [['extend', 'wxyz', '--iterations', '3', '--budget', '5'], { kind: 'card', action: 'extend', task: 'wxyz', iterations: 3, budget: 5 }, /wxyz extended/],
+    [['approve', 'pqrs', '--check', 'node --test', '--for', 'C-1'], { kind: 'card', action: 'approve', task: 'pqrs', check: 'node --test', for: 'C-1' }, /pqrs approved/],
+    [['ask', 'alpha', 'reply', 'A-1', 'Try it on the phone', '--tell'], { kind: 'ask-reply', id: 'A-1', text: 'Try it on the phone', tell: true }, /replied on A-1/],
+    [['ask', 'alpha', 'withdraw', 'A-2'], { kind: 'ask-withdraw', id: 'A-2' }, /withdrew A-2/],
+  ];
+  // One at a time: they share the lead's folder, and each run's drops are told apart by when they appear.
+  for (const [argv, body, said] of cases) {
+    const r = await agent(argv, { role: 'lead', project: 'alpha', stub: true });
+    assert.equal(r.code, 0, `${argv.join(' ')}: ${r.err}`);
+    oneDrop(r, 'lead-alpha', body);
+    assert.match(r.out, said, argv.join(' '));
+  }
+
+  const screen = await agent(['screen', 'request', '--why', 'check the window opens', '--minutes', '5'], { task: 'abcd', role: 'backend', project: 'alpha', stub: true });
+  assert.equal(screen.code, 0, screen.err);
+  oneDrop(screen, 'abcd', { kind: 'screen-request', why: 'check the window opens', minutes: 5 });
+  assert.match(screen.out, /Asked the owner \(R-9\)/);
+});
+
+test('drop commands refuse before sending: another project, owner-only flags, bad input', async () => {
+  const cases = [
+    [['overrule', 'beta', 'not mine'], /you work on alpha, so you can't change beta/],
+    [['gate', 'beta', 'design', 'request', '--summary', 'x'], /you work on alpha/],
+    [['add', 'beta', 'Sneak', '--check', 'true'], /you work on alpha/],
+    [['add', 'alpha', 'Merge it', '--check', 'true', '--autonomy', 'merge'], /--autonomy is the owner's to set/],
+    [['add', 'alpha', 'No check'], /every task needs --check/],
+    [['gate', 'alpha', 'design', 'request'], /--summary is required/],
+    [['extend', 'wxyz', '--budget', 'lots'], /--budget needs a number/],
+    [['project', 'runenv', 'alpha', '1BAD=x'], /not a setting/],
+    [['project', 'role', 'add', 'alpha', 'wizard'], /no role template "wizard"/],
+    [['checklist', 'alpha', 'ready', 'C-1', '--attach', `${path.join(HOME, 'dashboard-token')}=key`], /attach files from your run folder/],
+    [['screen', 'request'], /only a task agent asks for the screen/],
+  ];
+  const results = await Promise.all(cases.map(([argv]) => lead(argv)));
+  results.forEach((r, i) => {
+    const what = cases[i][0].join(' ');
+    assert.equal(r.code, 1, `${what} refused (stdout: ${r.out})`);
+    assert.match(r.err, cases[i][1], what);
+    assert.doesNotMatch(r.err, /needs the owner/, `${what} is a drop command, refused for its input`);
+    assert.equal(r.drops.length, 0, `${what} wrote no drop`);
+  });
+});
+
 test('a drop nobody ingests is reported as queued, not lost', async () => {
   const r = await agent(['request', '--to', 'lead', 'Anyone there?'], { task: 'abcd', role: 'backend', project: 'alpha', ingest: false });
   assert.equal(r.code, 0, r.err);
@@ -244,8 +321,9 @@ test('owner-only and admin commands refuse in agent mode, with no drop and no wr
     ['repo', 'add', 'evil', REPO], ['tick'], ['run', 'abcd'], ['init'], ['dashboard'], ['open'], ['foreman'], ['service', 'install'],
     ['app', 'install'], ['limits', 'on'], ['tidy'], ['land', 'abcd'], ['clean', 'abcd'], ['sync'], ['new', 'evil'],
     ['project', 'init', 'gamma'], ['project', 'trust', 'alpha', 'loose'], ['project', 'autonomy', 'alpha', 'merge'],
-    ['audit', 'alpha', 'run'], ['audit', 'alpha', 'confirm', 'F-1'], ['screen', 'allow', 'S-1'], ['events', '--mark'], ['view'],
-    ['ask', 'alpha', 'reply', 'A-1', 'x'],
+    ['audit', 'alpha', 'run'], ['audit', 'alpha', 'confirm', 'F-1'], ['screen', 'allow', 'S-1'], ['screen', 'decline', 'S-1'], ['events', '--mark'], ['view'],
+    ['criteria', 'alpha', 'reject', 'AC-1'], ['project', 'model', 'alpha', 'opus'], ['project', 'base', 'alpha', 'v2'], ['project', 'guard', 'alpha', 'live', 'x'],
+    ['project', 'env', 'alpha', 'import', REPO], ['project', 'parallel', 'alpha', '9'], ['project', 'role', 'promote', 'alpha', 'backend'], ['ruling', 'alpha', 'list'], ['constructor'],
   ];
   const results = await Promise.all(cmds.map(argv => lead(argv)));
   results.forEach((r, i) => {

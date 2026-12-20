@@ -217,9 +217,21 @@ async function agentMain() {
     if (cmd === undefined || ['help', '--help', '-h'].includes(cmd)) return console.log(HELP);
     return agentRead();
   }
-  const drops = { request: agentRequest, msg: agentMsg, answer: agentAnswer, stop: () => agentCard('stop'), cancel: () => agentCard('cancel'), close: () => agentCard('close'), resume: () => agentCard('resume'), retry: () => agentCard('resume') };
-  if (cmd === 'ask' && a1 !== 'reply' && a1 !== 'withdraw') return agentAsk();
-  if (drops[cmd]) return drops[cmd]();
+  // Each "drop" row of the design's section 1 table. A sub-command not listed (gate approve, criteria approve,
+  // project trust, audit confirm, screen allow...) falls through to the refusal below.
+  const drops = {
+    request: agentRequest, msg: agentMsg, answer: agentAnswer, overrule: agentOverrule,
+    stop: () => agentCard('stop'), cancel: () => agentCard('cancel'), close: () => agentCard('close'), resume: () => agentCard('resume'), retry: () => agentCard('resume'),
+    add: agentAdd, extend: agentExtend, approve: agentApprove,
+    ask: a1 === 'reply' || a1 === 'withdraw' ? agentAskReply : agentAsk,
+    gate: ['request', 'reopen'].includes(args[2]) && agentGate,
+    criteria: ['add', 'retire', 'request'].includes(a1) && agentCriteria,
+    checklist: ['propose', 'ready', 'add', 'move', 'withdraw'].includes(a1) && agentChecklist,
+    screen: a0 === 'request' && agentScreen,
+    audit: a1 === 'fixed' && agentAuditFixed,
+    project: (['setup', 'runenv', 'suite'].includes(a0) || (a0 === 'role' && ['add', 'remove'].includes(a1))) && agentProjectChange,
+  };
+  if (Object.hasOwn(drops, cmd) && drops[cmd]) return drops[cmd]();
   throw new Error(`"atelier ${[cmd, ...args.slice(0, 2)].join(' ')}" needs the owner: ask from the Inbox (atelier ask, or atelier gate|criteria ... request), or ask the lead (atelier request --to lead "...").`);
 }
 
@@ -326,20 +338,182 @@ function agentAsk() {
   const [alias, type, ...words] = args;
   if (!alias || !type) throw new Error('usage: atelier ask <alias> approval|question|feedback|update "<title>" [--body "..." | --body-file f] --do "<what you need from the owner>" [--options "A | B"] [--recommend "A"] [--attach "a.png=What it shows | ..."] [--link url] [--plans id,id] [--lines C-n]');
   if (flags.run) throw new Error('only the owner can add a command to run. Describe what to run in --body, and the owner adds it from the Inbox.');
+  ownProject(alias);
+  const body = flagText('body-file') ? fs.readFileSync(flagText('body-file'), 'utf8') : flagText('body');
+  sendDrop(filled({
+    kind: 'ask', type, title: words.join(' ') || flagText('title'), body, todo: flagText('do'),
+    options: flagText('options').split(/\s*\|\s*/).filter(Boolean), recommend: flagText('recommend'), links: commaList('link'),
+    plans: commaList('plans'), lines: commaList('lines'), separate: !!flags.separate, evidence: runFiles(alias), task: flagText('task'),
+  }), ref => `Sent ${ref} to the owner's Inbox. Their answer arrives on your watch as ask-answered; keep working on what doesn't depend on it.`, { alias });
+}
+
+// --attach "file=caption | ...", each file named relative to the run folder, because the owner side reads
+// attachments only from there (lib/ingest.mjs readUnder). A file elsewhere is refused before anything is sent.
+function runFiles(alias) {
   const dir = agentRun(alias);
-  const evidence = asks.attachList(flagText('attach')).map(e => {
+  return asks.attachList(flagText('attach')).map(e => {
     const [file, ...cap] = e.split('=');
     const rel = path.relative(dir, path.resolve(dir, file.trim()));
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`attach files from your run folder (${dir}): copy ${file.trim()} there first.`);
     return [rel, ...cap].join('=');
   });
-  const list = v => v.split(',').map(s => s.trim()).filter(Boolean);
-  const body = flagText('body-file') ? fs.readFileSync(flagText('body-file'), 'utf8') : flagText('body');
+}
+function commaList(k) { return flagText(k).split(',').map(s => s.trim()).filter(Boolean); }
+// A number flag, or undefined when it wasn't given. Text where a number belongs is refused here, not sent.
+function flagNum(k) {
+  if (flags[k] === undefined) return undefined;
+  const n = Number(flags[k]);
+  if (flags[k] === true || !Number.isFinite(n)) throw new Error(`--${k} needs a number.`);
+  return n;
+}
+
+// Commands that name a project can only name the agent's own: the folder it writes into says which that is, so a
+// drop about another project would land on the wrong one (or be refused owner side). Better to say so here.
+function ownProject(alias) {
+  if (!alias) throw new Error('missing <alias>: name your project.');
+  const mine = process.env.ATELIER_PROJECT || '';
+  if (mine && alias !== mine) throw new Error(`you work on ${mine}, so you can't change ${alias}: ask its lead, or the owner.`);
+  return alias;
+}
+
+// atelier gate <alias> <phase> request --summary | reopen --quote. The approval itself is never a drop.
+function agentGate() {
+  const [alias, phase, action] = args;
+  ownProject(alias);
+  if (action === 'request') {
+    if (!flagText('summary').trim()) throw new Error('--summary is required: what the owner is approving, in a few plain lines');
+    return sendDrop({ kind: 'gate-request', phase, action, summary: flagText('summary') }, () => `${alias}: ${phase} gate requested. The owner decides in the dashboard Inbox (a phase they delegated to you is approved at once); their answer arrives on your watch.`, { alias });
+  }
+  if (!flagText('quote').trim()) throw new Error('--quote is required: the owner\'s words asking for the reopen');
+  sendDrop({ kind: 'gate-request', phase, action, quote: flagText('quote') }, () => `${alias}: asked the owner to reopen ${phase}. It stays approved (its documents stay frozen) until they agree in the dashboard Inbox.`, { alias });
+}
+
+// atelier criteria <alias> add | retire <AC-n> | request. A criterion's level is checked owner side, so a drop
+// can't make one auto-approve; retiring an owner outcome is refused there too.
+function agentCriteria() {
+  const [alias, action, id] = args;
+  ownProject(alias);
+  if (action === 'request') return sendDrop({ kind: 'criteria-request' }, () => 'Asked the owner to review the draft criteria in their Inbox.', { alias });
+  if (action === 'retire') {
+    if (!id) throw new Error('usage: atelier criteria <alias> retire <AC-n> [--note "why"]');
+    return sendDrop(filled({ kind: 'criteria', action, id, note: flagText('note') }), () => `${id} retired.`, { alias });
+  }
+  const statement = args.slice(2).join(' ') || flagText('statement');
+  if (!statement) throw new Error('usage: atelier criteria <alias> add "<statement>" --kind test|property|review|owner [--level team|owner] --verify "<cmd>" --serves "<charter/R#/ruling>"');
+  // The criterion's own kind travels as "type", as a request's does: "kind" is the drop's.
+  sendDrop(filled({ kind: 'criteria', action, statement, type: flagText('kind') || 'test', verify: flagText('verify'), serves: flagText('serves'), level: flagText('level') }),
+    ref => `Added ${ref || 'the criterion'}. A team check counts at once; an owner outcome is a draft until the owner approves it in the dashboard.`, { alias });
+}
+
+// atelier checklist <alias> propose | ready | add | move | withdraw, the lead's. --owner is the lead's note of what
+// the owner said; it is labelled that way owner side, never as the owner's own words.
+function agentChecklist() {
+  const [alias, action, ...words] = args;
+  ownProject(alias);
+  const said = {
+    propose: () => 'Round sent to the owner\'s Inbox. Nothing on it can start until they approve; their answer arrives on your watch.',
+    ready: () => `${args[2]} is in the owner's Inbox to review now, with how to try it: don't also send them an ask to try it.`,
+    add: ref => `Added ${ref || 'the line'}.`,
+    move: () => `${args[2]} moves to the next round; it goes on your next checklist automatically.`,
+    withdraw: () => 'Withdrew the round.',
+  }[action];
+  let body;
+  if (action === 'propose') {
+    body = { goal: words.join(' ') || flagText('goal'), items: flagText('items').split('|').map(s => s.trim()).filter(Boolean), by: flagText('by'), finish: flagText('finish'), cost: flagNum('cost'), why: flagText('why'), research: flagText('research'), noResearch: flagText('no-research') };
+  } else if (action === 'ready') {
+    body = { id: need(2, 'C-n'), how: flagText('how'), evidence: runFiles(alias), task: flagText('task'), links: commaList('link') };
+  } else if (action === 'add') {
+    if (!words.join(' ')) throw new Error('usage: atelier checklist <alias> add "<line>" --owner "<their words>"');
+    body = { text: words.join(' '), owner: flagText('owner') };
+  } else if (action === 'move') {
+    body = { id: need(2, 'C-n'), owner: flagText('owner') };
+  } else body = {};
+  sendDrop(filled({ kind: 'checklist', action, ...body }), said, { alias });
+}
+
+// atelier screen request, from a task: the owner allows or declines it in the Inbox.
+function agentScreen() {
+  if (!process.env.ATELIER_TASK) throw new Error('only a task agent asks for the screen');
+  sendDrop(filled({ kind: 'screen-request', why: flagText('why'), minutes: flagNum('minutes') }), ref => `Asked the owner${ref ? ` (${ref})` : ''}. Carry on with other work; once they allow it, launching works for a short while.`);
+}
+
+// atelier audit <alias> fixed <F-n> [--note]: the next audit checks it.
+function agentAuditFixed() {
+  const [alias, , id] = args;
+  ownProject(alias);
+  if (!id) throw new Error('usage: atelier audit <alias> fixed <F-n> [--note "what changed"]');
+  sendDrop(filled({ kind: 'audit-fixed', id, note: flagText('note') }), () => `${id} marked fixed; the next audit checks it.`, { alias });
+}
+
+function agentOverrule() {
+  const alias = need(0, 'project');
+  const text = args.slice(1).join(' ');
+  if (!text) throw new Error('usage: atelier overrule <alias> "<what you proposed> → <what the owner wanted>"');
+  ownProject(alias);
+  sendDrop({ kind: 'overrule', text }, () => `Logged the overrule for ${alias}.`, { alias });
+}
+
+// atelier project role add|remove, setup, runenv, suite. Each runs on the owner's PC or widens what agents may
+// edit, so under the agent account it is only a proposal: it applies when the owner accepts it in the Inbox.
+function agentProjectChange() {
+  const [sub, ...rest] = args;
+  const role = sub === 'role';
+  const alias = role ? rest[1] : rest[0];
+  const more = role ? rest.slice(2) : rest.slice(1);
+  ownProject(alias);
+  let body;
+  if (role) {
+    if (!more[0]) throw new Error('usage: atelier project role add|remove <alias> <role> [--owns "glob,glob"] [--model id]');
+    project.roleTemplate(more[0]); // throws on an unknown role, before anything is sent
+    body = rest[0] === 'add' ? filled({ change: 'role-add', role: more[0], owns: commaList('owns'), model: flagText('model') }) : { change: 'role-remove', role: more[0] };
+  } else if (sub === 'runenv') {
+    const env = {};
+    for (const kv of more) { const [k, ...v] = kv.split('='); if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`not a setting: ${kv}`); env[k] = v.join('='); }
+    if (!Object.keys(env).length) throw new Error('usage: atelier project runenv <alias> KEY=value [KEY= to remove one]');
+    body = { change: 'runenv', env };
+  } else body = { change: sub, command: more.join(' ') }; // an empty command clears it, as today
+  sendDrop({ kind: 'project-change', ...body }, () => `Sent to the owner's Inbox: the ${sub === 'role' ? 'roster' : sub} change for ${alias} applies once they accept it.`, { alias });
+}
+
+// atelier add <project> "<title>" --check ..., the lead's. The repo is the project's own (owner side), so the drop
+// names neither; who may set what (autonomy, where it runs) stays the owner's, and those flags aren't sent.
+function agentAdd() {
+  const [repoArg, ...titleParts] = args;
+  const title = titleParts.join(' ') || flagText('title');
+  if (!repoArg || !title) throw new Error('usage: atelier add <project> "<title>" --check "<cmd>" [--goal "..."]');
+  if (!flagText('check')) throw new Error('every task needs --check: a command that exits 0 only when the task is done');
+  for (const k of ['autonomy', 'where']) if (flags[k] !== undefined) throw new Error(`--${k} is the owner's to set; leave it out and the task gets the project's.`);
+  const repos = readJson(paths.repos, {});
+  const alias = repos[repoArg] ? repoArg : repoAlias(path.resolve(repoArg));
+  ownProject(alias);
   sendDrop(filled({
-    kind: 'ask', type, title: words.join(' ') || flagText('title'), body, todo: flagText('do'),
-    options: flagText('options').split(/\s*\|\s*/).filter(Boolean), recommend: flagText('recommend'), links: list(flagText('link')),
-    plans: list(flagText('plans')), lines: list(flagText('lines')), separate: !!flags.separate, evidence, task: flagText('task'),
-  }), ref => `Sent ${ref} to the owner's Inbox. Their answer arrives on your watch as ask-answered; keep working on what doesn't depend on it.`, { alias });
+    kind: 'card', action: 'add', title, goal: flagText('goal-file') ? fs.readFileSync(flagText('goal-file'), 'utf8') : flagText('goal'),
+    check: flagText('check'), role: flagText('role'), phase: flagText('phase'), criteria: flagText('criteria'), for: flagText('for'), outside: flagText('outside'),
+    tools: flagText('tools'), evidence: flagText('evidence'), after: commaList('after'), paid: flagText('paid'), budget: flagNum('budget'), files: flagText('files'),
+    base: flagText('base'), iterations: flagNum('iterations'), hours: flagNum('hours'), model: flagText('model'), effort: flagText('effort'), priority: flagNum('priority'), hold: !!flags.hold,
+  }), ref => `added ${ref || 'the task'}: ${title} [${alias}${flagText('role') ? ` · ${flagText('role')}` : ''}]`, { alias });
+}
+
+function agentExtend() {
+  const id = need(0, 'id');
+  sendDrop(filled({ kind: 'card', action: 'extend', task: id, iterations: flagNum('iterations'), hours: flagNum('hours'), budget: flagNum('budget') }), () => `${id} extended.`);
+}
+
+// Approving a requested card (the lead's). A planned task is the owner's to approve; that is refused owner side.
+function agentApprove() {
+  const id = need(0, 'id');
+  sendDrop(filled({ kind: 'card', action: 'approve', task: id, check: flagText('check'), criteria: flagText('criteria'), for: flagText('for'), outside: flagText('outside'), budget: flagNum('budget'), paid: flagText('paid') }), () => `${id} approved and queued.`);
+}
+
+// atelier ask <alias> reply <A-n> "<text>" [--tell] [--reopen] | withdraw <A-n>, the lead's.
+function agentAskReply() {
+  const [alias, action, id] = args;
+  ownProject(alias);
+  if (!id) throw new Error(`usage: atelier ask <alias> ${action} <A-n>${action === 'reply' ? ' "<text>" [--tell] [--reopen]' : ''}`);
+  if (action === 'withdraw') return sendDrop({ kind: 'ask-withdraw', id }, () => `withdrew ${id}`, { alias });
+  const text = args.slice(3).join(' ') || flagText('text');
+  if (!text) throw new Error('usage: atelier ask <alias> reply <A-n> "<text>" [--tell] [--reopen]');
+  sendDrop(filled({ kind: 'ask-reply', id, text, reopen: !!flags.reopen, tell: !!flags.tell }), () => `replied on ${id}.`, { alias });
 }
 
 function init() {
