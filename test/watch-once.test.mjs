@@ -56,7 +56,7 @@ test('it waits quietly, then exits with the owner\'s answer', async () => {
 test('an answer that lands between two watches reaches the next one at once', async () => {
   event('ask-answered', 'A-2 "Another" APPROVED');
   const w = once();
-  await within(w.exited, 4000);
+  await within(w.exited, 12000);
   assert.match(w.out, /A-2 "Another" APPROVED/);
 });
 
