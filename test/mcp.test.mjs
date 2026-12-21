@@ -180,6 +180,9 @@ test('handshake, tool list, and each tool answers in plain words with the dashbo
     assert.equal(p.spendTotal, st.budget.total.spent);
     assert.equal(p.waitingOnOwner, counts.projects[ALIAS].waiting, 'counts are inbox.summary()');
     assert.equal(s.structuredContent.waitingOnOwner, counts.waiting);
+    const tm = (await import('../lib/team.mjs')), onBoard = tm.team(st, tm.leadState(ALIAS));
+    assert.equal(p.working.length, onBoard.working, 'Tuesday counts who is working with the dashboard\'s own team()');
+    assert.ok(!p.working.some(w => w.id === 'pc1'), 'a paced task is not working');
     assert.equal(p.working[0].title.untrusted, true, 'task titles are marked as agent text');
     assert.equal(p.working[0].link, `${BASE}/#/t/run1`);
     assert.match((await c.call('status', { project: QUIET })).content[0].text, /^Nothing is waiting on you\.\nquietp:/);
