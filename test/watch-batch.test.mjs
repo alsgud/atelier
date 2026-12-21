@@ -1,0 +1,185 @@
+// The lead's watch wakes it once for a batch of team news (round 6 efficiency, E3 #6): team lines are held a short
+// while so several arrive in one wake, the owner's decisions still wake it at once (taking what was held along),
+// and nothing wakes it for `paced`, another `push-failed` in the same outage, or a request it has already ruled on.
+// Runs the real CLI in a throwaway ATELIER_HOME with a short hold (ATELIER_WATCH_BATCH_MS); no agent ever starts.
+// The alias carries this test's pid so nothing reaches a real project.
+//   node --test test/watch-batch.test.mjs
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'atelier.mjs');
+const ALIAS = `batchtest${process.pid}`;
+const HOLD = 8000;
+let root, home, env;
+const children = [];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const within = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error(`still waiting after ${ms} ms`); })]);
+const event = (type, msg, { id = ALIAS, agoMs = 0 } = {}) => fs.appendFileSync(path.join(home, 'events.jsonl'), JSON.stringify({ ts: new Date(Date.now() - agoMs).toISOString(), id, type, msg }) + '\n');
+const card = (id, status) => fs.writeFileSync(path.join(home, 'board', `${id}.md`), `---\nid: ${id}\ntitle: Request ${id}\nstatus: ${status}\nproject: ${ALIAS}\n---\n\n## Goal\n\nx\n`);
+const mark = () => Number(fs.readFileSync(path.join(home, 'projects', ALIAS, 'watch.offset'), 'utf8'));
+const logEnd = () => fs.statSync(path.join(home, 'events.jsonl')).size;
+function once(extra = {}) {
+  const child = spawn(process.execPath, [CLI, 'watch', ALIAS, '--once'], { env: { ...env, ...extra }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  children.push(child);
+  child.out = ''; child.err = '';
+  child.stdout.on('data', d => { child.out += d; });
+  child.stderr.on('data', d => { child.err += d; });
+  child.exited = new Promise(r => child.on('close', r));
+  return child;
+}
+// A watch that has started from the end of the log as it is now: it writes its place as it starts.
+async function armed(extra) {
+  const file = path.join(home, 'projects', ALIAS, 'watch.offset');
+  fs.rmSync(file, { force: true });
+  const w = once(extra);
+  for (let i = 0; i < 100 && w.exitCode === null && !fs.existsSync(file); i++) await sleep(100);
+  if (w.exitCode !== null || !fs.existsSync(file)) throw new Error(`the watch did not start: ${w.out}${w.err}`);
+  return w;
+}
+async function stop(w) { if (w.exitCode === null) { w.kill(); await w.exited; } }
+
+before(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-batch-'));
+  home = path.join(root, 'home');
+  env = { ...process.env, ATELIER_HOME: home, ATELIER_NO_TICK: '1', ATELIER_WATCH_BATCH_MS: String(HOLD) };
+  fs.mkdirSync(path.join(home, 'projects', ALIAS), { recursive: true });
+  fs.mkdirSync(path.join(home, 'board'));
+  fs.writeFileSync(path.join(home, 'projects', `${ALIAS}.json`), JSON.stringify({ alias: ALIAS, repo: root }));
+  fs.writeFileSync(path.join(home, 'events.jsonl'), '');
+});
+after(() => {
+  for (const c of children) if (c.exitCode === null) c.kill();
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a copy may still hold a file */ }
+});
+
+test('team news a little apart arrives as one wake, after the hold', async () => {
+  const w = await armed();
+  const t0 = Date.now();
+  event('done', 'first task merged');
+  await sleep(3000);
+  assert.equal(w.exitCode, null, 'the first line alone has not woken the lead');
+  assert.equal(w.out, '');
+  event('review', 'second task is ready');
+  await within(w.exited, HOLD + 6000);
+  assert.ok(Date.now() - t0 >= HOLD - 500, `held for the batch (${Date.now() - t0} ms)`);
+  assert.match(w.out, /TEAM · done · .* first task merged\r?\nTEAM · review · .* second task is ready/);
+  assert.match(w.out, /start the watch again/);
+});
+
+test('an owner decision wakes the lead at once and brings the held team news with it', async () => {
+  const w = await armed();
+  event('failed', 'a task failed');
+  await sleep(2500);
+  assert.equal(w.exitCode, null);
+  const t0 = Date.now();
+  event('ask-answered', 'A-1 "Pick one" ANSWERED: B');
+  await within(w.exited, 5000);
+  assert.ok(Date.now() - t0 < HOLD - 2500, 'no hold for the owner');
+  assert.match(w.out, /TEAM · failed · .* a task failed\r?\nOWNER DECIDED · ask-answered · .* ANSWERED: B/);
+});
+
+for (const type of ['owner-note', 'approved', 'checklist-judged', 'gate']) {
+  test(`the owner's ${type} is never held`, async () => {
+    const w = await armed();
+    event(type, type === 'approved' ? 'plan approved by owner' : `the owner's ${type}`);
+    await within(w.exited, 5000);
+    assert.match(w.out, new RegExp(`OWNER DECIDED · ${type} · `));
+  });
+}
+
+test('team news held when a watch dies is not lost: the next watch prints it, without holding old news again', async () => {
+  const w = await armed();
+  const before = logEnd();
+  event('needs-lead', 'a task is waiting for the lead');
+  await sleep(3000);
+  assert.equal(w.exitCode, null);
+  assert.ok(mark() <= before, 'the place has not moved past held news');
+  await stop(w);
+  assert.equal(w.out, '');
+  await sleep(HOLD - 3000 + 500); // by now the line is older than the hold
+  const next = once();
+  await within(next.exited, 5000);
+  assert.match(next.out, /TEAM · needs-lead · .* waiting for the lead/);
+});
+
+test('paced does not wake the lead; it rides along with the next real news', async () => {
+  const w = await armed({ ATELIER_WATCH_BATCH_MS: '3000' });
+  event('paced', 'paced: plan window nearly full');
+  await sleep(6000);
+  assert.equal(w.exitCode, null, 'paced alone woke nobody');
+  assert.equal(w.out, '');
+  assert.equal(mark(), logEnd(), 'and the watch moved past it');
+  event('done', 'a task merged');
+  await within(w.exited, 8000);
+  assert.match(w.out, /TEAM · paced · .*\r?\nTEAM · done · /);
+});
+
+test('push-failed wakes the lead once per outage, and again after a push has worked', async () => {
+  const short = { ATELIER_WATCH_BATCH_MS: '1000' };
+  let w = await armed(short);
+  event('push-failed', 'could not reach GitHub');
+  await within(w.exited, 6000);
+  assert.match(w.out, /TEAM · push-failed · .* could not reach GitHub/);
+
+  w = once(short);
+  await sleep(2500);
+  event('push-failed', 'backup of atelier/abcd failed: could not reach GitHub');
+  await sleep(5000);
+  assert.equal(w.exitCode, null, 'the same outage again woke nobody');
+  assert.equal(w.out, '');
+  event('pushed', '2 commit(s) on main pushed to GitHub');
+  await sleep(2500);
+  assert.equal(w.exitCode, null, 'a push that worked is not news');
+  event('push-failed', 'GitHub refused the push');
+  await within(w.exited, 6000);
+  assert.match(w.out, /TEAM · push-failed · .* GitHub refused the push/);
+  assert.match(w.out, /backup of atelier\/abcd failed/, 'the quiet line rode along');
+  assert.doesNotMatch(w.out, /pushed to GitHub/);
+});
+
+test('a request the lead has already ruled on does not wake it; one still waiting does', async () => {
+  const short = { ATELIER_WATCH_BATCH_MS: '4000' };
+  const w = await armed(short);
+  card('rq01', 'requested');
+  event('requested', 'backend → lead: please widen my files', { id: 'rq01' });
+  await sleep(1500);
+  card('rq01', 'queued'); // the lead approved it while the watch was holding the line
+  await sleep(6000);
+  assert.equal(w.exitCode, null, 'a closed request woke nobody');
+  assert.equal(w.out, '');
+  card('rq02', 'requested');
+  event('requested', 'frontend → lead: which contract?', { id: 'rq02' });
+  await within(w.exited, 9000);
+  assert.match(w.out, /TEAM · requested · rq02 · /);
+  assert.doesNotMatch(w.out, /rq01/);
+});
+
+test('"watchBatchMin": 0 in config.json turns the hold off: every line wakes the lead as before', async () => {
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ watchBatchMin: 0 }));
+  try {
+    for (const [type, msg] of [['done', 'a task merged'], ['paced', 'paced: plan window nearly full']]) {
+      const w = await armed({ ATELIER_WATCH_BATCH_MS: '' });
+      event(type, msg);
+      await within(w.exited, 5000);
+      assert.match(w.out, new RegExp(`TEAM · ${type} · `));
+    }
+  } finally { fs.rmSync(path.join(home, 'config.json'), { force: true }); }
+});
+
+test('with no setting, team news is held for minutes, not seconds', async () => {
+  const w = await armed({ ATELIER_WATCH_BATCH_MS: '' });
+  event('done', 'a task merged');
+  await sleep(8000);
+  assert.equal(w.exitCode, null, 'still holding');
+  // The same line, three minutes old, is printed at once by the next watch.
+  await stop(w);
+  event('review', 'an older line', { agoMs: 181_000 });
+  const next = once({ ATELIER_WATCH_BATCH_MS: '' });
+  await within(next.exited, 6000);
+  assert.match(next.out, /TEAM · done · .*\r?\nTEAM · review · /);
+});

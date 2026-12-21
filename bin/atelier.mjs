@@ -1494,6 +1494,9 @@ async function watchCmd() {
   const kept = Number(fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8') : NaN);
   // A kept place more than a day of events back is from an old session; start from now rather than replay it all.
   let offset = once && kept >= 0 && kept <= size0 && size0 - kept < 2_000_000 ? kept : size0;
+  // Written as it starts, not only at the first print: a first watch that died while holding team news for its
+  // batch left no place, and the next one started from "now", past that news.
+  if (once && kept !== offset) fs.writeFileSync(mark, String(offset));
   if (!once) console.log(`watching ${alias}: owner decisions and task changes will appear here`);
   // One watch per project, and the newest wins. A re-arm ends only the shell around the old copy, so that copy
   // can't tell it's orphaned and nobody reads its output: it must not be able to keep the new one out.
@@ -1507,6 +1510,12 @@ async function watchCmd() {
   // As the agent there is no lead.pid to read (owner state), and none is needed: the watch is in the lead's job
   // object, which Windows ends with the session.
   const myLead = !AGENT && fs.existsSync(leadPidFile) ? fs.readFileSync(leadPidFile, 'utf8').trim() : '';
+  // Team news is held a few minutes so several lines make one wake (siftNews below). Only with --once: the
+  // streaming form wakes nobody by exiting.
+  const windowMs = once ? watchBatchMs() : 0;
+  const toldFile = path.join(leadState(alias), 'watch-told.json');
+  const told = readJson(toldFile, {});
+  let held = [], waiting = false;
   for (let n = 0; ; n++) {
     if (n || !once || offset === size0) await new Promise(r => setTimeout(r, 2000));
     // The sweep below can end the lock's last writer (start order and write order differ), so only a live holder
@@ -1526,23 +1535,77 @@ async function watchCmd() {
     // The log was cleared by hand: start again from its end, as before.
     offset = Math.min(offset, events.end());
     const got = events.read({ afterOffset: offset });
-    if (got.next <= offset) continue;
-    offset = got.next;
-    const out = [];
+    if (got.next <= offset && !waiting) continue;
+    offset = Math.max(offset, got.next);
     for (const e of got.events) {
       if (!mine(e.id)) continue;
       // Approvals of task plans come from the owner; approvals of request cards come from the lead itself.
       if (e.type === 'approved' && !/by owner/.test(e.msg)) continue;
-      if (OWNER.has(e.type)) out.push(`OWNER DECIDED · ${e.type} · ${e.id} · ${e.msg}`);
-      else if (TEAM.has(e.type)) out.push(`TEAM · ${e.type} · ${e.id} · ${e.msg}`);
+      if (OWNER.has(e.type) || TEAM.has(e.type) || e.type === 'pushed') held.push(e);
     }
+    const news = siftNews(held, { windowMs, pushTold: told.pushTold || 0, owner: t => OWNER.has(t),
+      requestOpen: id => { try { return cards.load(id).meta.status === 'requested'; } catch { return true; } } });
+    // News being held for more must be read again by the next watch if this one dies first, so the place stays
+    // before it until it's printed.
+    if ((waiting = news.waiting)) continue;
+    held = news.keep;
+    const out = news.lines.map(e => `${OWNER.has(e.type) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
     if (out.length) console.log(out.join('\n'));
+    if (news.pushTold !== (told.pushTold || 0)) { told.pushTold = news.pushTold; writeJson(toldFile, told); }
     fs.writeFileSync(mark, String(offset));
     if (once && out.length) {
       const team = (() => { try { return capacity.describe(alias); } catch { return ''; } })();
       if (team) console.log(team);
       console.log(`Act on this, then start the watch again: atelier watch ${alias} --once (in the background).`); process.exit(0); }
   }
+}
+
+// What the watch does with the news it has read: wake the lead now, hold it a little so more can arrive in the
+// same wake, or not wake for it at all.
+// Why: in two weeks of December 2026 the watch woke leads about 1,700 times at a cost of $1,045, one wake per event,
+// and $367 of that went on wakes with nothing to decide (atelier/research/usage-waste-2026-12.md, row 6). A lead's
+// turn re-reads its whole session, so five task changes a minute apart cost five turns where one would do. Now:
+//  - the owner's decisions wake the lead at once, as before, and take everything held with them;
+//  - team news waits up to 3 minutes from its first line for more, then prints as one batch;
+//  - `paced` never wakes by itself (the lead should be idle too), nor does another `push-failed` in one outage; both
+//    ride along with the next real wake. A request the lead has already ruled on is dropped.
+// To turn it off: "watchBatchMin": 0 in ~/.atelier/config.json makes every line wake the lead, as it used to.
+// ATELIER_WATCH_BATCH_MS is the tests' shorter wait.
+function watchBatchMs() {
+  const env = process.env.ATELIER_WATCH_BATCH_MS;
+  if (env && Number(env) >= 0) return Number(env);
+  const min = config().watchBatchMin;
+  return (typeof min === 'number' && min >= 0 ? min : 3) * 60_000;
+}
+// items: this project's events since the last wake, oldest first (`pushed` among them only because it ends an
+// outage; it's never shown). pushTold: when the lead was last woken for a push-failed (ms; 0 once a push worked).
+// Returns { lines: the events to print, waiting: news is being held for more, keep: lines to carry to the next
+// read when nothing is waiting, pushTold }.
+function siftNews(items, { now = Date.now(), windowMs, pushTold = 0, owner, requestOpen }) {
+  if (!windowMs) return { lines: items.filter(e => e.type !== 'pushed'), waiting: false, keep: [], pushTold };
+  // A push that fails again this long after the one the lead was told about is news again, even with no `pushed`
+  // between: an outage that ends with nothing to push leaves no such line.
+  const OUTAGE_MS = 6 * 3600_000;
+  // A line that only rides along is dropped once it's this old: "the team is holding" from this morning would mislead.
+  const RIDER_MS = 30 * 60_000;
+  const wakers = [], shown = [];
+  for (const e of items) {
+    const at = Date.parse(e.ts) || now;
+    if (e.type === 'pushed') { pushTold = 0; continue; }
+    if (e.type === 'requested' && !requestOpen(e.id)) continue;
+    let rider = e.type === 'paced';
+    if (e.type === 'push-failed') {
+      if (pushTold && at - pushTold < OUTAGE_MS) rider = true;
+      else pushTold = at;
+    }
+    if (rider && now - at >= RIDER_MS) continue;
+    shown.push(e);
+    if (!rider) wakers.push(e);
+  }
+  if (!wakers.length) return { lines: [], waiting: false, keep: shown, pushTold };
+  const first = Math.min(...wakers.map(e => Date.parse(e.ts) || now));
+  if (!wakers.some(e => owner(e.type)) && now - first < windowMs) return { lines: [], waiting: true, keep: [], pushTold };
+  return { lines: shown, waiting: false, keep: [], pushTold };
 }
 
 // A watch is running for this project: the lock's holder is alive.
@@ -1880,7 +1943,7 @@ function leadContext(alias) {
     `Phase: ${project.nextPhase(p)} · trust ${p.trust} · reporting ${project.dials(p).reporting} · autonomy ${p.autonomy || 'pr'}`,
     (d => `Spend today: $${d.spent} of the $${d.limit} daily budget (tasks $${d.tasks}, you $${d.lead}); default task budget $${budget.limits(alias).task}. Plan usage: ${limits.describe()}. Run \`atelier costs ${alias}\` before sizing tasks.`)(budget.today(alias)),
     `The owner approves these phases personally: ${project.dials(p).ownerGates.join(', ') || 'none'}; the others you approve via \`atelier gate ... request\`. Write everything the owner reads in a ${project.dials(p).summaryStyle} style.`,
-    'Start your watch now: run `atelier watch ' + alias + ' --once` as a background command (Bash with run_in_background, not the Monitor tool). It exits, and so wakes you, the moment the owner answers or your team has news; start it again each time it says so. It costs nothing while it waits and never expires.',
+    'Start your watch now: run `atelier watch ' + alias + ' --once` as a background command (Bash with run_in_background, not the Monitor tool). It exits, and so wakes you, the moment the owner decides something, and within a few minutes of news from your team (several changes arrive as one batch); start it again each time it says so. It costs nothing while it waits and never expires.',
     p.github?.problem ? `WARNING: work is not reaching GitHub: ${p.github.problem}. Fix what you can (for example merge origin into the base branch); tell the owner if it needs their GitHub sign-in.` : '',
     decisions.charterTampered(alias, repo) ? 'WARNING: atelier/CHARTER.md changed since the owner approved it. Tell the owner immediately.' : '',
     p.charter ? 'The charter is approved: atelier/CHARTER.md.' : 'The charter is not approved yet: drafting it with the owner comes first.',
