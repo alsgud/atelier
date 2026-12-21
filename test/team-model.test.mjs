@@ -17,11 +17,11 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const flag = (args, f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined; };
 
-test('without a team model, roles keep their defaults and rounds the global timeout', () => {
+test('without a team model, roles use their own default model and rounds the global timeout', () => {
   project.init('opt', { roster: 'team', trust: 'strict' });
   assert.equal(project.teamModel('opt'), null);
   assert.equal(project.roundMs('opt', config()), config().iterationTimeoutMin * 60_000);
-  assert.equal(flag(runner.claudeArgs({ id: 't1', project: 'opt', role: 'frontend' }, root, '#1', config()), '--model'), undefined);
+  assert.equal(flag(runner.claudeArgs({ id: 't1', project: 'opt', role: 'frontend' }, root, '#1', config()), '--model'), 'opus'); // the role's own default, never the account's
 });
 
 test('a team model reaches every launch, and a task or role model still wins', () => {
