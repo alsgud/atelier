@@ -404,10 +404,10 @@ p.dock-msg { margin: 0; }
   /* Every tap target is at least 44 px on the phone (SPEC R5, audit F-34). A small button grows to full size; a chip
      or a link in a list keeps its drawn size and gets a bigger invisible hit area instead. */
   .btn-sm:not(.btn-icon) { height: var(--size-control-lg); }
-  .m-lines li:has(> a.link:only-of-type), .of-off a.link, .p-outs .s a.link { position: relative; }
-  .m-lines li > a.link:only-of-type::after, .of-off a.link::after, .p-outs .s a.link::after { content: ""; position: absolute; }
+  .m-lines li:has(> a.link:only-of-type), .of-off a.link { position: relative; }
+  .m-lines li > a.link:only-of-type::after, .of-off a.link::after { content: ""; position: absolute; }
   .m-lines li > a.link:only-of-type::after { inset: 0; } /* the whole plan line opens the plan */
-  .of-off a.link::after, .p-outs .s a.link::after { inset: min(0px, calc((100% - var(--size-control-lg)) / 2)); }
+  .of-off a.link::after { inset: min(0px, calc((100% - var(--size-control-lg)) / 2)); }
   /* The chip clips its text, which would clip a pseudo-element too: a transparent border is its hit area. */
   a.pchip { border-block: calc((var(--size-control-lg) - 22px) / 2) solid transparent; background-clip: padding-box; margin-block: calc((22px - var(--size-control-lg)) / 2); }
   .facts { grid-template-columns: 1fr; gap: var(--space-1); }

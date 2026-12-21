@@ -181,6 +181,10 @@
 .p-outs li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2-5) 0; border-top: var(--border-width) solid var(--border); }
 .p-ok { width: 18px; height: 18px; margin-top: 3px; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1.5px var(--border-strong); display: grid; place-items: center; }
 .p-outs li[data-met="true"] .p-ok { background: var(--done); box-shadow: none; color: var(--surface); }
+/* A draft waiting for approval: the whole row opens its Inbox item, so the target is the row, not one wrapped link (F-34, F-36). */
+.p-outs li:has(.p-out-go) { position: relative; border-radius: var(--radius-sm); transition: background-color var(--dur-fast); }
+.p-outs li:has(.p-out-go):hover { background: var(--surface-hover); }
+.p-out-go::after { content: ""; position: absolute; inset: 0; }
 .p-ok .icon { width: 12px; height: 12px; stroke-width: 2.5; }
 .p-docs { display: grid; }
 .p-doc { max-width: none; }

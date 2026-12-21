@@ -3399,7 +3399,7 @@ const Project = (() => {
       && ((q.kind === 'criterion' && q.id === c.id) || (q.kind === 'criteria' && String(q.id).split(',').includes(c.id))));
     const drafts = p.criteria.filter(c => c.status === 'draft' && inboxOf(c));
     const draftList = !drafts.length ? '' : `<h3 class="p-h3">Waiting for your approval <span class="n">${drafts.length}</span></h3>
-      <ul class="p-outs">${drafts.map(c => `<li data-met="false"><span class="p-ok" role="img" aria-label="Draft"></span><span class="t"><b>${esc(c.statement)}</b><span class="s">Drafted by the lead, not yet yours · <a class="link" href="#/inbox/${encodeURIComponent(inboxOf(c).key)}">Approve it in the Inbox</a></span></span></li>`).join('')}</ul>`;
+      <ul class="p-outs">${drafts.map(c => `<li data-met="false"><span class="p-ok" role="img" aria-label="Draft"></span><span class="t"><b>${esc(c.statement)}</b><span class="s">Drafted by the lead, not yet yours · <a class="link p-out-go" href="#/inbox/${encodeURIComponent(inboxOf(c).key)}">Approve it in the Inbox</a></span></span></li>`).join('')}</ul>`;
     if (!mine.length && !checks.length && !drafts.length) return empty('Outcomes', 'No outcomes yet', 'The lead drafts them with the spec. You approve each one in the Inbox.');
     const met = c => c.status === 'pass' || c.status === 'accepted';
     const last = c => (c.history || []).at(-1) || {};
@@ -3417,7 +3417,7 @@ const Project = (() => {
     return `<section class="p-sec"><h2 class="p-h">Outcomes <span class="n">${S.outcomes.met} of ${S.outcomes.of} met</span></h2>
       <p class="p-quiet">What the project must do to be finished, in the charter’s words.</p>
       ${draftList}
-      ${mine.length ? `${drafts.length ? `<h3 class="p-h3">Approved <span class="n">${mine.length}</span></h3>` : ''}<ul class="p-outs">${mine.map(c => row(c, 'Met', 'Not met yet')).join('')}</ul>` : drafts.length ? '' : '<p class="p-quiet">No outcomes of yours yet. The lead drafts them with the spec.</p>'}
+      ${mine.length ? `${drafts.length ? `<h3 class="p-h3">Your outcomes <span class="n">${mine.length}</span></h3>` : ''}<ul class="p-outs">${mine.map(c => row(c, 'Met', 'Not met yet')).join('')}</ul>` : drafts.length ? '' : '<p class="p-quiet">No outcomes of yours yet. The lead drafts them with the spec.</p>'}
       ${checks.length ? `<details class="details p-doc" data-key="checks"><summary><span class="t"><b>Team checks</b><span class="s num">${S.checks.passing} of ${S.checks.of} passing · the tests behind the outcomes</span></span>${I('chevron-down')}</summary><div class="details-body">
         <ul class="p-outs">${order(checks).map(c => row(c, 'Passing', 'Not passing')).join('')}</ul></div></details>` : ''}</section>`;
   }
