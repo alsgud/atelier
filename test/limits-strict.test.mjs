@@ -120,7 +120,7 @@ test('strict and normal round-trip the config, and only the owner may switch', (
 
   owner.asOwner(() => limits.setStrict(true));
   let c = config();
-  assert.deepEqual([c.maxParallel, c.perProject, c.pace.strict, c.pace.slack], [3, 1, true, 1]);
+  assert.deepEqual([c.maxParallel, c.perProject, c.pace.strict, c.pace.slack], [1, 1, true, 1]);
   assert.deepEqual([c.pace.sevenDay, c.pace.fiveHour, c.pace.fiveHourWindow], [100, 0, 250], 'the other lines are untouched');
   assert.match(limits.describe() + JSON.stringify(readJson(paths.config, null)), /strict/);
   const file = readJson(paths.config, null);
@@ -137,6 +137,11 @@ test('strict and normal round-trip the config, and only the owner may switch', (
 
   // Strict never raises a cap the owner set lower.
   writeJson(paths.config, { maxParallel: 2, perProject: 1, pace: { strict: true } });
+  assert.deepEqual([config().maxParallel, config().perProject], [1, 1]);
+  // What strict allows is itself a setting (pace.maxParallel, pace.perProject), still never above the owner's own.
+  writeJson(paths.config, { maxParallel: 10, perProject: 3, pace: { strict: true, maxParallel: 4, perProject: 2 } });
+  assert.deepEqual([config().maxParallel, config().perProject], [4, 2]);
+  writeJson(paths.config, { maxParallel: 2, perProject: 1, pace: { strict: true, maxParallel: 4, perProject: 2 } });
   assert.deepEqual([config().maxParallel, config().perProject], [2, 1]);
   fs.rmSync(paths.config);
 });
