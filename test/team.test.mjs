@@ -123,3 +123,34 @@ test('team.mjs loads only home, project, card, events and lead-activity, and the
   assert.match(dash, /import \{[^}]*\bteam\b[^}]*\} from '\.\/team\.mjs'/);
   assert.doesNotMatch(dash, /function (team|leadState|nowDoing|auditProgress)\(|const (BUSY|NOT_DONE|closedNotDone) =/, 'moved, not copied');
 });
+
+test('a running task silent for 45+ minutes is quiet (maybe stuck), not working, with no time left; a long check or a short silence is not', () => {
+  const A = 'qt', dir = path.join(HOME, 'projects', A);
+  fs.mkdirSync(dir, { recursive: true });
+  const log = (id, minAgo) => {
+    const d = path.join(HOME, 'runs', id); fs.mkdirSync(d, { recursive: true });
+    const f = path.join(d, 'iter-01.jsonl');
+    fs.writeFileSync(f, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Reading the code first.' }] } }) + '\n');
+    const t = new Date(Date.now() - minAgo * 60000); fs.utimesSync(f, t, t);
+  };
+  log('q1', 50); log('q2', 20); log('q3', 50); log('q4', 50);
+  const tasks = [
+    card('q1', A, 'running', { role: 'builder', eta: '10m' }),
+    card('q2', A, 'running', { role: 'designer' }),
+    card('q3', A, 'running', { role: 'backend', gate: 'tests', gate_at: new Date().toISOString() }),
+    card('q4', A, 'running', { role: 'qa', reason: 'paced: plan window, resumes 2:30 pm' }),
+  ];
+  const t = team.team({ alias: A, tasks, roster: [] }, team.leadState(A));
+  const by = Object.fromEntries(t.agents.filter(x => x.id).map(x => [x.id, x]));
+  assert.equal(by.q1.state, 'quiet');
+  assert.equal(by.q1.eta, null);
+  assert.match(by.q1.quietWhy, /^No word from it for 5\d min; it may be stuck$/);
+  assert.ok(by.q1.quietMin >= 50 && by.q1.lastAt);
+  assert.ok(!team.BUSY.has('quiet'));
+  assert.equal(by.q2.state, 'working', '20 minutes quiet is a nudge, not stuck');
+  assert.ok(by.q2.quietMin >= 20);
+  assert.equal(by.q3.state, 'working', 'a long check explains the silence');
+  assert.equal(by.q4.state, 'paced');
+  assert.equal(t.quiet, 1);
+  assert.equal(t.working, 2);
+});
