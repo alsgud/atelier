@@ -5,7 +5,9 @@
 //   - the overview sends a slim project: no findings, gates, github or overrules, finished tasks cut to what the
 //     screens read (a cancelled task keeps its reason), open tasks whole, a criterion's newest history entry only,
 //     while the counts in summary are still taken from everything and the project page's own read keeps it all;
-//   - JSON reads are gzipped when the browser accepts it, and decode to exactly the plain text.
+//   - JSON reads are gzipped when the browser accepts it, and decode to exactly the plain text;
+//   - withSettledRuns(): a reads-worker build remembers a settled task's runs from the last build, and reads the
+//     folder again once the card changes.
 // Runs a real dashboard on a spare port in a throwaway ATELIER_HOME. Nothing starts an agent.
 //   node --test test/overview-speed.test.mjs
 import { test, before, after } from 'node:test';
@@ -115,6 +117,26 @@ test('the overview sends a slim project, and its counts still come from everythi
   assert.equal(full.findings.length, 2);
   assert.equal(full.criteria[0].history.length, 3);
   assert.equal(full.tasks.find(x => x.id === 'fl01').reason, 'ran out of tries');
+});
+
+test('a settled task\'s runs are remembered between builds, and read again once its card changes', async () => {
+  const usage = await import('../lib/usage.mjs');
+  const id = 'st01', dir = path.join(paths.runs, id);
+  const result = cost => JSON.stringify({ type: 'result', total_cost_usd: cost, duration_ms: 60_000, usage: { input_tokens: 100, output_tokens: 10 } }) + '\n';
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'iter-01.jsonl'), result(1.5));
+  // Finished an hour ago (cards.save would stamp it now), and not in the test's project, so its counts stay as they are.
+  const old = new Date(Date.now() - 3_600_000).toISOString();
+  fs.writeFileSync(cards.cardPath(id), cards.serialize({ meta: { id, title: 'Settled', project: 'elsewhere', role: 'builder', status: 'done', created: old, updated: old }, body: 'A brief.' }));
+  const spent = () => dashboard.withSettledRuns(() => usage.runs(id).reduce((n, r) => n + r.cost, 0));
+  assert.equal(spent(), 1.5, 'the first build reads the folder');
+  // A log added behind a settled card's back is not looked for: the build answers what it remembered.
+  fs.writeFileSync(path.join(dir, 'iter-02.jsonl'), result(2));
+  assert.equal(spent(), 1.5, 'a settled task is not read again');
+  assert.equal(cards.hold(() => usage.runs(id).length), 2, 'outside a worker build, the folder is read as before');
+  // Any save changes the card's key (and makes it recent), so the next build reads the folder again.
+  cards.update(id, { reason: 'reopened and finished again' });
+  assert.equal(spent(), 3.5, 'a changed card is read again');
 });
 
 test('JSON reads are gzipped when the browser takes it, and decode to the same text', async () => {
