@@ -994,6 +994,17 @@ function projectCmd() {
       events.emit(alias, 'model', p.model ? `whole team on ${p.model.id}` : 'each role on its default model');
       return console.log(p.model ? `${alias}: whole team on ${p.model.id}${p.model.effort ? ` at ${p.model.effort} effort` : ''}, rounds up to ${p.model.roundMin || config().iterationTimeoutMin} min. A running lead picks it up when it restarts.` : `${alias}: each role back on its default model`);
     }
+    case 'name': {
+      // A display name only: the alias stays everywhere else, so there is nothing to protect.
+      const p = project.load(alias);
+      const name = more.join(' ').trim();
+      if (!name) return console.log(`${alias} is shown as "${project.displayName(p)}"${p.name ? '' : ' (its alias; set a name with: atelier project name <alias> "<name>")'}`);
+      if (name === 'off') delete p.name;
+      else if (name.length > 40 || /[\u0000-\u001f]/.test(name)) throw new Error('A project name is up to 40 characters on one line.');
+      else p.name = name;
+      project.save(p);
+      return console.log(`${alias} is shown as "${project.displayName(p)}"`);
+    }
     case 'parallel': {
       // How many of this project's tasks may run at once. The owner's call: more slots spend the plan faster.
       const p = project.load(alias);
@@ -1081,8 +1092,10 @@ function projectCmd() {
 }
 
 function projectStatus(alias) {
-  if (flags.json) return console.log(JSON.stringify(metrics.status(alias), null, 2));
-  console.log(metrics.render(metrics.status(alias)));
+  const s = { ...metrics.status(alias), name: project.displayName(alias) };
+  if (flags.json) return console.log(JSON.stringify(s, null, 2));
+  console.log(`${s.name}${s.name === alias ? '' : ` (${alias})`}`);
+  console.log(metrics.render(s));
 }
 
 function gate() {
