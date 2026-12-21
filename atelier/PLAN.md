@@ -38,6 +38,12 @@ All six lines built; C-16, C-17 accepted; C-13, C-14, C-15, C-18 with the owner.
 - C-21 build (plan docs/agent-account-design.md, ma4h 1f51fcb, ~20 iterations, ~$80): wm78 step1 ingest, q2m5 step5 bridge (running) → fnuj step2 CLI drop mode (after wm78) → xwbd step3 answers (after q2m5,fnuj), a99s step4 agentRoot (after fnuj,q2m5), 6kwd step6 setup (after fnuj) → gdzm step7 clones (after q2m5,a99s) → 7qba step8 all roles (after gdzm,6kwd,xwbd) → step9 sign-in + switch-over (frontend, after 7qba). Re-pointed 20 Dec: xwbd → wwpx (wider files, from branch xwbd), 7qba → w3bg, 7hft → new step 9 after w3bg; u3ew drop-box kinds after z9ad. Owner by hand: step 6 setup run (elevated), Claude sign-in as agent, watch step 8's real task, switch on.
 - C-22 Tuesday fast: f2er (backend sonnet).
 - Audit at the end (~$12).
+- Next round candidate (az8t, 20 Dec): owner Accept/Decline (assertOwner + Face ID) on agents' pending project changes (role, setup, suite, runenv) held in run-changes.json after C-21.
+- Next round candidates, round-5 audit (21 Dec, lead findings): F-31 phone overview 2.2 MB / 3-5 s rebuild (R-4); F-32 project "Needs you now" count mismatch; F-33 silent agent still shown working; F-34 phone tap targets under 44 px; F-35 sidebar count is busy agents not waiting items; F-36 Outcomes tab hides drafts; F-37 text-only design gate shows only a link; F-38 "pace" unexplained; F-39 watch-once flake, AC-27 status stale, charter out-of-bounds vs R-23 (owner's charter), Inbox frames localhost directly. F-30 (key in old log) handled now via A-59.
+- Next round candidate (scyg, 20 Dec): one shared check for add/extend/approve used by CLI and ingest; events.as({by}); checklist.propose repo-root research path; rename the checklist drop's owner/by fields so ingest's identity refusal has no exception.
+
+### Dropped for good (owner A-70, 22 Dec): do not propose again
+C-27 phone figures under 1 s (5ku9 half landed), C-29 maybe-stuck look (af2g server half landed), C-31 project names on screen, C-35 sidebar working count. The tool moved them to the "next round" list: leave them off the next checklist. Findings F-31, F-33 stay open but owner-dropped.
 
 ### Next round candidates (round 5, propose once round 4 is all accepted)
 - R-23 stage 1: passkey sign-in on the existing https address (:4443), owner iPhone device test first (~$45). Stage 2: agent Windows account (~$100). Stage 3: Face ID on risky approvals (~$30). Research: atelier/research/owner-action-protection.md.
