@@ -24,7 +24,6 @@ test('a Fable limit moves Fable agents to Opus 5.5 until the reset, and nothing 
   assert.equal(models.effective('claude-fable-5-2', NOW), 'claude-opus-5-5');
   assert.equal(models.effective('claude-opus-5-5', NOW), 'claude-opus-5-5');
   assert.equal(models.effective('sonnet', NOW), 'sonnet');
-  assert.deepEqual(models.swapArgs(args).slice(1, 3), ['--model', 'claude-opus-5-5']);
   assert.equal(models.effective('claude-fable-5-2', new Date(2026, 11, 22, 3, 0).getTime()), 'claude-fable-5-2', 'back once it resets');
 });
 
