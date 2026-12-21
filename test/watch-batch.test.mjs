@@ -160,6 +160,23 @@ test('a request the lead has already ruled on does not wake it; one still waitin
   assert.doesNotMatch(w.out, /rq01/);
 });
 
+test('a pause the scheduler has already fixed by itself does not wake the lead; one still paused does', async () => {
+  const short = { ATELIER_WATCH_BATCH_MS: '4000' };
+  const w = await armed(short);
+  card('ps01', 'paused');
+  event('needs-lead', 'used all 4 iterations; check pass', { id: 'ps01' });
+  await sleep(1500);
+  card('ps01', 'queued'); // one more iteration, given by the scheduler while the watch was holding the line
+  await sleep(6000);
+  assert.equal(w.exitCode, null, 'a pause that fixed itself woke nobody');
+  assert.equal(w.out, '');
+  card('ps02', 'paused');
+  event('needs-lead', 'blocked: waiting on the design', { id: 'ps02' });
+  await within(w.exited, 9000);
+  assert.match(w.out, /TEAM · needs-lead · ps02 · /);
+  assert.doesNotMatch(w.out, /ps01/);
+});
+
 test('"watchBatchMin": 0 in config.json turns the hold off: every line wakes the lead as before', async () => {
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ watchBatchMin: 0 }));
   try {

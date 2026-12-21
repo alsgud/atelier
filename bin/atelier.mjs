@@ -32,6 +32,7 @@ import * as inbox from '../lib/inbox.mjs';
 import * as agentgit from '../lib/agentgit.mjs';
 import * as agentcli from '../lib/agentcli.mjs';
 import { spawnAgent } from '../lib/bridge.mjs';
+import { settled } from '../lib/lead-activity.mjs';
 
 const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for Claude Code
 
@@ -1544,7 +1545,7 @@ async function watchCmd() {
       if (OWNER.has(e.type) || TEAM.has(e.type) || e.type === 'pushed') held.push(e);
     }
     const news = siftNews(held, { windowMs, pushTold: told.pushTold || 0, owner: t => OWNER.has(t),
-      requestOpen: id => { try { return cards.load(id).meta.status === 'requested'; } catch { return true; } } });
+      settled: e => { try { return settled(e, cards.load(e.id).meta.status); } catch { return false; } } });
     // News being held for more must be read again by the next watch if this one dies first, so the place stays
     // before it until it's printed.
     if ((waiting = news.waiting)) continue;
@@ -1570,7 +1571,8 @@ async function watchCmd() {
 //  - the owner's decisions wake the lead at once, as before, and take everything held with them;
 //  - team news waits up to 3 minutes from its first line for more, then prints as one batch;
 //  - `paced` never wakes by itself (the lead should be idle too), nor does another `push-failed` in one outage; both
-//    ride along with the next real wake. A request the lead has already ruled on is dropped.
+//    ride along with the next real wake. News about a task that has since moved on is dropped: a request the lead
+//    has already ruled on, a pause or stall already resumed (lead-activity.mjs settled()).
 // To turn it off: "watchBatchMin": 0 in ~/.atelier/config.json makes every line wake the lead, as it used to.
 // ATELIER_WATCH_BATCH_MS is the tests' shorter wait.
 function watchBatchMs() {
@@ -1583,7 +1585,7 @@ function watchBatchMs() {
 // outage; it's never shown). pushTold: when the lead was last woken for a push-failed (ms; 0 once a push worked).
 // Returns { lines: the events to print, waiting: news is being held for more, keep: lines to carry to the next
 // read when nothing is waiting, pushTold }.
-function siftNews(items, { now = Date.now(), windowMs, pushTold = 0, owner, requestOpen }) {
+function siftNews(items, { now = Date.now(), windowMs, pushTold = 0, owner, settled }) {
   if (!windowMs) return { lines: items.filter(e => e.type !== 'pushed'), waiting: false, keep: [], pushTold };
   // A push that fails again this long after the one the lead was told about is news again, even with no `pushed`
   // between: an outage that ends with nothing to push leaves no such line.
@@ -1594,7 +1596,7 @@ function siftNews(items, { now = Date.now(), windowMs, pushTold = 0, owner, requ
   for (const e of items) {
     const at = Date.parse(e.ts) || now;
     if (e.type === 'pushed') { pushTold = 0; continue; }
-    if (e.type === 'requested' && !requestOpen(e.id)) continue;
+    if (settled(e)) continue;
     let rider = e.type === 'paced';
     if (e.type === 'push-failed') {
       if (pushTold && at - pushTold < OUTAGE_MS) rider = true;
