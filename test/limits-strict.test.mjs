@@ -72,9 +72,12 @@ test('strict: last week\'s samples are not measured against this week', () => {
 
 test('strict: with no 5 hours of samples yet, Atelier\'s dollar meter stands in', () => {
   const metered = pct => ({ five_hour: { used_percentage: pct, resets_at: NOW + 2 * H, measured: true, spent: pct * 2.5, window: 250 } });
-  // Strict was just switched on mid-week: one sample, now.
-  assert.equal(wait(STRICT, snap(84, 20, [], metered(40))), 0, '$100 of a $250 window');
-  assert.equal(wait(STRICT, snap(84, 20, [], metered(104))), NOW + 2 * H + 60, 'a full window\'s dollars in 5 hours: held until spend leaves it');
+  // Strict was just switched on mid-week: one sample, now. An even 5-hour share of a $3,000 week is $89.29.
+  assert.equal(wait(STRICT, snap(84, 20, [], metered(30))), 0, '$75 in the last 5 hours: runs');
+  assert.equal(wait(STRICT, snap(84, 20, [], metered(40))), NOW + 2 * H + 60, '$100: held until the oldest spend leaves the 5 hours');
+  assert.equal(wait({ ...STRICT, weekDollars: 6000 }, snap(84, 20, [], metered(40))), 0, 'pace.weekDollars sets the size of a week');
+  assert.ok(wait({ ...STRICT, sevenDay: 50 }, snap(84, 10, [], metered(30))) > NOW, 'and the line follows pace.sevenDay: $44.64 at 50');
+  assert.equal(wait(NORMAL, snap(84, 20, [], metered(104))), 0, 'normal has no such line');
   assert.equal(wait(STRICT, snap(84, 20, [[6, 19.5]], metered(104))), 0, 'with 5 hours of samples the week figure decides, not the meter');
   // What the samples do show still counts before they reach back 5 hours.
   assert.equal(wait(STRICT, snap(84, 20, [[2, 15]])), NOW + 5 * H + 60);
@@ -126,7 +129,11 @@ test('strict and normal round-trip the config, and only the owner may switch', (
   owner.asOwner(() => limits.setStrict(false));
   c = config();
   assert.deepEqual([c.maxParallel, c.perProject, c.pace.strict, c.pace.slack], [10, 3, false, 8]);
-  assert.deepEqual(readJson(paths.config, null), { ...before, pace: { ...before.pace, strict: false, slack: 8 } });
+  assert.deepEqual(readJson(paths.config, null), { ...before, pace: { ...before.pace, strict: false, slack: 8, weekDollars: 3000 } });
+  // A week's dollars the owner set is kept.
+  writeJson(paths.config, { pace: { weekDollars: 4000 } });
+  owner.asOwner(() => limits.setStrict(true));
+  assert.equal(config().pace.weekDollars, 4000);
 
   // Strict never raises a cap the owner set lower.
   writeJson(paths.config, { maxParallel: 2, perProject: 1, pace: { strict: true } });
