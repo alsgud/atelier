@@ -6,7 +6,9 @@
 /* Head: the status word sits after the title, in its colour */
 .t-status[data-k="needs"] { color: var(--needs); }
 .t-status[data-k="done"] { color: var(--done); }
-.t-status[data-k=""] { color: var(--text-2); }
+.t-status[data-k=""], .t-status[data-k="quiet"] { color: var(--text-2); }
+/* dashboard: maybe stuck (the server's quiet state) reads neutral, a filled grey dot: not working, not the owner's */
+.t-status[data-k="quiet"] .dot { background: var(--text-3); }
 .t-status[data-k=""] .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-3); }
 .task .hf-head h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

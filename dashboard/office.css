@@ -183,6 +183,13 @@
 .dk[data-k="active"][data-quiet] .dk-patch { opacity: .1; }
 .dk[data-k="active"][data-quiet] .dk-think { opacity: 1; }
 .dk[data-k="active"][data-quiet] .dk-steam { opacity: 0; }
+/* Maybe stuck (the server's quiet state, F-33): no word for so long it isn't counted as working. The light is out
+   (lilac means working, so none of it here), the evening window like a resting desk, leaning back, the thought still
+   hanging there. Neutral, never red: it's the lead's to look into, not the owner's */
+.dk[data-k="quiet"] .dk-think { opacity: 1; }
+.dk[data-k="quiet"] .dk-wall-win { fill: color-mix(in srgb, var(--text-3) 24%, var(--surface-selected)); }
+.dk[data-k="quiet"] .dk-body { transform: rotate(-4deg); transition: transform var(--dur-slow); }
+.dk[data-k="quiet"] .dk-svg { opacity: .86; }
 /* Needs you: a hand up with the one red flag in the room; the light dims while it waits for you */
 .dk[data-k="needs"] .dk-pane { opacity: .4; }
 .dk[data-k="needs"] .dk-glow { opacity: .2; }
@@ -238,6 +245,9 @@
 .dk[data-k="active"][data-quiet] .dk-think circle { animation: dk-dots 2.4s ease-in-out infinite; }
 .dk[data-k="active"][data-quiet] .dk-think circle:nth-child(2) { animation-delay: .4s; }
 .dk[data-k="active"][data-quiet] .dk-think circle:nth-child(3) { animation-delay: .8s; }
+.dk[data-k="quiet"] .dk-think circle { animation: dk-dots 3.6s ease-in-out infinite; }
+.dk[data-k="quiet"] .dk-think circle:nth-child(2) { animation-delay: .6s; }
+.dk[data-k="quiet"] .dk-think circle:nth-child(3) { animation-delay: 1.2s; }
 .dk-wave { transform-origin: 0% 100%; }
 .dk[data-k="needs"] .dk-wave { animation: dk-wave 4.2s ease-in-out infinite; }
 .dk-sip { transform-origin: 0% 100%; }

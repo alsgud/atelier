@@ -33,6 +33,13 @@ const longAgo = iso => {
   return m < 2880 ? 'yesterday' : m < 7 * 1440 ? d.toLocaleDateString('en-GB', { weekday: 'long' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 const cap1 = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+// An agent the server marks quiet (state 'quiet', R6-D, F-33): no word from it for a long while, so it may be stuck.
+// It isn't working, so no lilac and no time left; and it isn't red, since the lead looks into it, not the owner.
+const mins = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+const quietWords = x => {
+  const m = x.quietMin || (Date.parse(x.lastAt) ? Math.round((Date.now() - Date.parse(x.lastAt)) / 60000) : 0);
+  return `No word from it for ${m ? mins(m) : 'a long while'}; it may be stuck`;
+};
 // A title in plain words (F-18): codes like R-31, AC-1, F-14 or M2-A7 are for agents, so a bracket that holds only
 // codes goes, and so do codes leading the title. Everything else stays as written.
 const CODE = '[A-Z][A-Z0-9]{0,3}-?[A-Z]{0,2}\\d+[a-z]?(?:/\\d+)*';
@@ -178,7 +185,12 @@ document.addEventListener('click', e => {
 });
 // Each project's own colour on its Inbox items, so where an item comes from reads at a glance (a hue from its name).
 const hueOf = a => [...String(a)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
-const pchip = (a, cls = '') => `<span class="pchip${cls}" style="--ph:${hueOf(a)}">${esc(a)}</span>`;
+// A project's display name, the one the owner picked (A-49: atelier-ui reads as Atelier). The short alias stays in
+// links, ids and colours, and shows only under a project's details; a server without names falls back to the alias.
+const pname = a => (state?.projects || []).find(p => p.alias === a)?.name || a;
+// The rail's two letters: the first letters of the first two words (Tuesday visual: Tv), or the start of a one-word name.
+const initials = s => { const w = String(s).split(/[\s:_-]+/).filter(Boolean); return w.length > 1 ? w[0][0] + w[1][0] : String(s).slice(0, 2); };
+const pchip = (a, cls = '') => `<span class="pchip${cls}" style="--ph:${hueOf(a)}">${esc(pname(a))}</span>`;
 // What an Inbox item is, said the same way everywhere: its type (icon, colour and word) and what the owner does with it.
 const ITEM_TYPE = {
   decide: { word: 'Decision needed', icon: 'outcome', todo: 'Approve it, or say what to change.' },
@@ -418,7 +430,7 @@ function writeLead(to) {
   if (!d) { document.body.insertAdjacentHTML('beforeend', '<dialog id="writeLead" class="wl" aria-labelledby="wl-h"></dialog>'); d = $('writeLead'); }
   const pick = P.some(p => p.alias === to) ? to : P[0].alias;
   d.innerHTML = `<form method="dialog" class="wl-form"><h2 id="wl-h">Write to a lead</h2>
-    <div class="field"><label class="field-label" for="wl-to">To</label><select class="input" id="wl-to">${P.map(p => `<option value="${esc(p.alias)}"${p.alias === pick ? ' selected' : ''}>${esc(p.alias)}${p.lead?.running ? '' : ' (lead off: reads it when it starts)'}</option>`).join('')}</select></div>
+    <div class="field"><label class="field-label" for="wl-to">To</label><select class="input" id="wl-to">${P.map(p => `<option value="${esc(p.alias)}"${p.alias === pick ? ' selected' : ''}>${esc(pname(p.alias))}${p.lead?.running ? '' : ' (lead off: reads it when it starts)'}</option>`).join('')}</select></div>
     <div class="field"><label class="field-label" for="wl-text">Message</label><textarea class="input" id="wl-text" rows="5" placeholder="An instruction, a correction, or a question"></textarea><span class="field-error" id="wl-err" hidden>${I('alert')}Write something first.</span></div>
     <p class="wl-hint">The lead is woken straight away, and its reply comes to your Inbox.</p>
     <div class="dock-row"><button class="btn btn-primary" value="send">Send</button><button class="btn btn-ghost" value="cancel">Cancel</button></div></form>`;
@@ -463,7 +475,7 @@ function renderChrome() {
     </nav>
     <nav class="nav" aria-label="Projects">
       <a class="nav-item" href="#/projects"${aria('projects')}>${I('projects')}Projects</a>
-      ${P.map(p => `<a class="nav-item" href="#/p/${esc(p.alias)}/overview"${aria(p.alias)} aria-label="${esc(p.alias)}${n(pk(p.alias)) && `, ${pk(p.alias)} working`}${n(pw(p.alias)) && `, ${pw(p.alias)} waiting in the Inbox`}, lead ${p.lead?.running ? 'on' : 'off'}"><span class="dot${p.lead?.running ? ' dot-active' : ''}" role="img" aria-label="${p.lead?.running ? 'Lead on' : 'Lead off'}"></span>${esc(p.alias)}<span class="count${pn(p.alias) ? ' is-needs' : ''}" data-count="waiting">${n(pw(p.alias))}</span></a>`).join('')}
+      ${P.map(p => `<a class="nav-item" href="#/p/${esc(p.alias)}/overview"${aria(p.alias)} aria-label="${esc(pname(p.alias))}${n(pk(p.alias)) && `, ${pk(p.alias)} working`}${n(pw(p.alias)) && `, ${pw(p.alias)} waiting in the Inbox`}, lead ${p.lead?.running ? 'on' : 'off'}"><span class="dot${p.lead?.running ? ' dot-active' : ''}" role="img" aria-label="${p.lead?.running ? 'Lead on' : 'Lead off'}"></span>${esc(pname(p.alias))}<span class="count${pn(p.alias) ? ' is-needs' : ''}" data-count="waiting">${n(pw(p.alias))}</span></a>`).join('')}
       <a class="nav-item" href="#/new"${aria('new')}>${I('plus')}New project</a>
     </nav>
     <div class="sidebar-foot">
@@ -479,7 +491,7 @@ function renderChrome() {
     <a href="#/effectiveness" aria-label="Effectiveness"${aria('effectiveness')}>${I('outcome')}</a>
     <hr>
     <a href="#/projects" aria-label="Projects"${aria('projects')}>${I('projects')}</a>
-    ${P.map(p => `<a href="#/p/${esc(p.alias)}/overview" aria-label="${esc(p.alias)}${n(pw(p.alias)) && `, ${pw(p.alias)} waiting`}, lead ${p.lead?.running ? 'on' : 'off'}"${aria(p.alias)}><span class="ini">${esc(p.alias.slice(0, 2))}</span><span class="dot${p.lead?.running ? ' dot-active' : ''}"></span></a>`).join('')}
+    ${P.map(p => `<a href="#/p/${esc(p.alias)}/overview" aria-label="${esc(pname(p.alias))}${n(pw(p.alias)) && `, ${pw(p.alias)} waiting`}, lead ${p.lead?.running ? 'on' : 'off'}"${aria(p.alias)}><span class="ini">${esc(initials(pname(p.alias)))}</span><span class="dot${p.lead?.running ? ' dot-active' : ''}"></span></a>`).join('')}
     <a href="#/new" aria-label="New project"${aria('new')}>${I('plus')}</a>
     <a class="push" href="#/settings" aria-label="Settings${k && plan ? `, plan ${plan.used}% used` : ''}${k ? `, ${spent} spent today` : ''}"${aria('settings')}>${I('settings')}</a>`;
   $('top').innerHTML = `
@@ -492,7 +504,7 @@ function renderChrome() {
     <a href="#/office"${tabIs('office')}>${I('office')}Office</a>
     <a href="#/projects"${tabIs('projects')}>${I('projects')}Projects</a>
     <a href="#/activity"${tabIs('activity')}>${I('activity')}Activity</a>`;
-  const title = { inbox: 'Inbox', office: 'Office', activity: 'Activity', effectiveness: 'Effectiveness', projects: 'Projects', new: 'New project', settings: 'Settings', t: 'Task' }[cur] || cur;
+  const title = { inbox: 'Inbox', office: 'Office', activity: 'Activity', effectiveness: 'Effectiveness', projects: 'Projects', new: 'New project', settings: 'Settings', t: 'Task' }[cur] || pname(cur);
   document.title = `${k && now.waiting ? `(${now.waiting}) ` : ''}${title} · Atelier`; // the waiting count in the browser tab, as today
 }
 
@@ -755,7 +767,7 @@ const Inbox = (() => {
   // One Inbox item, from the server's queue entry: its words, the thing itself, and its dock. The dock's
   // actions are today's, with today's arguments (contracts rule 1).
   function item(q) {
-    const a = q.project, A = esc(a);
+    const a = q.project, A = esc(pname(a));
     const base = { id: q.key, needs: !!q.needs, project: a, age: ago(q.at), ageLong: longAgo(q.at), title: titleWords(q.title), q };
     const P = `#/p/${encodeURIComponent(a)}`;
     switch (q.kind) {
@@ -1035,13 +1047,15 @@ const Inbox = (() => {
   function working() {
     const out = [];
     for (const p of state?.projects || []) for (const x of p.team?.agents || []) {
+      const who = x.kind === 'lead' ? 'lead' : x.reviewingFor ? 'reviewer' : x.who;
+      // Maybe stuck (the server's quiet state): listed apart from the working, in a plain line with no progress.
+      if (x.state === 'quiet') { out.push({ id: `${p.alias}-${x.id || x.kind}`, quiet: true, what: x.id ? titleWords(x.what) : x.what, meta: `${pname(p.alias)} · ${who}`, when: quietWords(x), href: x.href || '' }); continue; }
       if (!['working', 'reviewing', 'auditing'].includes(x.state)) continue;
       const c = x.live?.current;
-      const who = x.kind === 'lead' ? 'lead' : x.reviewingFor ? 'reviewer' : x.who;
       // A task says its stage and latest step in words, its bar filled by stage (F-3); tries live on the task page.
       const stage = x.state === 'reviewing' || x.kind === 'reviewer' ? 3 : 1;
       const fig = x.audit?.checkers ? { n: x.audit.finished, of: x.audit.checkers, unit: 'checks' } : x.id ? { n: stage + 1, of: STAGES.length, unit: 'stage', words: [STAGES[stage], x.quietMin ? `Quiet for ${x.quietMin} min` : x.step].filter(Boolean).join(' · ') } : null;
-      out.push({ id: `${p.alias}-${x.id || x.kind}`, what: x.id ? titleWords(x.what) : x.what, meta: `${p.alias} · ${who}`, when: x.id && x.lastAt ? longAgo(x.lastAt) : c ? `${c.minutes} min in` : x.kind === 'auditor' ? (x.meta || '').replace(/ · .*/, '') : 'now', href: x.href || '', ...(fig || {}) });
+      out.push({ id: `${p.alias}-${x.id || x.kind}`, what: x.id ? titleWords(x.what) : x.what, meta: `${pname(p.alias)} · ${who}`, when: x.id && x.lastAt ? longAgo(x.lastAt) : c ? `${c.minutes} min in` : x.kind === 'auditor' ? (x.meta || '').replace(/ · .*/, '') : 'now', href: x.href || '', ...(fig || {}) });
     }
     return out;
   }
@@ -1079,20 +1093,20 @@ const Inbox = (() => {
   // ── markup ──
   function qitem(x) {
     const cur = x.id === S.open, t = !cur && tname(x.id);
-    return `<a href="#/inbox/${encodeURIComponent(x.id)}" class="qitem" data-id="${esc(x.id)}" ${cur ? 'aria-current="true"' : ''}${rowsMove() ? vt(`q-${cssId(x.id)}`, 'row') : ''} aria-label="${esc(x.title)}. ${esc(x.project)}, ${esc(x.short)}${x.ageLong ? `, ${esc(x.ageLong)}` : ''}${x.needs ? '. Needs you now' : ''}">
+    return `<a href="#/inbox/${encodeURIComponent(x.id)}" class="qitem" data-id="${esc(x.id)}" ${cur ? 'aria-current="true"' : ''}${rowsMove() ? vt(`q-${cssId(x.id)}`, 'row') : ''} aria-label="${esc(x.title)}. ${esc(pname(x.project))}, ${esc(x.short)}${x.ageLong ? `, ${esc(x.ageLong)}` : ''}${x.needs ? '. Needs you now' : ''}">
       <span class="qitem-glyph is-${typeOf(x.q)}">${I(ITEM_TYPE[typeOf(x.q)].icon)}</span><span class="qitem-title"${t ? vt(t, 'title') : ''}>${esc(x.title)}</span>
       <span class="qitem-side">${x.needs ? '<span class="dot dot-needs" role="img" aria-label="Needs you now"></span>' : ''}<span class="qitem-age">${esc(x.age)}</span></span>
       <span class="qitem-meta">${pchip(x.project, ' is-sm')}<b class="qitem-type is-${typeOf(x.q)}">${esc(ITEM_TYPE[typeOf(x.q)].word)}</b></span></a>`;
   }
   function agent(a, named) {
     const fig = a.of ? figure(a) : '';
-    return `<a href="${esc(a.href || '#/office')}" class="agent" data-agent="${esc(a.id)}"${named && rowsMove() ? vt(`w-${cssId(a.id)}`, 'row') : ''} aria-label="${esc(a.what)}. ${esc(a.meta)}${fig ? `. ${fig}` : ''}"><span class="agent-dot"><span class="dot dot-active${failedAt ? '' : ' is-live'}" role="img" aria-label="Working"></span></span><span class="agent-what">${esc(a.what)}</span><span class="agent-meta">${esc(a.meta)} · <span class="when">${esc(a.when)}</span></span>${a.of ? `<span class="agent-progress"><span class="track"><i style="--v:${Math.min(1, a.n / a.of).toFixed(4)}"></i></span><span class="fig">${esc(fig)}</span></span>` : ''}</a>`;
+    return `<a href="${esc(a.href || '#/office')}" class="agent" data-agent="${esc(a.id)}"${named && rowsMove() ? vt(`w-${cssId(a.id)}`, 'row') : ''} aria-label="${esc(a.what)}. ${esc(a.meta)}${a.quiet ? `. ${esc(a.when)}` : ''}${fig ? `. ${fig}` : ''}"><span class="agent-dot">${a.quiet ? '<span class="dot" role="img" aria-label="Maybe stuck"></span>' : `<span class="dot dot-active${failedAt ? '' : ' is-live'}" role="img" aria-label="Working"></span>`}</span><span class="agent-what">${esc(a.what)}</span><span class="agent-meta">${esc(a.meta)} · <span class="when">${esc(a.when)}</span></span>${a.of ? `<span class="agent-progress"><span class="track"><i style="--v:${Math.min(1, a.n / a.of).toFixed(4)}"></i></span><span class="fig">${esc(fig)}</span></span>` : ''}</a>`;
   }
   function ledgerRows(rows) {
-    return rows.map(r => { const t = r.id && tname(r.id), what = titleWords(r.what); return `<a href="#/p/${encodeURIComponent(r.project)}/overview" class="ledger-row"${r.id ? ` data-lid="${esc(r.id)}"` : ''} aria-label="${esc(what)}. ${esc(r.project)}, ${r.age === 'now' ? 'just now' : `${esc(r.age)} ago`}"${(r.id || r.key) && rowsMove() ? vt(`l-${cssId(r.id || r.key)}`, 'row') : ''}>${I('check')}<span class="what"${t ? vt(t, 'title') : ''}>${esc(what)}</span><span class="qitem-age">${esc(r.age)}</span><span class="meta">${esc(r.project)}</span></a>`; }).join('');
+    return rows.map(r => { const t = r.id && tname(r.id), what = titleWords(r.what); return `<a href="#/p/${encodeURIComponent(r.project)}/overview" class="ledger-row"${r.id ? ` data-lid="${esc(r.id)}"` : ''} aria-label="${esc(what)}. ${esc(pname(r.project))}, ${r.age === 'now' ? 'just now' : `${esc(r.age)} ago`}"${(r.id || r.key) && rowsMove() ? vt(`l-${cssId(r.id || r.key)}`, 'row') : ''}>${I('check')}<span class="what"${t ? vt(t, 'title') : ''}>${esc(what)}</span><span class="qitem-age">${esc(r.age)}</span><span class="meta">${esc(pname(r.project))}</span></a>`; }).join('');
   }
   function queue() {
-    const L = list(), now = L.filter(x => x.needs), later = L.filter(x => !x.needs), D = ledger(), W = working(), C = counts();
+    const L = list(), now = L.filter(x => x.needs), later = L.filter(x => !x.needs), D = ledger(), A = working(), W = A.filter(a => !a.quiet), Q = A.filter(a => a.quiet), C = counts();
     const g = n => rowsMove() ? vt(n, 'row') : '';
     // Group counts are decisions, as the header's summary counts them: a batch split by "Decide each" lists its items but stays one (F-20).
     const nd = rows => new Set(rows.map(x => x.q?.from || x.id)).size;
@@ -1101,6 +1115,7 @@ const Inbox = (() => {
       ${later.length ? `<div class="queue-group"><div class="queue-head"${g('h-later')}><span>When you have a minute</span><span class="n">${nd(later)}</span></div>${later.map(qitem).join('')}</div>` : ''}
       ${D.length ? `<div class="queue-group is-ledger"><div class="queue-head"${g('h-done')}><span>Decided today</span><span class="n">${C.decidedToday}</span></div><div class="ledger">${ledgerRows(D.slice(0, 3))}</div>${D.length > 3 ? `<a href="#/activity" class="ledger-more"${g('l-more')}>${D.length - 3} more today</a>` : ''}</div>` : ''}
       ${W.length ? `<div class="queue-group"><div class="queue-head"${g('h-work')}><span>Working now</span><span class="n">${C.working}</span></div>${W.map(a => agent(a, true)).join('')}</div>` : ''}
+      ${Q.length ? `<div class="queue-group"><div class="queue-head"${g('h-quiet')}><span>Maybe stuck</span><span class="n">${C.quiet ?? Q.length}</span></div>${Q.map(a => agent(a, true)).join('')}</div>` : ''}
     </aside>`;
   }
   function dock(x) {
@@ -1144,10 +1159,11 @@ const Inbox = (() => {
       return head() + `<div class="hf-body"><div class="hf-empty"><h2 id="ttl" tabindex="-1">Nothing needs you yet.</h2><p>Start a project, and everything that needs your say lands here: designs to approve, questions, proof to judge.</p><a class="btn btn-primary" href="#/new">${I('plus')}New project</a></div></div>`;
     }
     if (!L.length && !S.open) {
-      const W = working(), C = counts(), D = ledger();
+      const A = working(), W = A.filter(a => !a.quiet), Q = A.filter(a => a.quiet), C = counts(), D = ledger();
       return head() + `<div class="inbox"><section class="focus"><div class="zero">
         <div class="empty"${vt('empty')}><span class="empty-mark"><span class="tick">${I('check')}</span>All caught up</span><h2 class="empty-title" tabindex="-1" id="ttl">Nothing needs you.</h2><p>${C.working ? `${C.working <= 10 ? nums[C.working] : C.working} agent${C.working === 1 ? ' is' : 's are'} working on ${C.working === 1 ? 'its' : 'their'} own.` : 'Nobody is working right now.'} Anything that needs you will show up here.</p></div>
-        ${W.length ? `<div class="queue-group zero-group"${vt('zero-work')}><div class="queue-head" style="padding:0"><span>Working now</span><span class="n">${C.working}</span></div><div class="zero-working">${W.map(a => agent(a)).join('')}</div></div>` : ''}</div></section>
+        ${W.length ? `<div class="queue-group zero-group"${vt('zero-work')}><div class="queue-head" style="padding:0"><span>Working now</span><span class="n">${C.working}</span></div><div class="zero-working">${W.map(a => agent(a)).join('')}</div></div>` : ''}
+        ${Q.length ? `<div class="queue-group zero-group"${vt('zero-quiet')}><div class="queue-head" style="padding:0"><span>Maybe stuck</span><span class="n">${C.quiet ?? Q.length}</span></div><div class="zero-working">${Q.map(a => agent(a)).join('')}</div></div>` : ''}</div></section>
         <aside class="queue" aria-label="Today"><div class="queue-group"><div class="queue-head"${rowsMove() ? vt('h-done', 'row') : ''}><span>You decided today</span><span class="n">${C.decidedToday}</span></div>${D.length ? `<div class="ledger">${ledgerRows(D)}</div>` : '<p class="faint" style="padding:0 var(--space-3);font-size:var(--text-sm);margin:0">Nothing yet today.</p>'}</div></aside></div>`;
     }
     const x = inboxPick(L, S.open);
@@ -1157,7 +1173,7 @@ const Inbox = (() => {
     return head() + `<div class="inbox">
       <section class="focus" aria-labelledby="ttl">
         <div class="focus-head"${vt('ih')}>
-          <a class="pchip" href="#/p/${encodeURIComponent(x.project)}/overview" style="--ph:${hueOf(x.project)}" aria-label="From ${esc(x.project)}">${esc(x.project)}</a>
+          <a class="pchip" href="#/p/${encodeURIComponent(x.project)}/overview" style="--ph:${hueOf(x.project)}" aria-label="From ${esc(pname(x.project))}">${esc(pname(x.project))}</a>
           ${(T => `<p class="typebar is-${typeOf(x.q)}"><b class="typebar-word">${esc(T.word)}</b><span class="typebar-do">${esc(x.todo || T.todo)}</span></p>`)(ITEM_TYPE[typeOf(x.q)])}
           <div class="eyebrow">${x.needs ? `<span class="is-needs"><span class="dot dot-needs"></span>Needs you now</span>` : ''}<span class="grp">${x.needs ? '<span class="sep">·</span>' : ''}<span class="kind">${esc(x.kind)}</span></span>${x.ageLong ? `<span class="grp"><span class="sep">·</span><span>${esc(x.ageLong)}</span></span>` : ''}</div>
           <h2 class="title-display" id="ttl" tabindex="-1"${t ? vt(t, 'title') : ''}>${esc(x.title)}</h2>
@@ -1800,8 +1816,8 @@ const Office = (() => {
     + '</defs></svg>';
 
   // Only the design's words on a desk: Working, Needs you, Waiting, Off, and Done for a moment (S1 copy).
-  const WORD = { active: 'Working', needs: 'Needs you', '': 'Waiting', off: 'Off', done: 'Done' };
-  const ORDER = { needs: 0, active: 1, done: 2, '': 3, off: 4 };
+  const WORD = { active: 'Working', needs: 'Needs you', quiet: 'Maybe stuck', '': 'Waiting', off: 'Off', done: 'Done' };
+  const ORDER = { needs: 0, quiet: 1, active: 2, done: 3, '': 4, off: 5 };
   const HOLD = 2400; // the green window after a finish, then the light goes out
   const firstSeen = new Map(); // finished task id → when this page first showed it
   let sig = '', shown = new Map(), lines = new Map(), timer = null, io = null, ro = null;
@@ -1834,6 +1850,7 @@ const Office = (() => {
       if (x.state === 'needs') Object.assign(d, { k: 'needs', step: 'It asked you something. Answer it on its page' });
       else if (x.state === 'stuck') d.step = 'Stalled. The lead decides what happens next';
       else if (x.state === 'paced') Object.assign(d, { step: pacedWords(x), stage: x.kind === 'reviewer' ? 3 : 1 });
+      else if (x.state === 'quiet') Object.assign(d, { k: 'quiet', step: quietWords(x), stage: x.kind === 'reviewer' ? 3 : 1, ago: longAgo(x.lastAt) });
       else working();
     } else if (x.kind === 'reviewer') {
       d.step = 'Checks every task before it ships';
@@ -1853,7 +1870,7 @@ const Office = (() => {
   }
 
   // News: a desk whose words get a line under the room. Everyone else is told by the picture and one shared line.
-  const news = d => d.k === 'active' || d.k === 'needs' || d.k === 'done' || d.held === 'Paused' || !!d.task;
+  const news = d => d.k === 'active' || d.k === 'needs' || d.k === 'quiet' || d.k === 'done' || d.held === 'Paused' || !!d.task;
   const label = d => `${d.role}, ${d.word}. ${d.what}. ${d.step ? `${d.step}. ` : ''}${meta(d)}`.trim();
   const attrs = d => `data-key="${esc(d.key)}" data-k="${d.k}"${d.lit ? ' data-lit' : ''}${d.held ? ` data-held="${d.held.toLowerCase()}"` : ''}${d.quiet ? ' data-quiet' : ''}`;
   // the dot inside a desk is decoration: the link's label says the state, and a news line shouldn't add a pulse loop
@@ -1905,7 +1922,7 @@ const Office = (() => {
   // One project's desks, the same on the Office, the project page's Team list and the Projects strip.
   function teamOf(p, s) {
     const keys = new Set();
-    const quiet = !p.lead?.running && !s.working && !s.paced && !s.needsNow;
+    const quiet = !p.lead?.running && !s.working && !s.paced && !s.needsNow && !(p.team?.agents || []).some(x => x.state === 'quiet');
     // the room keeps the team's own order, so a desk never moves when its state changes
     const desks = (p.team?.agents || []).map(x => deskOf(p, x, keys));
     flagNeeds(p, desks, s);
@@ -1929,15 +1946,15 @@ const Office = (() => {
     return { C, floors: floors.filter(f => !f.quiet), off };
   }
 
-  const head = C => `<h1>Office</h1>${C ? `<span class="hf-sum num"><span data-count="working">${C.working}</span> working · ${C.paced ? `${C.paced} waiting for your plan window · ` : ''}<span${C.needsNow ? ' class="is-needs"' : ''}>${C.needsNow} need${C.needsNow === 1 ? 's' : ''} you</span> · ${C.onDuty} on duty</span>` : ''}<span class="end">${liveLine()}</span>`;
+  const head = C => `<h1>Office</h1>${C ? `<span class="hf-sum num"><span data-count="working">${C.working}</span> working · ${C.quiet ? `${C.quiet} may be stuck · ` : ''}${C.paced ? `${C.paced} waiting for your plan window · ` : ''}<span${C.needsNow ? ' class="is-needs"' : ''}>${C.needsNow} need${C.needsNow === 1 ? 's' : ''} you</span> · ${C.onDuty} on duty</span>` : ''}<span class="end">${liveLine()}</span>`;
 
-  const LEGEND = ['<b class="a">Window lit</b>, tea steaming: working', '<b>Light low</b>, a thought in the air: quiet a long while',
+  const LEGEND = ['<b class="a">Window lit</b>, tea steaming: working', '<b>Light low</b>, a thought in the air: quiet a long while', '<b>Light out</b>, leaning back, a thought in the air: no word for so long it may be stuck',
     '<b class="n">Hand up with a red flag</b>: needs you', '<b>Back-soon card</b>, light left on: paused', '<b>Tea in hand</b>, cat asleep on the sill: waiting',
     '<b>Curtains drawn</b>: off', '<b class="d">Window floods green</b>, arms up: just finished'];
-  const floorHTML = f => `<header class="floor-head"><h2 id="fl-${esc(f.a)}"><a href="#/p/${esc(f.a)}/overview">${esc(f.a)}</a></h2><span class="floor-sum num" data-floor-sum>${floorSum(f)}</span></header>
+  const floorHTML = f => `<header class="floor-head"><h2 id="fl-${esc(f.a)}"><a href="#/p/${esc(f.a)}/overview">${esc(pname(f.a))}</a></h2><span class="floor-sum num" data-floor-sum>${floorSum(f)}</span></header>
       <div class="o1-body"><div class="o1-room" style="--dc:${bal(f.desks.length, 12)};--pc:${bal(f.desks.length, 5)}">${f.desks.map(bay).join('')}</div>
       <div class="o1-lines" data-lines>${linesOf(f)}</div></div>`;
-  const offLine = off => off.length ? `<p class="of-off">Lead off: ${off.map(a => `<a class="link" href="#/p/${esc(a)}/overview">${esc(a)}</a>`).join(', ')}</p>` : '';
+  const offLine = off => off.length ? `<p class="of-off">Lead off: ${off.map(a => `<a class="link" href="#/p/${esc(a)}/overview">${esc(pname(a))}</a>`).join(', ')}</p>` : '';
   const board = (floors, off) => `<div class="board of-board${failedAt ? ' is-stale' : ''}">
     ${floors.map(f => `<section class="floor of-floor" aria-labelledby="fl-${esc(f.a)}" data-floor="${esc(f.a)}">${floorHTML(f)}</section>`).join('')}
     ${offLine(off)}
@@ -2082,11 +2099,11 @@ const Projects = (() => {
     const desks = Office.desks(p).map(d => d.k);
     return { p, S, now: nowT, desks: desks.length ? desks : ['off'], ph: Math.max(0, PHASES.indexOf(p.phase)) };
   }
-  const label = ({ p, S, now, ph }) => `${p.alias}, lead ${S.lead ? 'on' : 'off'}. ${now} ${waitWords(S)}. Phase ${cap1(PHASES[ph])}${S.outcomes?.of ? `, ${S.outcomes.met} of ${S.outcomes.of} outcomes met` : ''}. ${tasksLine(S)}. ${moneyWords(S)}.`;
+  const label = ({ p, S, now, ph }) => `${pname(p.alias)}, lead ${S.lead ? 'on' : 'off'}. ${now} ${waitWords(S)}. Phase ${cap1(PHASES[ph])}${S.outcomes?.of ? `, ${S.outcomes.met} of ${S.outcomes.of} outcomes met` : ''}. ${tasksLine(S)}. ${moneyWords(S)}.`;
   const inner = m => {
     const { p, S, now, ph } = m;
     return `<span class="pj-top">
-        <span class="pj-name${S.lead ? '' : ' is-off'}"><b>${esc(p.alias)}</b><span class="p-lead${S.lead ? '' : ' is-off'}"><span class="dot${S.lead ? ' dot-active' : ''}" aria-hidden="true"></span>${p.closed ? 'Closed' : S.lead ? 'Lead on' : 'Lead off'}</span></span>
+        <span class="pj-name${S.lead ? '' : ' is-off'}"><b>${esc(pname(p.alias))}</b><span class="p-lead${S.lead ? '' : ' is-off'}"><span class="dot${S.lead ? ' dot-active' : ''}" aria-hidden="true"></span>${p.closed ? 'Closed' : S.lead ? 'Lead on' : 'Lead off'}</span></span>
         ${S.lead ? `<span class="strip" aria-hidden="true">${m.desks.map(k => `<i data-k="${k}"></i>`).join('')}</span>` : ''}
         ${S.waiting ? `<span class="pj-wait num">${waitHTML(S)}</span>` : ''}
       </span>
@@ -2098,7 +2115,7 @@ const Projects = (() => {
       </span>`;
   };
   // A project whose files couldn't be read keeps its card (the old list showed it too), with the reason.
-  const broken = p => `<a class="pj" href="#/p/${esc(p.alias)}/overview" data-id="${esc(p.alias)}" aria-label="${esc(`${p.alias}. Couldn’t read this project: ${p.error}`)}"><span class="pj-top"><span class="pj-name"><b>${esc(p.alias)}</b></span></span><span class="pj-foot pj-err"><span>Couldn’t read this project: ${esc(p.error)}</span></span></a>`;
+  const broken = p => `<a class="pj" href="#/p/${esc(p.alias)}/overview" data-id="${esc(p.alias)}" aria-label="${esc(`${pname(p.alias)}. Couldn’t read this project: ${p.error}`)}"><span class="pj-top"><span class="pj-name"><b>${esc(pname(p.alias))}</b></span></span><span class="pj-foot pj-err"><span>Couldn’t read this project: ${esc(p.error)}</span></span></a>`;
   const card = (p, C) => { if (p.error) return { id: p.alias, label: '', html: broken(p), whole: true }; const m = model(p, C); return { id: p.alias, label: label(m), html: inner(m) }; };
 
   const head = (C, n) => `<h1>Projects</h1>${C && n ? `<span class="hf-sum num">${n} project${n === 1 ? '' : 's'}${C.needsNow ? ` · <span class="is-needs">${needWord(C.needsNow)}</span>` : ''} · ${C.waiting} waiting</span>` : ''}${n || !C ? `${liveLine()}<span class="end"><a class="btn btn-secondary btn-sm pj-new" href="#/new">${I('plus')}New project</a></span>` : ''}`;
@@ -2394,7 +2411,7 @@ const Effect = (() => {
   const fmt = (v, unit) => v == null ? '–' : unit === '$' ? money(v) : unit === '%' ? `${Math.round(v)}%` : unit === 'h' ? `${v} h` : unit === 'min' ? `${v} min` : unit === 'x' ? String(v) : String(Math.round(v));
   const wk = iso => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const frame = (h, body) => `<div class="scr effs"><header class="hf-head" data-eff-head>${h}</header><div class="hf-body">${body}</div></div>`;
-  const options = () => ['', ...(state?.projects || []).filter(x => !x.error).map(x => x.alias)].map(a => `<option value="${esc(a)}"${a === p ? ' selected' : ''}>${a ? esc(a) : 'All projects'}</option>`).join('');
+  const options = () => ['', ...(state?.projects || []).filter(x => !x.error).map(x => x.alias)].map(a => `<option value="${esc(a)}"${a === p ? ' selected' : ''}>${a ? esc(pname(a)) : 'All projects'}</option>`).join('');
   const head = () => `<h1>Effectiveness</h1><span class="hf-sum">Last 7 days, and the 7 weeks before</span><span class="end">${liveLine()}</span>`;
   const filters = () => `<div class="eff-filters"><label class="sr-only" for="e-proj">Project</label><span class="act-select"><select class="input" id="e-proj">${options()}</select>${I('chevron-down')}</span></div>`;
 
@@ -2513,8 +2530,8 @@ const Activity = (() => {
     return name;
   };
   const linkOf = e => e.task ? `#/t/${encodeURIComponent(e.id)}` : e.project ? `#/p/${encodeURIComponent(e.project)}/overview` : '';
-  const sub = (e, s) => [e.project, s.task].filter(Boolean).join(' · ');
-  const label = (e, s) => `${hhmm(e.ts)}, ${[e.project, s.task].filter(Boolean).join(', ') || e.id}. ${KW[kOf(e)]}${sayLine(s)}.`;
+  const sub = (e, s) => [e.project && pname(e.project), s.task].filter(Boolean).join(' · ');
+  const label = (e, s) => `${hhmm(e.ts)}, ${[e.project && pname(e.project), s.task].filter(Boolean).join(', ') || e.id}. ${KW[kOf(e)]}${sayLine(s)}.`;
   // One plain sentence a row (F-15); the event's own technical words wait under a closed Details beside it.
   const row = e => {
     const href = linkOf(e), tag = href ? 'a' : 'div', s = eventSay(e);
@@ -2549,7 +2566,7 @@ const Activity = (() => {
     return { keys: top.map(keyOf), html };
   }
 
-  const options = () => ['', ...state.projects.map(p => p.alias)].map(a => `<option value="${esc(a)}"${a === f.p ? ' selected' : ''}>${a ? esc(a) : 'All projects'}</option>`).join('');
+  const options = () => ['', ...state.projects.map(p => p.alias)].map(a => `<option value="${esc(a)}"${a === f.p ? ' selected' : ''}>${a ? esc(pname(a)) : 'All projects'}</option>`).join('');
   const filters = () => `<div class="act-filters" role="group" aria-label="Filter">
       <label class="sr-only" for="a-proj">Project</label>
       <span class="act-select"><select class="input" id="a-proj">${options()}</select>${I('chevron-down')}</span>
@@ -2905,7 +2922,7 @@ const Settings = (() => {
     const holding = pace.holdingUntil
       ? `<p class="s-hold is-holding" role="status">${I('refresh')}<span><b>Holding new work until ${esc(resetAt(pace.holdingUntil))}.</b> ${holdWhy(pace, plan)} Running tasks finish first.</span></p>`
       : `<p class="s-hold" role="status"><span class="dot dot-done" aria-hidden="true"></span><span>Not holding: work runs as planned.</span></p>`;
-    const rows = (state.projects || []).filter(p => !p.error).map(p => `<a class="p-row" href="#/settings?p=${encodeURIComponent(p.alias)}">${Office.dotOf(p.lead?.running ? 'active' : '', p.lead?.running ? 'Lead on' : 'Lead off')}<span class="t"><b>${esc(p.alias)}</b><span class="s">${TRUST[p.trust] || cap1(p.trust)} gating · ${money(p.budget?.day)} a day · ${SHIP[p.autonomy] || esc(p.autonomy)}</span></span><span class="m">${I('chevron-right')}</span></a>`).join('');
+    const rows = (state.projects || []).filter(p => !p.error).map(p => `<a class="p-row" href="#/settings?p=${encodeURIComponent(p.alias)}">${Office.dotOf(p.lead?.running ? 'active' : '', p.lead?.running ? 'Lead on' : 'Lead off')}<span class="t"><b>${esc(pname(p.alias))}</b><span class="s">${TRUST[p.trust] || cap1(p.trust)} gating · ${money(p.budget?.day)} a day · ${SHIP[p.autonomy] || esc(p.autonomy)}</span></span><span class="m">${I('chevron-right')}</span></a>`).join('');
     return [
       ['plan', 'Claude plan', `
         <div class="s-meters">${meter('This week', plan.sevenDay, pw.week ? `${esc(pw.week.rest)}${upd}` : 'Shows after the first run')}</div>
@@ -2959,15 +2976,15 @@ const Settings = (() => {
       ['team', 'Team', `<table class="s-team"><thead><tr><th scope="col">Role</th><th scope="col">Files it owns</th><th scope="col">Model</th></tr></thead><tbody>${(p.roster || []).map(r => `<tr><th scope="row"><span class="dot${working.has(r.role) ? ' dot-active' : ''}" aria-hidden="true"></span>${esc(cap1(r.role.replace(/-/g, ' ')))}${working.has(r.role) ? '<span class="sr-only">, working</span>' : ''}</th><td>${r.owns?.length ? esc(r.owns.join(', ')) : 'Reads everything, writes nothing'}</td><td>${model(r) ? esc(cap1(model(r))) : 'Set per task'}</td></tr>`).join('')}</tbody></table>`],
       ['close', p.closed ? 'Closed' : 'Close the project', p.closed
         ? `<p class="field-help" style="margin:0">Closed ${esc(day(p.closed))}. Its lead is off, nothing is pushed to GitHub, and it stays out of your Inbox, the sidebar and the Office. Its history stays here.</p><div class="f-actions"><button class="btn btn-secondary" type="button" data-sa="reopen">${I('refresh')}Reopen it</button></div>`
-        : `<p class="field-help" style="margin:0">When you’re done with it: the lead stops, nothing more is pushed to GitHub, and it leaves your Inbox, the sidebar and the Office. Its history stays here, and you can reopen it any time.</p><div class="f-actions"><button class="btn btn-secondary" type="button" data-sa="close">${I('x')}Close ${A}</button></div>`],
+        : `<p class="field-help" style="margin:0">When you’re done with it: the lead stops, nothing more is pushed to GitHub, and it leaves your Inbox, the sidebar and the Office. Its history stays here, and you can reopen it any time.</p><div class="f-actions"><button class="btn btn-secondary" type="button" data-sa="close">${I('x')}Close ${esc(pname(a))}</button></div>`],
       ['numbers', 'Numbers', `<dl class="s-dl"><dt>Your approvals</dt><dd class="num">${p.metrics?.approvals ?? 0}</dd><dt>Overruled by you</dt><dd>${p.metrics?.overrules ? `<span class="num">${p.metrics.overrules}</span> time${p.metrics.overrules === 1 ? '' : 's'}` : 'Never yet'}</dd><dt>Audit hit rate</dt><dd>${p.hit?.judged ? `<span class="num">${p.hit.confirmed}</span> of <span class="num">${p.hit.judged}</span> findings confirmed` : 'No findings judged yet'}</dd><dt>Full test suite</dt><dd>${p.suite ? `<code>${esc(p.suite)}</code>` : 'Not set yet: the lead sets it'}</dd><dt>Project folder</dt><dd><code>${esc(p.repo || '')}</code></dd></dl>`],
     ];
   }
 
-  const dialog = a => `<dialog class="p-dialog" id="s-stop" aria-labelledby="sstop-t" aria-describedby="sstop-d"><h2 id="sstop-t">Stop the lead for ${esc(a)}?</h2>
+  const dialog = a => `<dialog class="p-dialog" id="s-stop" aria-labelledby="sstop-t" aria-describedby="sstop-d"><h2 id="sstop-t">Stop the lead for ${esc(pname(a))}?</h2>
       <p id="sstop-d">Nothing new starts until you start it again. Running tasks finish the try they are on.</p>
       <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Keep it running</button><button class="btn btn-danger" type="button" value="go">Stop the lead</button></div></dialog>`;
-  const head = a => `<header class="hf-head" data-r="head">${a ? `<a class="back" href="#/p/${encodeURIComponent(a)}/overview">${I('chevron-left')}<span>${esc(a)}</span></a>` : ''}<h1>Settings</h1><span class="hf-sum">${a ? `${esc(a)} only` : 'For every project'}</span><span class="end">${liveLine()}</span></header>`;
+  const head = a => `<header class="hf-head" data-r="head">${a ? `<a class="back" href="#/p/${encodeURIComponent(a)}/overview">${I('chevron-left')}<span>${esc(pname(a))}</span></a>` : ''}<h1>Settings</h1><span class="hf-sum">${a ? `${esc(pname(a))} only` : 'For every project'}</span><span class="end">${liveLine()}</span></header>`;
 
   function show() {
     const a = q().get('p') || '';
@@ -3300,13 +3317,14 @@ const Project = (() => {
     else if (s === 'needs-you') v.step = askOf(t.id).step;
     else if (s === 'stalled') v.step = 'Stalled. The lead decides what happens next';
     else if (x.state === 'paced') Object.assign(v, { stage: review ? 3 : 1, step: pacedWords(x), paced: true });
+    else if (x.state === 'quiet') Object.assign(v, { k: 'quiet', stage: review ? 3 : 1, step: quietWords(x) });
     else if (review) Object.assign(v, { k: x.state === 'reviewing' ? 'active' : '', stage: 3, step: x.quietMin ? `Quiet for ${x.quietMin} min, longer than usual` : x.step || 'The reviewer is checking it' });
     else if (s === 'running') Object.assign(v, { k: 'active', step: x.quietMin ? `Quiet for ${x.quietMin} min, longer than usual` : x.step || 'Getting started' });
     else v.step = reasonWords(t) || STATUS_WORD[s] || s;
     v.ago = v.paced ? '' : x.lastAt ? longAgo(x.lastAt) : s === 'done' ? longAgo(t.updated) : '';
     // The runner's heartbeat touches a paced task's card every minute: its time is when it last did something.
     v.at = v.paced && x.lastAt ? x.lastAt : t.updated;
-    v.word = v.k === 'active' ? 'Working' : v.k === 'done' ? 'Done' : s === 'needs-you' ? (askOf(t.id).needs ? 'Needs you' : 'Waiting') : v.paced ? 'Waiting' : v.who === 'Next' ? 'Next' : STATUS_WORD[s] || 'Waiting';
+    v.word = v.k === 'active' ? 'Working' : v.k === 'quiet' ? 'Maybe stuck' : v.k === 'done' ? 'Done' : s === 'needs-you' ? (askOf(t.id).needs ? 'Needs you' : 'Waiting') : v.paced ? 'Waiting' : v.who === 'Next' ? 'Next' : STATUS_WORD[s] || 'Waiting';
     if (screenAsk(t.title) && !(s === 'needs-you' && askOf(t.id).needs)) Object.assign(v, { k: '', word: 'Needs you', step: SCREEN_STEP });
     return v;
   }
@@ -3332,7 +3350,7 @@ const Project = (() => {
   const feed = (p, list) => `<ol class="p-feed">${list.map(e => `<li${e.k === 'done' ? ' data-k="done"' : ''}><time class="num" datetime="${esc(e.ts)}">${esc(when(e.ts))}</time><span>${eventLine(p, e)}</span></li>`).join('')}</ol>`;
   const recent = p => `<section class="p-sec" aria-labelledby="rec-h" data-r="recent"><h2 class="p-h" id="rec-h">Recent</h2>
       ${p.events.length ? feed(p, p.events.slice(0, 4)) : '<p class="p-quiet">Nothing has happened here yet.</p>'}
-      <a class="link p-more" href="#/activity?p=${encodeURIComponent(p.alias)}">All activity for ${esc(p.alias)}</a></section>`;
+      <a class="link p-more" href="#/activity?p=${encodeURIComponent(p.alias)}">All activity for ${esc(p.name || pname(p.alias))}</a></section>`;
 
   // ── Facts (R14): money, the plan, the team, how it runs ──
   function facts(p, S, C) {
@@ -3345,7 +3363,7 @@ const Project = (() => {
     return `<aside class="p-facts" aria-label="Money and facts" data-r="facts"><details class="p-factsfold" data-key="facts" open>
       <summary><span>Money and facts</span><span class="num${S.atLimit ? ' is-needs' : ''}">${money(S.spentToday)} of ${money(S.dayLimit)} today</span>${I('chevron-down')}</summary>
       <div class="p-facts-in">
-        <section class="p-fact" aria-labelledby="f-money"><h3 class="section-label" id="f-money">Spent on ${a}</h3>
+        <section class="p-fact" aria-labelledby="f-money"><h3 class="section-label" id="f-money">Spent on ${esc(p.name || pname(p.alias))}</h3>
           <div class="meter"><div class="meter-head"><span>Today</span><b class="num">${money(S.spentToday)} <small>of ${money(S.dayLimit)}</small></b></div>
             <div class="meter-track${S.atLimit ? ' is-full' : ''}" role="img" aria-label="${esc(moneyWords(S))}"><i style="--value:${pct}%"></i></div>
             <span class="meter-foot${S.atLimit ? ' is-needs' : ''}">${S.atLimit ? 'At its limit: new work waits until midnight' : S.dayLimit && S.spentToday >= 0.8 * S.dayLimit ? 'Most of it used · resets at midnight' : 'Daily limit · resets at midnight'}</span></div>
@@ -3360,7 +3378,7 @@ const Project = (() => {
           <a class="link p-more" href="#/office">Open the Office</a></section>
         <section class="p-fact" aria-labelledby="f-how"><h3 class="section-label" id="f-how">How it runs</h3>
           <dl class="p-dl is-stack"><dt>Shipping</dt><dd>${SHIP[p.autonomy] || esc(p.autonomy)}</dd><dt>Gating</dt><dd>${esc(gating(p))}</dd>
-            <dt>In the Claude app</dt><dd>${S.lead ? `“${a} lead”` : 'Not running: start the lead'}</dd>${gh ? `<dt>GitHub</dt><dd>${gh}</dd>` : ''}</dl>
+            ${(p.name || pname(p.alias)) !== p.alias ? `<dt>Short name</dt><dd>${a}</dd>` : ''}<dt>In the Claude app</dt><dd>${S.lead ? `“${a} lead”` : 'Not running: start the lead'}</dd>${gh ? `<dt>GitHub</dt><dd>${gh}</dd>` : ''}</dl>
           <a class="link p-more" href="#/settings?p=${encodeURIComponent(p.alias)}">Change in Settings</a></section>
       </div></details></aside>`;
   }
@@ -3376,10 +3394,12 @@ const Project = (() => {
       const rows = p.tasks.filter(t => groupOf(p, t) === s).map(t => {
         const v = taskView(p, t);
         // A paced task stays in its status group (the summary counts it there) but reads as waiting: no ETA, not lit.
-        const sub = v.paced ? `${v.who} · ${v.step}${v.prog ? ` · ${v.prog}` : ''}` : s === 'running' ? `${v.who} · ${STAGES[v.stage]}${v.prog ? ` · ${v.prog}` : ''}` : `${cap1(t.role || 'builder')}${reasonWords(t) ? ` · ${reasonWords(t)}` : ''}`;
-        const eta = s === 'running' && t.eta && !v.paced ? `about ${t.eta.low}–${t.eta.high} min left` : '';
+        // So does a maybe-stuck one (the server's quiet state): its plain reason, no time left, not lit.
+        const held = v.paced || v.k === 'quiet';
+        const sub = held ? `${v.who} · ${v.step}${v.prog ? ` · ${v.prog}` : ''}` : s === 'running' ? `${v.who} · ${STAGES[v.stage]}${v.prog ? ` · ${v.prog}` : ''}` : `${cap1(t.role || 'builder')}${reasonWords(t) ? ` · ${reasonWords(t)}` : ''}`;
+        const eta = s === 'running' && t.eta && !held ? `about ${t.eta.low}–${t.eta.high} min left` : '';
         // a question is red only when it's in the Inbox's "Needs you now" (F-14)
-        const asked = s === 'needs-you', rowWord = v.paced || asked ? v.word : label, rowK = v.paced ? '' : asked ? (v.word === 'Needs you' ? 'needs' : '') : k;
+        const asked = s === 'needs-you', rowWord = held || asked ? v.word : label, rowK = held ? '' : asked ? (v.word === 'Needs you' ? 'needs' : '') : k;
         return `<a class="p-row p-trow" href="#/t/${encodeURIComponent(t.id)}" aria-label="${esc(`${v.title}. ${rowWord}. ${sub}${eta ? `, ${eta}` : ''}, ${longAgo(v.at)}`)}">${dot(rowK, rowWord)}<span class="t"><b>${esc(v.title)}</b><span class="s">${esc(sub)}${eta ? ` · <span class="p-eta">${eta}</span>` : ''}</span></span><span class="m num">${esc(when(v.at))}</span></a>`;
       }).join('');
       return `<section class="p-sec"><h3 class="p-h3">${label} <span class="n">${by[s]}</span></h3><div class="p-rows">${rows}</div></section>`;
@@ -3440,7 +3460,7 @@ const Project = (() => {
     };
     const compose = `<section class="p-sec"><h2 class="p-h">Messages</h2>
       <p class="p-quiet">The lead brings you approvals, questions, requests for feedback and updates here, with pictures attached, instead of in the chat. Anything waiting for you is also in your Inbox. Write to the lead here; it’s woken straight away.</p>
-      <form class="m-new" data-pa-form="lead-note"><div class="field"><label class="field-label" for="m-new">Write to the ${a} lead</label><textarea class="input" id="m-new" rows="3" placeholder="An instruction, a correction, or a question"></textarea></div>
+      <form class="m-new" data-pa-form="lead-note"><div class="field"><label class="field-label" for="m-new">Write to the ${esc(p.name || pname(p.alias))} lead</label><textarea class="input" id="m-new" rows="3" placeholder="An instruction, a correction, or a question"></textarea></div>
         <div class="p-act"><button class="btn btn-primary" type="submit">Send to the lead</button>${p.lead?.running ? '' : '<span class="p-quiet">The lead is off; it reads this when it starts.</span>'}</div></form></section>`;
     if (!list.length) return compose + '<p class="p-empty"><b>Nothing yet</b><span>When the lead needs you, or has something to show you, it appears here and in your Inbox.</span></p>';
     const waiting = list.filter(m => ['open', 'unread', 'for-lead'].includes(m.status)), rest = list.filter(m => !waiting.includes(m));
@@ -3533,7 +3553,7 @@ const Project = (() => {
 
   // ── Head and tabs ──
   const head = (p, S) => {
-    const a = esc(p.alias);
+    const a = esc(p.name || pname(p.alias));
     const gh = p.github?.problem && p.autonomy !== 'branch' ? `<span class="p-gh" title="${esc(p.github.problem)}">${I('blocked')}Not on GitHub</span>` : '';
     const lead = S.lead
       ? `<span class="p-lead">${dot('active', 'Lead on')}<span>Lead on</span></span>
@@ -3542,15 +3562,15 @@ const Project = (() => {
       : `<span class="p-lead is-off">${dot('', 'Lead off')}<span>Lead off</span></span><button class="btn btn-secondary" type="button" data-pa="start">${I('play')}Start the lead</button>`;
     return `<header class="hf-head" data-r="head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${a}</h1>${gh}${lead}<span class="end">${liveLine()}</span></header>`;
   };
-  const tabs = (a, tab, S) => `<nav class="tabs p-tabs" aria-label="${esc(a)}" data-r="tabs">${[
+  const tabs = (a, tab, S) => `<nav class="tabs p-tabs" aria-label="${esc(pname(a))}" data-r="tabs">${[
     ['overview', 'Overview'], ['messages', 'Messages', S?.asksOpen || ''], ['tasks', 'Tasks', S?.tasksOpen || ''], ['outcomes', 'Outcomes', S?.outcomes?.of ? `${S.outcomes.met}/${S.outcomes.of}` : ''], ['audits', 'Audits', S?.findingsOpen || ''], ['docs', 'Docs'], ['activity', 'Activity'], ['settings', 'Settings'],
   ].map(([k, t, c]) => `<a class="tab" href="${k === 'activity' || k === 'settings' ? `#/${k}?p=${encodeURIComponent(a)}` : href(a, k)}"${tab === k ? ' aria-current="page"' : ''}>${t}${c ? `<span class="count">${c}</span>` : ''}</a>`).join('')}</nav>`;
 
   // ── Mounting and patching ──
-  const dialogs = a => `<dialog class="p-dialog" id="p-stop" aria-labelledby="pstop-t" aria-describedby="pstop-d"><h2 id="pstop-t">Stop the lead for ${esc(a)}?</h2>
+  const dialogs = a => `<dialog class="p-dialog" id="p-stop" aria-labelledby="pstop-t" aria-describedby="pstop-d"><h2 id="pstop-t">Stop the lead for ${esc(pname(a))}?</h2>
       <p id="pstop-d">Nothing new starts until you start it again. Running tasks finish the try they are on.</p>
       <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Keep it running</button><button class="btn btn-danger" type="button" value="go">Stop the lead</button></div></dialog>
-    <dialog class="p-dialog" id="p-audit" aria-labelledby="paud-t" aria-describedby="paud-d"><h2 id="paud-t">Run an audit of ${esc(a)} now?</h2>
+    <dialog class="p-dialog" id="p-audit" aria-labelledby="paud-t" aria-describedby="paud-d"><h2 id="paud-t">Run an audit of ${esc(pname(a))} now?</h2>
       <p id="paud-d">Independent checkers look over what’s built so far, against your charter, outcomes and spec. It costs from today’s spend. Anything only you can decide comes to your Inbox.</p>
       <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Not now</button><button class="btn btn-primary" type="button" value="go">Run the audit</button></div></dialog>`;
 
@@ -3588,15 +3608,15 @@ const Project = (() => {
   // Before the first read: Now, facts and two sections as skeletons, counts hidden (States).
   function loading(a, tab) {
     const sk = (w, h) => `<span class="skeleton" style="width:${w};height:${h}px"></span>`;
-    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}</span></header>${tabs(a, tab, null)}
-      <div class="hf-body"><div class="p-grid" aria-busy="true" aria-label="Loading ${esc(a)}">
+    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(pname(a))}</h1><span class="end">${liveLine()}</span></header>${tabs(a, tab, null)}
+      <div class="hf-body"><div class="p-grid" aria-busy="true" aria-label="Loading ${esc(pname(a))}">
         <section class="p-now">${sk('48px', 12)}${sk('70%', 28)}${sk('90%', 16)}${sk('100%', 28)}</section>
         <aside class="p-facts"><div class="p-facts-in p-skel">${sk('100%', 120)}${sk('100%', 72)}</div></aside>
         <div class="p-col">${[3, 2].map(n => `<section class="p-sec">${sk('120px', 16)}${Array.from({ length: n }, () => sk('100%', 44)).join('')}</section>`).join('')}</div></div></div></div>`;
     pageKey = '';
   }
   function error(a, tab) {
-    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}</span></header>${tabs(a, tab, null)}<div class="hf-body">${loadError(`The ${a} page`)}</div></div>`;
+    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(pname(a))}</h1><span class="end">${liveLine()}</span></header>${tabs(a, tab, null)}<div class="hf-body">${loadError(`The ${pname(a)} page`)}</div></div>`;
     pageKey = '';
   }
   // The server doesn't know this project (404): say so with a way back, and don't retry (Settings' unknown project).
@@ -3739,6 +3759,7 @@ const Task = (() => {
     const s = taskStatus(T), reason = T.reason || '';
     const reviewing = ag.kind === 'reviewer' || /in review/.test(reason);
     const paced = s === 'running' && (ag.state === 'paced' || /^paced:/.test(reason));
+    const stuck = s === 'running' && !paced && ag.state === 'quiet';
     const live = row.live || t.live || {};
     const of = Number(T.iterations) || 0, n = live.current?.n || 0;
     const tries = [...(live.history || []).map(h => h.check === 'pass' ? 'p' : h.check === 'fail' ? 'f' : 'x'), ...(live.current ? ['n'] : [])];
@@ -3751,12 +3772,14 @@ const Task = (() => {
     const passed = /verdict:\s*\**\s*approve/i.test(t.review || '');
     const role = cap1(reviewing ? 'reviewer' : m.role || 'builder');
     const v = { id: m.id, title: titleWords(m.title), a, role, k: '', word: STATUS_WORD[s] || cap1(s), stage: 1, step: '', why: '', stop: '', dock: '',
-      tries, used, of, n, outs, spent, limit, reason, eta: s === 'running' && !reviewing && !paced ? T.eta : null, t, m, ag, s, last: '', quiet: paced ? 0 : ag.quietMin || 0 };
+      tries, used, of, n, outs, spent, limit, reason, eta: s === 'running' && !reviewing && !paced && !stuck ? T.eta : null, t, m, ag, s, last: '', quiet: paced ? 0 : ag.quietMin || 0 };
     const merge = m.pr ? 'its pull request is ready for you to merge' : m.where === 'local' || T.autonomy === 'branch' ? 'it waits on its branch for you to merge' : 'it lands by itself';
     switch (s) {
       case 'running':
         Object.assign(v, paced
           ? { word: 'Waiting', stage: reviewing ? 3 : 1, step: pacedWords(ag), why: 'Your Claude plan window is nearly full, so it waits instead of running into the limit. It carries on by itself; nothing it did is lost.' }
+          : stuck
+          ? { k: 'quiet', word: 'Maybe stuck', stage: reviewing ? 3 : 1, step: quietWords(ag), why: 'It usually reports every few minutes, so it no longer counts as working. The lead looks into it; nothing needs you unless it asks.' }
           : reviewing
           ? { k: 'active', word: 'In review', stage: 3, step: ag.step || 'Checking the work against its outcomes', why: 'The reviewer checks the work against its outcomes, and looks at the proof, before it ships.' }
           : { k: 'active', word: 'Working', step: ag.step || 'Getting started', why: `It runs its check when this step is done. Once the check passes, the reviewer looks at the work.${T.eta ? ` Likely ${T.eta.low}–${T.eta.high} min left.` : ''}` });
@@ -3795,12 +3818,13 @@ const Task = (() => {
 
   // ── Head: back to the project, the title, its status, and the one task action (R20) ──
   const statusChip = v => `<span class="p-lead t-status" data-k="${v.k}">${dot(v.k, v.word)}<span>${esc(v.word)}</span></span>`;
-  const back = a => `<a class="back" href="${a ? `#/p/${encodeURIComponent(a)}/overview` : '#/projects'}">${I('chevron-left')}<span>${esc(a || 'Projects')}</span></a>`;
+  const back = a => `<a class="back" href="${a ? `#/p/${encodeURIComponent(a)}/overview` : '#/projects'}">${I('chevron-left')}<span>${esc(a ? pname(a) : 'Projects')}</span></a>`;
   const head = v => `<header class="hf-head" data-r="head">${back(v.a)}<h1>${esc(v.title)}</h1>${statusChip(v)}${v.stop ? `<button class="btn btn-secondary" type="button" data-ta="stop">${v.stop.endsWith('…') ? I('x') : ''}${v.stop}</button>` : ''}<span class="end">${liveLine()}</span></header>`;
 
   // ── Now (R17): the latest step is the headline; why and what next; last active or the stuck signal; the stage ──
   const pulse = v => {
     if (v.k === 'done') return '';
+    if (v.k === 'quiet') return `<p class="t-pulse is-quiet">${I('refresh')}<span>${esc(v.step)}. Last active <b class="num">${esc(longAgo(v.ag.lastAt || v.last))}</b>.</span></p>`;
     if (v.k === 'active' && v.quiet) return `<p class="t-pulse is-quiet">${I('refresh')}<span>Quiet for ${v.quiet} min, longer than usual. It usually reports every few minutes.</span></p>`;
     const into = v.k === 'active' && v.t.live?.current ? ` · ${v.t.live.current.minutes} min in` : '';
     return `<p class="t-pulse">${v.k === 'active' ? dot('active', 'Working') : ''}<span>Last active <b class="num">${esc(longAgo(v.last))}</b>${into}</span></p>`;
