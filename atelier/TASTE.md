@@ -9,6 +9,7 @@ One line each, in the owner's words where possible, with when they said it. Ever
 - Leftover Atelier processes "should automatically always close": nothing Atelier started may linger and slow the PC (21 Dec)
 - Security mustn't nag: Face ID or the PIN every single approval is "annoying"; one check should cover a short while on that device (20 Dec); 15 minutes is too short, "maybe hours" (20 Dec)
 - My plan must last the week: no models smarter than the job needs, no needless loops, restarts or checks; eliminate waste (22 Dec)
+- "Cancelled work shouldn't happen when building"; leads stay smart but pick a cheap model or sub-agent for small things themselves (22 Dec, R-24)
 - I decide in the dashboard Inbox, not the chat; put what you need from me there, with the thing shown (28 Oct, R-13)
 - One plain sentence per item, detail one click away; no jargon, ids or file names unless I ask (charter, 24 Oct)
 - Never walls of text, a sea of pills, boxes and badges, or technical detail up front (charter, 24 Oct)
