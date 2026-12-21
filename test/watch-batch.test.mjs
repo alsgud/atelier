@@ -1,6 +1,7 @@
 // The lead's watch wakes it once for a batch of team news (round 6 efficiency, E3 #6): team lines are held a short
 // while so several arrive in one wake, the owner's decisions still wake it at once (taking what was held along),
 // and nothing wakes it for `paced`, another `push-failed` in the same outage, or a request it has already ruled on.
+// Also the Stop hook beside it: a lead stopping just as its watch exits with news isn't told to start a watch.
 // Runs the real CLI in a throwaway ATELIER_HOME with a short hold (ATELIER_WATCH_BATCH_MS); no agent ever starts.
 // The alias carries this test's pid so nothing reaches a real project.
 //   node --test test/watch-batch.test.mjs
@@ -9,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'atelier.mjs');
@@ -182,4 +183,54 @@ test('with no setting, team news is held for minutes, not seconds', async () => 
   const next = once({ ATELIER_WATCH_BATCH_MS: '' });
   await within(next.exited, 6000);
   assert.match(next.out, /TEAM · done · .*\r?\nTEAM · review · /);
+});
+
+// The Stop hook just after the watch has exited with news (E3, "Your watch isn't running"). The session record is a
+// stand-in with the lines Claude Code writes when a background command finishes and when it hands that to the lead.
+const stopHook = transcript => spawnSync(process.execPath, [CLI, 'lead-stop', ALIAS], { env, input: JSON.stringify({ session_id: 's', stop_hook_active: false, ...(transcript && { transcript_path: transcript }) }), encoding: 'utf8', windowsHide: true }).stdout;
+const queueLine = (operation, agoMs = 0) => JSON.stringify({ type: 'queue-operation', operation, timestamp: new Date(Date.now() - agoMs).toISOString(), ...(operation === 'enqueue' && { content: '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command "watch" completed (exit code 0)</summary>\n</task-notification>' }) }) + '\n';
+async function woken() {
+  const w = await armed();
+  event('ask-answered', 'A-9 "Which one" ANSWERED: A');
+  await within(w.exited, 5000);
+  assert.match(w.out, /OWNER DECIDED · ask-answered/);
+}
+
+test('a lead stopping just as its watch exits with news is let go once: the news is already on its way', async () => {
+  const record = path.join(root, 'session-a.jsonl');
+  await woken();
+  fs.writeFileSync(record, JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'All quiet.' }] } }) + '\n' + queueLine('enqueue'));
+  assert.doesNotMatch(stopHook(record), /watch isn't running/, 'no order to start a watch while the wake is queued');
+  assert.match(stopHook(record), /watch isn't running/, 'one exit excuses one stop only');
+});
+
+test('a lead that has been handed the news and still has no watch is sent back to start one', async () => {
+  const record = path.join(root, 'session-b.jsonl');
+  await woken();
+  fs.writeFileSync(record, queueLine('enqueue') + queueLine('dequeue'));
+  assert.match(stopHook(record), /watch isn't running[\s\S]*Bash or PowerShell/);
+});
+
+test('with no wake queued, no session record, or an exit a while ago, the lead is sent back as before', async () => {
+  const record = path.join(root, 'session-c.jsonl');
+  await woken();
+  fs.writeFileSync(record, queueLine('enqueue', 60_000));
+  assert.match(stopHook(record), /watch isn't running/, 'the only queued line is from before this exit');
+  assert.match(stopHook(), /watch isn't running/, 'no record to check');
+  assert.match(stopHook(path.join(root, 'missing.jsonl')), /watch isn't running/, 'a record that cannot be read');
+  // The same queued wake, but the watch exited a minute ago.
+  const wokeFile = path.join(home, 'projects', ALIAS, 'watch-woke.json');
+  fs.writeFileSync(wokeFile, JSON.stringify({ at: Date.now() - 60_000 }));
+  fs.writeFileSync(record, queueLine('enqueue', 58_000));
+  assert.match(stopHook(record), /watch isn't running/);
+});
+
+test('"watchWakeGraceSec": 0 in config.json turns that off: the lead is always sent back', async () => {
+  const record = path.join(root, 'session-d.jsonl');
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ watchWakeGraceSec: 0 }));
+  try {
+    await woken();
+    fs.writeFileSync(record, queueLine('enqueue'));
+    assert.match(stopHook(record), /watch isn't running/);
+  } finally { fs.rmSync(path.join(home, 'config.json'), { force: true }); }
 });

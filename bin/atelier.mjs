@@ -1556,6 +1556,8 @@ async function watchCmd() {
     if (once && out.length) {
       const team = (() => { try { return capacity.describe(alias); } catch { return ''; } })();
       if (team) console.log(team);
+      // For the Stop hook: this exit is about to wake the lead by itself (wakeOnItsWay).
+      writeJson(path.join(leadState(alias), 'watch-woke.json'), { at: Date.now() });
       console.log(`Act on this, then start the watch again: atelier watch ${alias} --once (in the background).`); process.exit(0); }
   }
 }
@@ -1606,6 +1608,42 @@ function siftNews(items, { now = Date.now(), windowMs, pushTold = 0, owner, requ
   const first = Math.min(...wakers.map(e => Date.parse(e.ts) || now));
   if (!wakers.some(e => owner(e.type)) && now - first < windowMs) return { lines: [], waiting: true, keep: [], pushTold };
   return { lines: shown, waiting: false, keep: [], pushTold };
+}
+
+// The watch has just exited with news, and that exit is about to wake the lead by itself, so the Stop hook has
+// nothing to add. Why: in a week of December 2026, 256 of the 278 "Your watch isn't running" blocks in lead sessions
+// came a median 3.6 s (at most 9.8 s) after the watch had printed news and exited while the lead was finishing its
+// message. Each sent the lead off to start a watch that the news, arriving next, made it start again. (The brief blamed
+// watches started from PowerShell; the transcripts show the check was right, just early: only 2 blocks followed a
+// fresh start.) It must be certain, since a lead let go with no watch and no wake coming hears nothing: the exit was
+// seconds ago, the session's own record shows a finished background command still queued for the lead and not yet
+// handed to it, and each exit excuses one stop only. Anything else, including a record that can't be read, sends the
+// lead back as before.
+// To turn it off: "watchWakeGraceSec": 0 in ~/.atelier/config.json.
+function wakeOnItsWay(alias, transcript) {
+  const sec = config().watchWakeGraceSec;
+  const graceMs = (typeof sec === 'number' && sec >= 0 ? sec : 20) * 1000;
+  const file = path.join(leadState(alias), 'watch-woke.json');
+  const woke = readJson(file, {});
+  if (woke.excused || !(Date.now() - woke.at < graceMs) || !transcript) return false;
+  // The end of the record is enough, and a lead's can be tens of MB.
+  let queued = 0;
+  try {
+    const size = fs.statSync(transcript).size, len = Math.min(size, 256 * 1024), buf = Buffer.alloc(len);
+    const fd = fs.openSync(transcript, 'r');
+    try { fs.readSync(fd, buf, 0, len, size - len); } finally { fs.closeSync(fd); }
+    for (const line of buf.toString('utf8').split('\n')) {
+      if (!line.includes('"queue-operation"')) continue;
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      if (e.type !== 'queue-operation' || !(Date.parse(e.timestamp) >= woke.at - 5000)) continue;
+      // enqueue: waiting for the lead. dequeue or remove: handed to it.
+      if (e.operation === 'enqueue' && /<task-notification>[\s\S]*<status>completed/.test(e.content || '')) queued++;
+      else if (e.operation === 'dequeue' || e.operation === 'remove') queued--;
+    }
+  } catch { return false; }
+  if (queued <= 0) return false;
+  writeJson(file, { ...woke, excused: true });
+  return true;
 }
 
 // A watch is running for this project: the lock's holder is alive.
@@ -1943,7 +1981,7 @@ function leadContext(alias) {
     `Phase: ${project.nextPhase(p)} · trust ${p.trust} · reporting ${project.dials(p).reporting} · autonomy ${p.autonomy || 'pr'}`,
     (d => `Spend today: $${d.spent} of the $${d.limit} daily budget (tasks $${d.tasks}, you $${d.lead}); default task budget $${budget.limits(alias).task}. Plan usage: ${limits.describe()}. Run \`atelier costs ${alias}\` before sizing tasks.`)(budget.today(alias)),
     `The owner approves these phases personally: ${project.dials(p).ownerGates.join(', ') || 'none'}; the others you approve via \`atelier gate ... request\`. Write everything the owner reads in a ${project.dials(p).summaryStyle} style.`,
-    'Start your watch now: run `atelier watch ' + alias + ' --once` as a background command (Bash with run_in_background, not the Monitor tool). It exits, and so wakes you, the moment the owner decides something, and within a few minutes of news from your team (several changes arrive as one batch); start it again each time it says so. It costs nothing while it waits and never expires.',
+    'Start your watch now: run `atelier watch ' + alias + ' --once` as a background command (Bash or PowerShell, with run_in_background; not the Monitor tool). It exits, and so wakes you, the moment the owner decides something, and within a few minutes of news from your team (several changes arrive as one batch); start it again each time it says so. It costs nothing while it waits and never expires.',
     p.github?.problem ? `WARNING: work is not reaching GitHub: ${p.github.problem}. Fix what you can (for example merge origin into the base branch); tell the owner if it needs their GitHub sign-in.` : '',
     decisions.charterTampered(alias, repo) ? 'WARNING: atelier/CHARTER.md changed since the owner approved it. Tell the owner immediately.' : '',
     p.charter ? 'The charter is approved: atelier/CHARTER.md.' : 'The charter is not approved yet: drafting it with the owner comes first.',
@@ -1971,7 +2009,10 @@ async function leadStopHook(alias) {
   if (input.transcript_path && !AGENT) fs.writeFileSync(path.join(project.dir(alias), 'lead-transcript.txt'), input.transcript_path);
   // Going idle with no watch running means the owner's answers reach nobody until a restart. The watch costs
   // nothing while it waits, so this holds even when the day's budget is spent.
-  if (!input.stop_hook_active && !watching(alias)) return console.log(JSON.stringify({ decision: 'block', reason: `Your watch isn't running, so the owner's answers and your team's news would not reach you. Start it now as a background command (Bash with run_in_background): atelier watch ${alias} --once. It costs nothing while it waits and wakes you when something arrives. Then stop.` }));
+  if (!input.stop_hook_active && !watching(alias)) {
+    if (wakeOnItsWay(alias, input.transcript_path)) return;
+    return console.log(JSON.stringify({ decision: 'block', reason: `Your watch isn't running, so the owner's answers and your team's news would not reach you. Start it now as a background command (Bash or PowerShell, with run_in_background): atelier watch ${alias} --once. It costs nothing while it waits and wakes you when something arrives. Then stop.` }));
+  }
   const day = budget.today(alias);
   if (day.over || limits.waitUntil()) return;
   const asked =!input.stop_hook_active && chatAsk(alias, input);
