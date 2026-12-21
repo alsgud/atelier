@@ -70,3 +70,6 @@ _2026-12-19 · A-36, 2026-12-20_
 
 ## R-23: Owner decisions are protected by both fixes, built in stages: (1) HTTPS on the phone plus passkey (Face ID) sign-in, (2) agents run under their own Windows account that cannot read the owner's secrets or write owner state, (3) Face ID on each risky approval (gates, merges, charter, criteria, asks that run a command). Plan: atelier/research/owner-action-protection.md.
 _2026-12-19 · A-38, owner 2026-12-20: Both, in stages_
+
+## R-24: Build work that has started is not cancelled: the lead salvages it, re-scopes it or lands what is good. Leads stay on the smart model, but choose the cheapest model that can do each small task or sub-agent themselves. A 3-day Sonnet lead trial runs on one quiet project.
+_2026-12-21 · A-68, owner 22 Dec_
