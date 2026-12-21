@@ -1,0 +1,173 @@
+// Lead rotation (lib/tick.mjs rotateLeads, lib/lead-activity.mjs contextTokens): between turns, a lead whose session
+// has grown past about 200k tokens, or one with news waiting after over an hour quiet and a session big enough that a
+// cold re-read costs more than a fresh start, is restarted fresh through the lead.restart path. Busy, held, just-woken,
+// small or newsless leads are left alone, and the off switches work. Runs in a throwaway ATELIER_HOME with a stand-in
+// lead (a sleeping node process) and fake transcripts; no agent ever starts.
+//   node --test test/lead-rotate.test.mjs
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-leadrotate-'));
+const HOME = process.env.ATELIER_HOME = path.join(root, 'home');
+process.env.ATELIER_NO_TICK = '1';
+process.env.ATELIER_CLAUDE_PROJECTS = path.join(root, 'no-usage');
+const ALIAS = 'rotatetest';
+const dir = path.join(HOME, 'projects', ALIAS);
+const transcript = path.join(root, 'lead.jsonl');
+const eventsFile = path.join(HOME, 'events.jsonl');
+const configFile = path.join(HOME, 'config.json');
+const children = [];
+let tick, leadNow;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const isAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const gone = async lead => { for (let i = 0; i < 50 && isAlive(lead.pid); i++) await sleep(100); return !isAlive(lead.pid); };
+const ago = m => new Date(Date.now() - m * 60_000);
+const leadEvents = () => (fs.existsSync(eventsFile) ? fs.readFileSync(eventsFile, 'utf8') : '').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(e => e.type === 'lead').map(e => e.msg);
+const answer = (tokens, at) => ({ type: 'assistant', timestamp: at.toISOString(), message: { content: [{ type: 'text', text: 'Re-armed.' }],
+  usage: { input_tokens: 5, cache_read_input_tokens: tokens - 1005, cache_creation_input_tokens: 1000, output_tokens: 40 } } });
+
+// A live stand-in lead whose last answer read `tokens`, written `min` minutes ago; `open` leaves its turn unfinished.
+function setup({ tokens, min = 10, open = false }) {
+  for (const f of ['lead-restarts.json', 'lead.restart', 'lead.held-until', 'lead.pid', 'lead-transcript.txt', 'watch-woke.json']) fs.rmSync(path.join(dir, f), { force: true });
+  fs.rmSync(eventsFile, { force: true });
+  const lead = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
+  children.push(lead);
+  fs.writeFileSync(path.join(dir, 'lead.pid'), String(lead.pid));
+  fs.utimesSync(path.join(dir, 'lead.pid'), ago(300), ago(300));
+  fs.writeFileSync(path.join(dir, 'lead-transcript.txt'), transcript);
+  const lines = [{ type: 'user', timestamp: ago(min + 1).toISOString(), message: { content: 'Start your shift.' } },
+    // A helper's answer later in the record must not count as the lead's own size.
+    answer(tokens, ago(min)), { ...answer(900_000, ago(min)), isSidechain: true }];
+  if (!open) lines.push({ type: 'system', subtype: 'turn_duration', timestamp: ago(min).toISOString() });
+  fs.writeFileSync(transcript, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+  fs.utimesSync(transcript, ago(min), ago(min));
+  return lead;
+}
+const news = (min, type = 'done', id = ALIAS) => fs.appendFileSync(eventsFile, JSON.stringify({ ts: ago(min).toISOString(), id, type, msg: 'news' }) + '\n');
+const rotated = () => fs.existsSync(path.join(dir, 'lead.restart'));
+
+before(async () => {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.join(HOME, 'board'));
+  fs.mkdirSync(path.join(HOME, 'runs'), { recursive: true });
+  fs.writeFileSync(path.join(HOME, 'projects', `${ALIAS}.json`), JSON.stringify({ alias: ALIAS, repo: root }));
+  fs.writeFileSync(path.join(dir, 'lead.wanted'), '');
+  tick = await import('../lib/tick.mjs');
+  leadNow = await import('../lib/lead-activity.mjs');
+});
+beforeEach(() => fs.rmSync(configFile, { force: true }));
+after(() => {
+  for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('the session size is the last answer\'s input, cached or not, and 0 without a record', () => {
+  setup({ tokens: 123_456 });
+  assert.equal(leadNow.contextTokens(transcript), 123_456);
+  assert.equal(leadNow.contextTokens(path.join(root, 'missing.jsonl')), 0);
+});
+
+test('a big session is restarted fresh once the lead is quiet, and counts as a restart', async () => {
+  const lead = setup({ tokens: 230_000, min: 5 });
+  const changes = [];
+  tick.rotateLeads(changes);
+  assert.ok(rotated(), 'the restart flag is written so the lead\'s loop starts a fresh session');
+  assert.ok(await gone(lead), 'the old session is ended');
+  assert.match(leadEvents().at(-1), /restarted fresh between turns: its session had grown to 230k tokens/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'lead-restarts.json'), 'utf8')).length, 1);
+  assert.deepEqual(changes, [`${ALIAS}: lead rotated to a fresh session`]);
+});
+
+test('a big session is left alone while the lead is mid-turn or has only just finished one', () => {
+  setup({ tokens: 230_000, min: 5, open: true });
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'mid-turn');
+  setup({ tokens: 230_000, min: 1 });
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'just finished');
+});
+
+test('a lead its watch has just handed news to is left alone', () => {
+  setup({ tokens: 230_000, min: 5 });
+  fs.writeFileSync(path.join(dir, 'watch-woke.json'), JSON.stringify({ at: Date.now() }));
+  tick.rotateLeads();
+  assert.ok(!rotated());
+});
+
+test('a big session past 3 restarts this hour, or while the plan is held, is left alone', () => {
+  setup({ tokens: 230_000, min: 5 });
+  fs.writeFileSync(path.join(dir, 'lead-restarts.json'), JSON.stringify([1, 2, 3].map(m => ago(m * 10).toISOString())));
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'restart cap');
+  setup({ tokens: 230_000, min: 5 });
+  tick.rotateLeads([], { planUntil: Date.now() + 3_600_000 });
+  assert.ok(!rotated(), 'plan held');
+});
+
+test('news after over an hour quiet restarts a mid-size session fresh, not a small one', async () => {
+  const lead = setup({ tokens: 150_000, min: 90 });
+  news(1);
+  tick.rotateLeads();
+  assert.ok(rotated());
+  assert.ok(await gone(lead));
+  assert.match(leadEvents().at(-1), /news \(rotatetest done\) came after 90 min quiet/);
+  setup({ tokens: 80_000, min: 90 });
+  news(1);
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'a small session costs no more to re-read than a fresh start');
+});
+
+test('a quiet lead with no news, news from before it last spoke, or under an hour quiet is left alone', () => {
+  setup({ tokens: 150_000, min: 90 });
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'no news');
+  setup({ tokens: 150_000, min: 90 });
+  news(100);
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'old news');
+  setup({ tokens: 150_000, min: 30 });
+  news(1);
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'under an hour');
+});
+
+test('news that has settled by itself is no reason to rotate', () => {
+  setup({ tokens: 150_000, min: 90 });
+  fs.writeFileSync(path.join(HOME, 'board', 'rt01.md'), `---\nid: rt01\nproject: ${ALIAS}\nstatus: running\ntitle: x\n---\n`);
+  news(1, 'needs-lead', 'rt01');
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'resumed since');
+  setup({ tokens: 150_000, min: 90 });
+  fs.writeFileSync(path.join(HOME, 'board', 'rt01.md'), `---\nid: rt01\nproject: ${ALIAS}\nstatus: paused\ntitle: x\n---\n`);
+  news(1, 'needs-lead', 'rt01');
+  tick.rotateLeads();
+  assert.ok(rotated(), 'still paused');
+  fs.rmSync(path.join(HOME, 'board', 'rt01.md'));
+});
+
+test('"leadRotateTokens": 0 turns rotation off; "leadRotateIdleMin": 0 turns off only the idle half', () => {
+  fs.writeFileSync(configFile, JSON.stringify({ leadRotateTokens: 0 }));
+  setup({ tokens: 230_000, min: 5 });
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'all off');
+  fs.writeFileSync(configFile, JSON.stringify({ leadRotateIdleMin: 0 }));
+  setup({ tokens: 150_000, min: 90 });
+  news(1);
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'idle half off');
+  setup({ tokens: 230_000, min: 5 });
+  tick.rotateLeads();
+  assert.ok(rotated(), 'size half still on');
+});
+
+test('a lower "leadRotateTokens" rotates sooner', () => {
+  fs.writeFileSync(configFile, JSON.stringify({ leadRotateTokens: 100_000 }));
+  setup({ tokens: 120_000, min: 5 });
+  tick.rotateLeads();
+  assert.ok(rotated());
+});
