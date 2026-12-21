@@ -21,7 +21,16 @@ test('without a team model, roles keep their defaults and rounds the global time
   project.init('opt', { roster: 'team', trust: 'strict' });
   assert.equal(project.teamModel('opt'), null);
   assert.equal(project.roundMs('opt', config()), config().iterationTimeoutMin * 60_000);
-  assert.equal(flag(runner.claudeArgs({ id: 't1', project: 'opt', role: 'frontend' }, root, '#1', config()), '--model'), undefined);
+  // No team model: the role's default, never claude's own default (Fable).
+  assert.equal(flag(runner.claudeArgs({ id: 't1', project: 'opt', role: 'frontend' }, root, '#1', config()), '--model'), 'opus');
+  assert.equal(flag(runner.claudeArgs({ id: 't1', project: 'opt', role: 'backend' }, root, '#1', config()), '--model'), 'sonnet');
+  assert.equal(flag(runner.claudeArgs({ id: 't1', project: 'opt', role: 'game-designer' }, root, '#1', config()), '--model'), 'claude-opus-5-5', 'unlisted role: the pinned default');
+  assert.equal(flag(runner.claudeArgs({ id: 't1' }, root, '#1', config()), '--model'), 'claude-opus-5-5', 'no project, no role');
+});
+
+test('agents load only the toolkit MCP servers unless the task asks for connectors', () => {
+  assert.ok(runner.claudeArgs({ id: 't1', role: 'builder' }, root, '#1', config()).includes('--strict-mcp-config'));
+  assert.ok(!runner.claudeArgs({ id: 't1', role: 'designer', tools: 'connectors' }, root, '#1', config()).includes('--strict-mcp-config'));
 });
 
 test('a team model reaches every launch, and a task or role model still wins', () => {
