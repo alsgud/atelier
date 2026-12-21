@@ -24,10 +24,8 @@ test('a Fable limit moves Fable agents to Opus 5.5 until the reset, and nothing 
   assert.equal(models.effective('claude-fable-5-2', NOW), 'claude-opus-5-5');
   assert.equal(models.effective('claude-opus-5-5', NOW), 'claude-opus-5-5');
   assert.equal(models.effective('sonnet', NOW), 'sonnet');
-  assert.equal(models.effective('claude-fable-5-2', new Date(2026, 11, 22, 3, 0).getTime()), 'claude-fable-5-2', 'back once it resets');
-  // swapArgs reads the real clock, so for it re-record the same limit as still running now.
-  models.noteLimit(MSG, { resetsAt: Date.now() / 1000 + 3600 });
   assert.deepEqual(models.swapArgs(args).slice(1, 3), ['--model', 'claude-opus-5-5']);
+  assert.equal(models.effective('claude-fable-5-2', new Date(2026, 11, 22, 3, 0).getTime()), 'claude-fable-5-2', 'back once it resets');
 });
 
 test('the API reset time wins, and modelFallback can name another stand-in or turn it off', () => {
