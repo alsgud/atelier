@@ -73,11 +73,15 @@ const planWords = (plan, pace) => {
     // Claude reports no 5-hour window on this plan: Atelier measures it, and it rolls rather than resets.
     const rest = x.measured ? `${mid}Measured by Atelier: $${Math.round(x.spent)} of $${x.window} in the last 5 hours. It rolls, so room comes back as older work drops out.` : `${mid}Resets ${when(x.resetsAt)}.`;
     const p = weekPace(x), paceWords = !p ? '' : ` At an even pace you'd be at ${p.at}% by now${p.projected != null ? `; at this rate the week ends near ${p.projected}%` : ''}.`;
-    return { used, rest: rest + paceWords, line: `${name}: ${used}. ${rest}${paceWords}`, brief: x.measured ? `${name} ${x.used}% · last 5 hours` : `${name} ${x.used}%${p ? ` · pace ${p.at}%` : ''} · resets ${when(x.resetsAt)}` };
+    return { used, rest: rest + paceWords, line: `${name}: ${used}. ${rest}${paceWords}`, brief: x.measured ? `${name} ${x.used}% · last 5 hours` : `${name} ${x.used}%${p ? ` · ${evenWords(p)}` : ''} · resets ${when(x.resetsAt)}` };
   };
+  // A bare "pace 70%" read as plan used or plan left (F-38): the short forms say what the figure is, the usage
+  // expected by now if the week were spread evenly ("70% expected by now"; the phone's top bar drops "by now" to fit
+  // one line). The full sentence, with "at an even pace", stays on hover and in Settings.
+  const evenWords = p => `${p.at}% expected by now`;
   // Only the week is shown (the owner's call, 19 Dec): the 5-hour pause still works, out of sight.
   const five = null, week = one('Week', plan?.sevenDay, Number(pace?.sevenDay) || 0, resetAt);
-  const short = [week && `week ${plan.sevenDay.used}%${weekPace(plan.sevenDay) ? ` (pace ${weekPace(plan.sevenDay).at}%)` : ''}`].filter(Boolean);
+  const short = [week && `week ${plan.sevenDay.used}%${weekPace(plan.sevenDay) ? ` · ${weekPace(plan.sevenDay).at}% expected` : ''}`].filter(Boolean);
   return { five, week, short, lines: [week].filter(Boolean).map(x => x.line) };
 };
 // How far through the week we are, as a percentage: where usage would be if it were spread evenly. And where the
@@ -441,8 +445,9 @@ function renderChrome() {
   const now = C ? { waiting: C.waiting, needs: C.needsNow, working: C.working } : {};
   const aria = c => (cur === c ? ' aria-current="page"' : '');
   const inboxLabel = k ? `Inbox, ${now.waiting} waiting${now.needs ? `, ${now.needs} need${now.needs === 1 ? 's' : ''} you now` : ''}` : 'Inbox';
-  const pw = a => C?.projects[a]?.waiting || 0;
-  // Next to each project: agents working there, the same figure as the Office's, so the rows add up to it.
+  // Next to each project: how many items wait on you there (the inventory's line, F-35), red when one needs you now,
+  // so the rows add up to the Inbox's figure. Who is working there is said only where it is labelled (Office, project page).
+  const pw = a => C?.projects[a]?.waiting || 0, pn = a => C?.projects[a]?.needsNow || 0;
   const pk = a => C?.projects[a]?.working || 0;
   const plan = C?.plan?.sevenDay, pw4 = planWords(C?.plan, state?.pace);
   const atLimit = C?.atLimit || [];
@@ -458,7 +463,7 @@ function renderChrome() {
     </nav>
     <nav class="nav" aria-label="Projects">
       <a class="nav-item" href="#/projects"${aria('projects')}>${I('projects')}Projects</a>
-      ${P.map(p => `<a class="nav-item" href="#/p/${esc(p.alias)}/overview"${aria(p.alias)} aria-label="${esc(p.alias)}${n(pk(p.alias)) && `, ${pk(p.alias)} working`}${n(pw(p.alias)) && `, ${pw(p.alias)} waiting in the Inbox`}, lead ${p.lead?.running ? 'on' : 'off'}"><span class="dot${p.lead?.running ? ' dot-active' : ''}" role="img" aria-label="${p.lead?.running ? 'Lead on' : 'Lead off'}"></span>${esc(p.alias)}<span class="count is-active">${n(pk(p.alias))}</span></a>`).join('')}
+      ${P.map(p => `<a class="nav-item" href="#/p/${esc(p.alias)}/overview"${aria(p.alias)} aria-label="${esc(p.alias)}${n(pk(p.alias)) && `, ${pk(p.alias)} working`}${n(pw(p.alias)) && `, ${pw(p.alias)} waiting in the Inbox`}, lead ${p.lead?.running ? 'on' : 'off'}"><span class="dot${p.lead?.running ? ' dot-active' : ''}" role="img" aria-label="${p.lead?.running ? 'Lead on' : 'Lead off'}"></span>${esc(p.alias)}<span class="count${pn(p.alias) ? ' is-needs' : ''}" data-count="waiting">${n(pw(p.alias))}</span></a>`).join('')}
       <a class="nav-item" href="#/new"${aria('new')}>${I('plus')}New project</a>
     </nav>
     <div class="sidebar-foot">
@@ -479,7 +484,7 @@ function renderChrome() {
     <a class="push" href="#/settings" aria-label="Settings${k && plan ? `, plan ${plan.used}% used` : ''}${k ? `, ${spent} spent today` : ''}"${aria('settings')}>${I('settings')}</a>`;
   $('top').innerHTML = `
     <a class="brand" href="#/inbox" aria-label="Atelier, Inbox">${lockup(20)}</a>
-    <a class="spend" href="#/settings" aria-label="Spent today on all projects ${k ? spent : 'not known yet'}.${k && pw4.lines.length ? ` Claude plan: ${pw4.lines.join(' ')}` : ''} Plan settings"><span class="spend-l">Today, all projects<b class="num">${spent}</b></span>${k && pw4.short.length ? `<span class="spend-p num">Plan used: ${pw4.short.map(x => `<span class="nw">${esc(x)}</span>`).join(', ')}</span>` : ''}</a>
+    <a class="spend" href="#/settings" aria-label="Spent today on all projects ${k ? spent : 'not known yet'}.${k && pw4.lines.length ? ` Claude plan: ${pw4.lines.join(' ')}` : ''} Plan settings"><span class="spend-l">Today, all projects<b class="num">${spent}</b></span>${k && pw4.short.length ? `<span class="spend-p num" title="${esc(pw4.lines.join(' '))}">Plan used: ${pw4.short.map(x => `<span class="nw">${esc(x)}</span>`).join(', ')}</span>` : ''}</a>
     <a class="gear" href="#/settings" aria-label="Settings">${I('settings')}</a>`;
   const tabIs = t => ((t === 'projects' ? ['projects', 'new', 't', ...P.map(p => p.alias)] : t === 'activity' ? ['activity', 'effectiveness'] : [t]).includes(cur) ? ' aria-current="page"' : '');
   $('tabs').innerHTML = `
@@ -3271,10 +3276,19 @@ const Project = (() => {
   };
 
   // ── Needs you here: the project's Inbox items, each opening the Inbox at that item ──
-  const needs = (S, own) => !own.length ? '<div data-r="needs" hidden></div>' : `<section class="p-sec" aria-labelledby="needs-h" data-r="needs">
-      <h2 class="p-h" id="needs-h">${S.needsNow ? 'Needs you now' : 'When you have a minute'} <span class="n${S.needsNow ? ' is-needs' : ''}">${S.waiting}</span></h2>
-      <div class="p-rows">${own.map(q => { const d = Inbox.describe(q), w = q.needs ? 'Needs you now' : 'Waiting';
-        return `<a class="p-row" href="#/inbox/${encodeURIComponent(q.key)}" aria-label="${esc(`${d.title}. ${w}, ${d.kind}${q.at ? `, ${longAgo(q.at)}` : ''}`)}">${dot(q.needs ? 'needs' : '', w)}<span class="t"><b>${esc(d.title)}</b><span class="s">${esc(d.kind)}</span></span><span class="m num">${esc(longAgo(q.at))}</span></a>`; }).join('')}</div></section>`;
+  // Two groups under the Inbox's own headings (F-32): each heading's number is the summary's figure for exactly the
+  // rows under it, needsNow for "Needs you now" and the rest of waiting for "When you have a minute".
+  const needRow = q => { const d = Inbox.describe(q), w = q.needs ? 'Needs you now' : 'Waiting';
+    return `<a class="p-row" href="#/inbox/${encodeURIComponent(q.key)}" aria-label="${esc(`${d.title}. ${w}, ${d.kind}${q.at ? `, ${longAgo(q.at)}` : ''}`)}">${dot(q.needs ? 'needs' : '', w)}<span class="t"><b>${esc(d.title)}</b><span class="s">${esc(d.kind)}</span></span><span class="m num">${esc(longAgo(q.at))}</span></a>`; };
+  const needs = (S, own) => {
+    if (!own.length) return '<div data-r="needs" hidden></div>';
+    const now = own.filter(q => q.needs), later = own.filter(q => !q.needs), first = now.length ? 'needs-h' : 'later-h';
+    return `<section class="p-sec" aria-labelledby="${first}" data-r="needs">
+      ${now.length ? `<h2 class="p-h" id="needs-h">Needs you now <span class="n is-needs" data-count="needs-now">${S.needsNow}</span></h2>
+      <div class="p-rows">${now.map(needRow).join('')}</div>` : ''}
+      ${later.length ? `<h2 class="p-h${now.length ? ' p-h-next' : ''}" id="later-h">When you have a minute <span class="n" data-count="later">${Math.max(0, S.waiting - S.needsNow)}</span></h2>
+      <div class="p-rows">${later.map(needRow).join('')}</div>` : ''}</section>`;
+  };
 
   // ── In progress: a card per task, the Office's window as its glyph and the five stages under it ──
   function taskView(p, t) {
@@ -3379,7 +3393,14 @@ const Project = (() => {
     const live = p.criteria.filter(c => !['draft', 'retired', 'rejected'].includes(c.status));
     const mine = live.filter(c => (c.level || (c.kind === 'owner' ? 'owner' : 'team')) === 'owner');
     const checks = live.filter(c => !mine.includes(c));
-    if (!mine.length && !checks.length) return empty('Outcomes', 'No outcomes yet', 'The lead drafts them with the spec. You approve each one in the Inbox.');
+    // Drafts waiting for the owner's OK were dropped here, so the tab said "No outcomes yet" while one waited (F-36).
+    // They're listed first, plainly labelled, each opening its Inbox item (a single draft, or the batch it's in).
+    const inboxOf = c => (state?.queue || []).find(q => q.project === p.alias && !Inbox.isHidden(q.key)
+      && ((q.kind === 'criterion' && q.id === c.id) || (q.kind === 'criteria' && String(q.id).split(',').includes(c.id))));
+    const drafts = p.criteria.filter(c => c.status === 'draft' && inboxOf(c));
+    const draftList = !drafts.length ? '' : `<h3 class="p-h3">Waiting for your approval <span class="n">${drafts.length}</span></h3>
+      <ul class="p-outs">${drafts.map(c => `<li data-met="false"><span class="p-ok" role="img" aria-label="Draft"></span><span class="t"><b>${esc(c.statement)}</b><span class="s">Drafted by the lead, not yet yours · <a class="link" href="#/inbox/${encodeURIComponent(inboxOf(c).key)}">Approve it in the Inbox</a></span></span></li>`).join('')}</ul>`;
+    if (!mine.length && !checks.length && !drafts.length) return empty('Outcomes', 'No outcomes yet', 'The lead drafts them with the spec. You approve each one in the Inbox.');
     const met = c => c.status === 'pass' || c.status === 'accepted';
     const last = c => (c.history || []).at(-1) || {};
     const building = c => p.tasks.find(t => ['running', 'review', 'needs-you', 'queued'].includes(t.status) && String(t.criteria || '').toUpperCase().split(/[\s,;]+/).includes(c.id));
@@ -3395,7 +3416,8 @@ const Project = (() => {
     const order = list => [...list.filter(c => c.status === 'fail'), ...list.filter(c => !met(c) && c.status !== 'fail'), ...list.filter(met)];
     return `<section class="p-sec"><h2 class="p-h">Outcomes <span class="n">${S.outcomes.met} of ${S.outcomes.of} met</span></h2>
       <p class="p-quiet">What the project must do to be finished, in the charter’s words.</p>
-      ${mine.length ? `<ul class="p-outs">${mine.map(c => row(c, 'Met', 'Not met yet')).join('')}</ul>` : '<p class="p-quiet">No outcomes of yours yet. The lead drafts them with the spec.</p>'}
+      ${draftList}
+      ${mine.length ? `${drafts.length ? `<h3 class="p-h3">Approved <span class="n">${mine.length}</span></h3>` : ''}<ul class="p-outs">${mine.map(c => row(c, 'Met', 'Not met yet')).join('')}</ul>` : drafts.length ? '' : '<p class="p-quiet">No outcomes of yours yet. The lead drafts them with the spec.</p>'}
       ${checks.length ? `<details class="details p-doc" data-key="checks"><summary><span class="t"><b>Team checks</b><span class="s num">${S.checks.passing} of ${S.checks.of} passing · the tests behind the outcomes</span></span>${I('chevron-down')}</summary><div class="details-body">
         <ul class="p-outs">${order(checks).map(c => row(c, 'Passing', 'Not passing')).join('')}</ul></div></details>` : ''}</section>`;
   }

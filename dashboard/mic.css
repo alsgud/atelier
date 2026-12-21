@@ -27,4 +27,6 @@ textarea.has-mic { padding-right: 40px; }
 textarea.is-dictating { outline: 2px solid color-mix(in srgb, var(--needs, #c2372b) 55%, transparent); outline-offset: 1px; }
 textarea:disabled + .mic { display: none; }
 @media (max-width: 767px) { .mic { width: 36px; height: 36px; } textarea.has-mic { padding-right: 48px; } }
+/* Drawn at 36 so it sits inside a one-line box; a finger gets the full 44 (F-34). */
+@media (max-width: 767px) { .mic::before { content: ""; position: absolute; inset: calc((36px - var(--size-control-lg, 44px)) / 2); border-radius: inherit; } }
 [data-motion="reduce"] .mic { transition: none; animation: none !important; }

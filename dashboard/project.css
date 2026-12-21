@@ -86,6 +86,7 @@
 .p-h { margin: 0; display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-base); line-height: var(--leading-base); font-weight: var(--weight-semibold); }
 .p-h .n { color: var(--text-3); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
 .p-h .n.is-needs { color: var(--needs); }
+.p-h-next { margin-top: var(--space-3); }
 .p-quiet { margin: 0; color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .p-more { justify-self: start; font-size: var(--text-sm); line-height: var(--leading-sm); display: inline-flex; align-items: center; min-height: 28px; }
 

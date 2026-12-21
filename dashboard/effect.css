@@ -38,5 +38,6 @@
   .eff-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "l v" "s t"; row-gap: var(--space-1); padding: var(--space-2) 0; }
   .eff-l { grid-area: l; } .eff-v { grid-area: v; } .eff-spark { grid-area: s; } .eff-tr { grid-area: t; text-align: right; }
   .eff-moves .eff-cols { grid-template-columns: 1fr; }
-  .act-eff { margin-left: 0; }
+  .act-eff { margin-left: 0; height: var(--size-control-lg); }
+  .eff-raw summary { min-height: var(--size-control-lg); padding-block: calc((var(--size-control-lg) - 1lh) / 2); } /* 44 px to a finger (F-34) */
 }

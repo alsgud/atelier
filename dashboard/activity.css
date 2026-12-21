@@ -52,7 +52,7 @@ a.act-row:hover { background: var(--surface-hover); }
   .act-row { grid-template-columns: 40px var(--size-dot) minmax(0, 1fr); min-height: 60px; }
   .act-raw { margin-left: calc(40px + var(--size-dot) + 3 * var(--space-3)); }
   .act-raw { margin-top: calc(-1 * var(--space-4)); }
-  .act-raw summary { min-height: 44px; }
+  .act-raw summary { min-height: var(--size-control-lg); position: relative; } /* above the row it hangs under, or that row takes its top (F-34) */
   .acts .hf-head .hf-live[data-live] { display: none; }
   .acts .hf-head .back { order: 1; }
   .acts .hf-head h1 { order: 2; flex-basis: auto; }
