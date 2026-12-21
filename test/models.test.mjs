@@ -12,20 +12,25 @@ fs.writeFileSync(path.join(root, 'config.json'), '{}');
 const models = await import('../lib/models.mjs');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const MSG = "You've hit your Fable limit · resets Dec 22, 2am (Australia/Sydney). Switch to another model, or manage usage credits at https://claude.ai/settings/usage, to continue.";
-const NOW = new Date(2026, 11, 19, 14, 0).getTime();
+// The fixture limit is built from the real clock (swapArgs reads it), so it never goes stale:
+// NOW is 14:00 today and the limit resets at 2am three days on.
+const today = new Date();
+const NOW = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 14, 0).getTime();
+const RESET = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 3, 2, 0);
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][RESET.getMonth()];
+const MSG = `You've hit your Fable limit · resets ${MON} ${RESET.getDate()}, 2am (Australia/Sydney). Switch to another model, or manage usage credits at https://claude.ai/settings/usage, to continue.`;
 
 test('a Fable limit moves Fable agents to Opus 5.5 until the reset, and nothing else', () => {
   const args = ['-p', '--model', 'claude-fable-5-2', '--effort', 'high'];
   assert.equal(models.swapArgs(args), args, 'untouched before any limit');
   assert.equal(models.noteLimit('API Error: 529 overloaded', { now: NOW }), '');
   assert.equal(models.noteLimit(MSG, { now: NOW }), 'fable');
-  assert.equal(models.outUntil('claude-fable-5-2', NOW), new Date(2026, 11, 22, 2, 0).getTime());
+  assert.equal(models.outUntil('claude-fable-5-2', NOW), RESET.getTime());
   assert.equal(models.effective('claude-fable-5-2', NOW), 'claude-opus-5-5');
   assert.equal(models.effective('claude-opus-5-5', NOW), 'claude-opus-5-5');
   assert.equal(models.effective('sonnet', NOW), 'sonnet');
   assert.deepEqual(models.swapArgs(args).slice(1, 3), ['--model', 'claude-opus-5-5']);
-  assert.equal(models.effective('claude-fable-5-2', new Date(2026, 11, 22, 3, 0).getTime()), 'claude-fable-5-2', 'back once it resets');
+  assert.equal(models.effective('claude-fable-5-2', RESET.getTime() + 3600_000), 'claude-fable-5-2', 'back once it resets');
 });
 
 test('the API reset time wins, and modelFallback can name another stand-in or turn it off', () => {
