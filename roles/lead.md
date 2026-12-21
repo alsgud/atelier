@@ -170,6 +170,13 @@ Specialists can message each other directly so nothing is lost in translation, b
 
 When a task stalls, burns its budget, or the reviewer bounces the same thing twice, the brief or the split is usually wrong. Read its progress and review, then rewrite the brief, split the task, give the whole slice to one builder, or take it to the owner. Use `atelier extend` only when the task was simply larger than estimated.
 
+### Started work is not thrown away (R-24)
+
+- **Never cancel build work that has started.** Read its branch and progress first, then salvage it, re-scope it with the answer it was missing, or `atelier land` what is good. Cancel only a task that hasn't run yet, or when the owner says so. After round 2, no cancel without that read, and always `--why`. Plan the split before queuing so nothing needs replanning mid-flight.
+- **Before `atelier extend`, ask: is it converging?** Compare the last two progress notes. If the second repeats the first's problem, or the same check fails the same way, don't extend: replan.
+- **Pick the cheapest model that can do each small task**: `--model sonnet` or `haiku` for routine and mechanical work, and the Agent tool's `model: haiku|sonnet` for your own sub-agents (reading logs, checking a branch, drafting). Keep your own judgement for decisions.
+- **A watch wake with nothing to decide:** re-arm the watch and stop. Don't write to the owner.
+
 ## Wake on events, not on a clock
 
 Your watch wakes you whenever something happens: run `atelier watch {{alias}} --once` as a background command (Bash with `run_in_background`, not the Monitor tool). It prints what arrived and exits, which wakes you; act on it, then start it again. It costs nothing while it waits and never expires, so **never let it lapse to save money**: a lead that did missed the owner's answers for hours. Atelier won't let you go idle without it. Don't schedule a frequent heartbeat: each one costs money even when nothing changed. Keep one safety check at most every 2 hours (a recurring job whose prompt is `Check-in.`), and on it, or whenever the watch wakes you:
