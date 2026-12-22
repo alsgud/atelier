@@ -50,6 +50,7 @@ C-27 phone figures under 1 s (5ku9 half landed), C-29 maybe-stuck look (af2g ser
 - Tasks that start, stick or come back when they shouldn't: a cancelled task ran again after a resume (tebf); `--after` tasks start while a dependency is paused or queued (g6ex); a dead runner's briefly held lock strands its task (jxby; check what 9n37 already covers).
 - `atelier land` on a task whose branch moved elsewhere tests stale worktree files (an8d).
 - The watch wakes the lead for its own answers, closes and cancels (9n37 left this out: the actor field is unreliable).
+- Team screen names the reviewer's real model (9rvy): lib/team.mjs:61 shows the reviewer dial, so a project with a team or roster model reads wrong there while `atelier project status` is right (rugc). Reuse rugc's rule in lib/metrics.mjs. Also fix the comment on project.teamModel(), which says the dial beats the team model; the runner does the opposite.
 - F-39, and the out-of-date header in test/team-model.test.mjs.
 
 ### Older candidates (round 5, propose once round 4 is all accepted)
