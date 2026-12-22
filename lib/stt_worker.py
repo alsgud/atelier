@@ -25,8 +25,9 @@ def out(obj):
 
 def main():
     # "" (the default): the int8 model if it is in the cache, else full size. "none": full size.
-    # int8 loads in a few seconds instead of one to two minutes on a busy PC and runs about twice as fast; on
-    # 73 LibriSpeech clips, with the quiet added below, it got 3.9% of words wrong against 3.8% (23 Dec 2026).
+    # int8 loads in a few seconds instead of one to two minutes on a busy PC. It is somewhat quicker on short
+    # clips and no faster on long pieces. On 73 LibriSpeech clips (with the quiet added below) it took 348 ms a
+    # clip against 484 ms and got 3.9% of words wrong against 3.8% (23 Dec 2026).
     want = os.environ.get("ATELIER_STT_QUANT") or ""
     choices = ["int8", None] if not want else [None if want in ("none", "fp32") else want]
     try:

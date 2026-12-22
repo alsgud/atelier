@@ -1,7 +1,8 @@
 // Dictation keeps up (owner, 23 Dec 2026: "very, very slow and delayed"). Covers lib/stt.mjs's queue with a
 // stand-in worker (final pieces go first, out-of-date guesses are dropped, a dead worker is said so) and the
 // dashboard's Mic block run against a tiny fake page: the box says when speech is loading or has failed, long
-// talk is cut at a breath, and a focused box loads the model early. No Python, model or browser needed.
+// talk is cut at a breath without stopping a "no wait, …" from reaching back over the cut, and a focused box
+// loads the model early. No Python, model or browser needed.
 //   node --test test/stt.test.mjs
 import { test, after } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -40,6 +41,12 @@ function standIn() {
 }
 const piece = n => Buffer.alloc(3200, n);
 const audio = s => Buffer.from(s.pcm, 'base64')[0];
+// What the page's Mic sends for a piece that carries on a sentence.
+function packed(words, pcm) {
+  const text = Buffer.from(words), head = Buffer.alloc(8);
+  head.write('ATLB'); head.writeUInt32LE(text.length, 4);
+  return Buffer.concat([head, text, Buffer.alloc(text.length & 1), pcm]);
+}
 
 test('the final piece goes ahead of guesses, and an out-of-date guess is dropped', async () => {
   stt.stop();
@@ -70,6 +77,16 @@ test('final pieces are never dropped', async () => {
   await tick(); await tick();
   for (const text of ['A.', 'B.', 'C.']) await w.answer(text);
   assert.deepEqual((await Promise.all(all)).map(r => r.text), ['A.', 'B.', 'C.']);
+});
+
+test('a final piece is tidied together with the sentence it carries on', async () => {
+  stt.stop();
+  const w = standIn();
+  const got = stt.transcribe(packed('Then send the report to John.', piece(1)), { final: true });
+  await tick(); await tick();
+  assert.equal(w.sent[0].pcm, piece(1).toString('base64'), 'the worker gets the sound alone');
+  await w.answer('No wait, send it to Sarah.');
+  assert.deepEqual(await got, { text: 'Then send it to Sarah.', raw: 'No wait, send it to Sarah.' });
 });
 
 test('a worker that dies fails what was waiting, in plain words, and the next press starts another', async () => {
@@ -165,10 +182,11 @@ function page(routes, { used = false } = {}) {
     },
     navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
-    fetch: async url => {
+    TextEncoder,
+    fetch: async (url, o) => {
       const q = url.slice('/api/stt'.length);
       seen.calls.push(q);
-      const body = await (typeof routes[q] === 'function' ? routes[q]() : routes[q]);
+      const body = await (typeof routes[q] === 'function' ? routes[q](o.body) : routes[q]);
       return { ok: !body.error, status: body.error ? 503 : 200, json: async () => body };
     },
     toast: m => seen.toasts.push(m), I: () => '', performance: { now: () => now },
@@ -242,6 +260,47 @@ test('talk with no pause at all is still cut, at 15 s', async () => {
   assert.ok(!p.seen.calls.includes('?final'));
   await p.hear(1, true);
   assert.ok(p.seen.calls.includes('?final'));
+});
+
+// The page and lib/stt.mjs together: the stand-in worker "hears" the next of `heard` for each final piece.
+async function dictate(heard, talk) {
+  stt.stop();
+  const w = standIn();
+  const p = page({
+    ...fine,
+    '?final': async body => {
+      const got = stt.transcribe(Buffer.from(body), { final: true });
+      await tick(); await tick();
+      await w.answer(heard.shift());
+      return got;
+    },
+  });
+  await p.press();
+  await talk(p);
+  await p.press();
+  for (let i = 0; i < 10; i++) await tick();
+  return p.ta.value;
+}
+
+test('a change of mind after a breath still replaces what it corrects', async () => {
+  const text = await dictate(['Fix the menu. Then send the report to John.', 'No wait, send it to Sarah.'], async p => {
+    await p.hear(8.5, true); await p.hear(0.4, false); await p.hear(1.5, true);
+  });
+  assert.equal(text, 'Fix the menu. Then send it to Sarah.');
+});
+
+test('a sentence cut twice is still one sentence, and capitals are not added where it was cut', async () => {
+  const text = await dictate(['make the header', 'red and', 'the footer blue.'], async p => {
+    await p.hear(15.2, true); await p.hear(15.2, true); await p.hear(1, true);
+  });
+  assert.equal(text, 'Make the header red and the footer blue.');
+});
+
+test('a real pause ends what a correction can reach', async () => {
+  const text = await dictate(['Send the report to John.', 'No wait, send it to Sarah.'], async p => {
+    await p.hear(8.5, true); await p.hear(1.2, false); await p.hear(1.5, true);
+  });
+  assert.equal(text, 'Send the report to John. Send it to Sarah.');
 });
 
 test('a focused box loads the model early, only on a device that has dictated before', async () => {

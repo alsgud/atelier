@@ -4559,6 +4559,8 @@ addEventListener('resize', () => { if ($('toasts')?.firstChild) placeToasts(); }
 const Mic = (() => {
   // A piece is re-read whole for every guess, so a long one makes both the guesses and the last words slow
   // (25 s of talk took 1.6-2.6 s to finish, 23 Dec 2026). After LONG_S a breath is enough to end it.
+  // Only a PAUSE_MS pause ends what a "no wait, …" can reach back to: a piece cut at a breath or at MAX_S is
+  // tidied again together with the one it continues (people take a breath just before changing their mind).
   const SR = 16000, PAUSE_MS = 900, LONG_S = 8, BREATH_MS = 300, MAX_S = 15;
   let cur = null;
   const coarse = matchMedia('(pointer: coarse)');
@@ -4635,7 +4637,16 @@ const Mic = (() => {
     if (!r.ok || j.error) throw new Error(j.error || 'Speech to text failed. Press the mic to try again.');
     return j;
   }
-  const send = (pcm, final) => call(final ? '?final' : '', pcm.buffer);
+  // before: the words already heard of the sentence this final piece carries on. They travel in front of the sound
+  // (lib/stt.mjs unpacks them): "ATLB", their length in bytes, the words padded to an even length, then the audio.
+  function withWords(pcm, before) {
+    const text = new TextEncoder().encode(before), at = 8 + text.length + (text.length & 1);
+    const out = new Uint8Array(at + pcm.byteLength);
+    out.set([65, 84, 76, 66]); new DataView(out.buffer).setUint32(4, text.length, true); out.set(text, 8);
+    out.set(new Uint8Array(pcm.buffer), at);
+    return out;
+  }
+  const send = (pcm, final, before) => call(final ? '?final' : '', before ? withWords(pcm, before) : pcm.buffer);
   // Start loading the model as soon as a box is in use, so it is ready by the time the mic is pressed. Only on a
   // device that has dictated before: the model takes a gigabyte or more while it is loaded.
   let warmedAt = -Infinity;
@@ -4682,11 +4693,20 @@ const Mic = (() => {
   }
   function closeSeg(s) {
     const seg = s.seg;
-    s.seg = null; s.silent = 0; s.pre = [];
+    s.seg = null; s.pre = [];
     if (!seg) return;
     const audio = join(seg.chunks); seg.chunks = null;
     if (seg.voiced < 250) { s.segs.splice(s.segs.indexOf(seg), 1); return; } // a click or a cough
-    s.chain = Promise.all([s.chain, s.warm]).then(() => send(audio, true)).then(j => { seg.final = true; seg.text = j.text; show(s); }).catch(e => { seg.final = true; s.error = e.message; note(s); });
+    s.chain = Promise.all([s.chain, s.warm]).then(() => {
+      // Read here, not at the cut: the piece before may still have been with the PC then.
+      const prior = seg.cont ? s.carry : null;
+      s.carry = null; // if this piece fails, the next one mustn't replace words it doesn't hold
+      return send(audio, true, prior?.raw).then(j => {
+        if (prior) prior.seg.text = ''; // its words are now in this piece's tidied text
+        s.carry = { seg, raw: [prior?.raw, j.raw].filter(Boolean).join(' ') };
+        seg.final = true; seg.text = j.text; show(s);
+      });
+    }).catch(e => { seg.final = true; s.error = e.message; note(s); });
   }
 
   async function start(ta) {
@@ -4703,7 +4723,7 @@ const Mic = (() => {
       ta, id: ta.id, stream, ctx, src, proc, rate: ctx.sampleRate, base: ta.value,
       start: ta.selectionStart ?? ta.value.length, end: ta.selectionEnd ?? ta.value.length,
       placeholder: ta.placeholder, wasReadOnly: ta.readOnly,
-      segs: [], seg: null, pre: [], floor: 0.004, silent: 0, busy: false, lastPartial: 0, ready: false, chain: Promise.resolve(),
+      segs: [], seg: null, pre: [], floor: 0.004, silent: 0, paused: false, carry: null, busy: false, lastPartial: 0, ready: false, chain: Promise.resolve(),
     };
     // Dictating into a box you haven't clicked in: add to the end of what's there.
     if (document.activeElement !== ta) s.start = s.end = ta.value.length;
@@ -4719,14 +4739,17 @@ const Mic = (() => {
       const rms = Math.sqrt(sum / (x.length / 4)), speech = rms > Math.max(0.01, s.floor * 3);
       if (!speech) s.floor = s.floor * 0.9 + Math.min(rms, 0.05) * 0.1;
       btnFor(target(s))?.style.setProperty('--lvl', Math.min(1, rms * 14).toFixed(2));
+      // Quiet is counted across the cut between pieces, to tell a breath from a real pause.
+      s.silent = speech ? 0 : s.silent + ms;
+      if (s.silent >= PAUSE_MS) s.paused = true;
       if (!s.seg) {
         s.pre = [...s.pre.slice(-2), pcm];
         if (!speech) return;
-        s.seg = { chunks: s.pre, text: '', final: false, voiced: ms }; s.pre = []; s.silent = 0; s.segs.push(s.seg);
+        s.seg = { chunks: s.pre, text: '', final: false, voiced: ms, cont: !s.paused }; s.pre = []; s.paused = false; s.segs.push(s.seg);
         return;
       }
       s.seg.chunks.push(pcm);
-      if (speech) { s.silent = 0; s.seg.voiced += ms; } else s.silent += ms;
+      if (speech) s.seg.voiced += ms;
       const len = s.seg.chunks.reduce((a, c) => a + c.length, 0) / SR;
       if (s.silent >= (len >= LONG_S ? BREATH_MS : PAUSE_MS) || len >= MAX_S) closeSeg(s);
       else if (s.ready && !s.busy && performance.now() - s.lastPartial > 600 && s.seg.voiced > 300) partial(s);
