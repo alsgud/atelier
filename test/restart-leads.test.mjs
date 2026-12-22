@@ -29,14 +29,31 @@ const alive = pid => { if (!(Number(pid) > 0)) return false; try { process.kill(
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const setModel = leadModel => fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ agentRoot, leadModel }));
 const OLD = 'claude-opus-5-5', NEW = 'claude-opus-5-6';
-const started = new Set(); // every pid seen in a lead's files, so nothing outlives the test
-const note = alias => { for (const f of ['lead.pid', 'lead.loop']) if (/^\d+$/.test(read(alias, f))) started.add(Number(read(alias, f))); };
+// Which process holds each of these pids now: when it was created, and its command line. Windows soon gives an ended
+// process's pid to a new one (on a busy PC about one new process in four gets one), so a pid alone doesn't say
+// whether a process has ended, or whether it is still the one this test started.
+function holders(pids) {
+  const list = [...new Set(pids.map(Number).filter(p => p > 0))];
+  if (!list.length) return new Map();
+  const query = `Get-CimInstance Win32_Process -Filter '${list.map(p => `ProcessId=${p}`).join(' OR ')}' | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.CreationDate.Ticks, ($_.CommandLine -replace '\\s+', ' ') }`;
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  return new Map([...r.stdout.matchAll(/^(\d+) (\d+) (.*?)\r?$/gm)].map(m => [Number(m[1]), { born: m[2], command: m[3] }]));
+}
+const started = new Map(); // pid and creation time of every lead process seen, so none outlives the test
+function note(...aliases) {
+  const pids = aliases.flatMap(a => [read(a, 'lead.pid'), read(a, 'lead.loop')]).filter(p => /^\d+$/.test(p));
+  for (const [pid, p] of holders(pids)) {
+    // Only a stand-in or a test lead's wrapper: a stale file's pid may already be some other program's.
+    if (p.command.includes(path.basename(tmp)) || /atelier\.mjs"? lead (alpha|beta)\b/.test(p.command)) started.set(`${pid} ${p.born}`, pid);
+  }
+}
 let bystander;
 
 const run = (...args) => {
   const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, ...args],
     { env, encoding: 'utf8', windowsHide: true, timeout: 200_000 });
-  for (const a of ['alpha', 'beta', 'off', 'reused']) note(a);
+  note('alpha', 'beta');
   return { code: r.status, out: r.stdout + r.stderr };
 };
 async function waitFor(what, ok) {
@@ -82,7 +99,10 @@ after(async () => {
   bystander?.kill();
   // lead.stop first, so no wrapper starts another session while its tree is being ended.
   for (const a of ['alpha', 'beta']) if (fs.existsSync(dir(a))) { fs.writeFileSync(path.join(dir(a), 'lead.stop'), '1'); note(a); }
-  for (const pid of started) if (alive(pid)) spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true });
+  const now = holders([...started.values()]);
+  for (const [key, pid] of started) {
+    if (key === `${pid} ${now.get(pid)?.born}`) spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true });
+  }
   await sleep(500);
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
@@ -104,13 +124,16 @@ test('a dry run says what it would do and changes nothing', { skip }, () => {
 
 test('it restarts each running lead on the new model and leaves the others alone', { skip, timeout: 240_000 }, async () => {
   const was = snapshot();
+  const old = holders(was.flat());
+  assert.equal(old.size, 4, 'both leads and both wrappers are running before the restart');
   const r = run();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /^Alpha: now on Opus 5\.6\r?$/m);
   assert.match(r.out, /^Beta: now on Opus 5\.6\r?$/m);
   assert.match(r.out, /^Off: lead is off/m);
   assert.match(r.out, /^Reused: lead isn't running/m);
-  for (const pid of was.flat()) assert.equal(alive(pid), false, `old process ${pid} ended`);
+  const now = holders([...old.keys()]);
+  for (const [pid, p] of old) assert.notEqual(now.get(pid)?.born, p.born, `old process ${pid} ended: ${p.command}`);
   for (const [pid, loop] of snapshot()) {
     assert.ok(alive(pid), 'the new session outlives the script');
     assert.ok(alive(loop), 'and so does its wrapper');
