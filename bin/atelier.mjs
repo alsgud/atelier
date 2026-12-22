@@ -1505,8 +1505,11 @@ async function watchCmd() {
   const mark = path.join(leadState(alias), 'watch.offset');
   const size0 = events.end();
   const kept = Number(fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8') : NaN);
+  const toldFile = path.join(leadState(alias), 'watch-told.json');
+  const told = readJson(toldFile, {});
   // A kept place more than a day of events back is from an old session; start from now rather than replay it all.
-  let offset = once && kept >= 0 && kept <= size0 && size0 - kept < 2_000_000 ? kept : size0;
+  // Not when the last watch was sitting on news for a plan hold: that can last days, and the news is still unread.
+  let offset = once && kept >= 0 && kept <= size0 && (told.planHeld || size0 - kept < 2_000_000) ? kept : size0;
   // Written as it starts, not only at the first print: a first watch that died while holding team news for its
   // batch left no place, and the next one started from "now", past that news.
   if (once && kept !== offset) fs.writeFileSync(mark, String(offset));
@@ -1526,8 +1529,7 @@ async function watchCmd() {
   // Team news is held a few minutes so several lines make one wake (siftNews below). Only with --once: the
   // streaming form wakes nobody by exiting.
   const windowMs = once ? watchBatchMs() : 0;
-  const toldFile = path.join(leadState(alias), 'watch-told.json');
-  const told = readJson(toldFile, {});
+  const planHolds = limits.watchGate({ everyMs: Math.min(windowMs || 60_000, 60_000) });
   let held = [], waiting = false;
   for (let n = 0; ; n++) {
     if (n || !once || offset === size0) await new Promise(r => setTimeout(r, 2000));
@@ -1561,10 +1563,16 @@ async function watchCmd() {
     // News being held for more must be read again by the next watch if this one dies first, so the place stays
     // before it until it's printed.
     if ((waiting = news.waiting)) continue;
+    // The same goes for news waiting out a plan hold (limits.watchGate).
+    if (planHolds(news.lines, t => OWNER.has(t))) {
+      if (!told.planHeld) { told.planHeld = true; writeJson(toldFile, told); }
+      waiting = true;
+      continue;
+    }
     held = news.keep;
     const out = news.lines.map(e => `${OWNER.has(e.type) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
     if (out.length) console.log(out.join('\n'));
-    if (news.pushTold !== (told.pushTold || 0)) { told.pushTold = news.pushTold; writeJson(toldFile, told); }
+    if (news.pushTold !== (told.pushTold || 0) || told.planHeld) { told.pushTold = news.pushTold; delete told.planHeld; writeJson(toldFile, told); }
     fs.writeFileSync(mark, String(offset));
     if (once && out.length) {
       const team = (() => { try { return capacity.describe(alias); } catch { return ''; } })();
@@ -1932,8 +1940,8 @@ function lead(alias) {
   const restartFlag = path.join(project.dir(alias), 'lead.restart');
   fs.rmSync(stopFlag, { force: true });
   // A stronger model the lead can consult when it chooses (Claude Code's advisor). config.leadAdvisor: a model, or
-  // 'off'. Left out while that model's allowance is used up (lib/models.mjs); back at the next launch after it resets.
-  const advisor = () => { const a = config().leadAdvisor === 'off' ? '' : config().leadAdvisor || 'claude-fable-5-2'; return a && !models.outUntil(a) ? a : ''; };
+  // 'off'. Left out while that model is blocked, or its allowance is used up (lib/models.mjs); back at the next launch.
+  const advisor = () => { const a = config().leadAdvisor === 'off' ? '' : config().leadAdvisor || 'claude-fable-5-2'; return a && !models.blocked(a) && !models.outUntil(a) ? a : ''; };
   const launch = first => {
     fs.rmSync(restartFlag, { force: true });
     writePrompt();
