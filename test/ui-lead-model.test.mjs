@@ -22,8 +22,9 @@ const ALIAS = 'quiet';
 let server, base, cookie;
 
 const portFree = p => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
-// Below the ephemeral range, and apart from test/owner-signatures.test.mjs's 20000-29998.
-const freePair = async () => { for (;;) { const p = 30000 + 2 * crypto.randomInt(5000); if (await portFree(p) && await portFree(p + 1)) return p; } };
+// Below the ephemeral range (49152 up), and apart from the other files' fixed ranges (owner-signatures 20000-29998,
+// agent-account-settings 30000-33999): a server that finds its port taken can leave a test file waiting for ever.
+const freePair = async () => { for (;;) { const p = 40000 + 2 * crypto.randomInt(4000); if (await portFree(p) && await portFree(p + 1)) return p; } };
 
 async function act(body, headers = { 'x-atelier': '1', cookie }) {
   const r = await fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
@@ -46,6 +47,7 @@ before(async () => {
     server = dashboard.serve({ port, tailscale: false });
     server.keepAliveTimeout = 120_000; // as in test/inbox.test.mjs: no ECONNRESET from a reused socket on a busy PC
     if (await new Promise(r => server.listening ? r(true) : server.once('listening', () => r(true)).once('error', () => r(false)))) break;
+    server.emit('close'); // it never listened, so this is what shuts its view port and lets the file exit
   }
   console.log = log;
   const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
