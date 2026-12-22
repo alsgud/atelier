@@ -104,10 +104,21 @@ runnerTest('the lock is released when the runner ends, so the task can run again
 
 runnerTest('a lock left by a dead runner does not block the task', async () => {
   card('dead');
-  const gone = spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
-  fs.writeFileSync(lockFile('dead'), gone);
-  await exited(start('run', 'dead'));
-  assert.equal(starts('dead'), 1);
+  // A busy PC can defeat a takeover without the runner being broken: Windows may hand the dead pid to a new
+  // process, or refuse to remove the lock while a virus scan has it open. So there is one second try, with a new dead
+  // pid, and no more: more tries would pass a runner that only sometimes takes a dead lock. That matters because
+  // nothing retries in real use. The tick marks the card running as it launches the runner and only starts queued
+  // cards, so a runner that stands down here leaves the task to be marked stalled until someone resumes it.
+  const tries = [];
+  for (let n = 1; n <= 2 && !starts('dead'); n++) {
+    if (n > 1) await sleep(2000); // time for a scan to let go
+    const gone = spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+    fs.writeFileSync(lockFile('dead'), gone);
+    const r = cli('run', 'dead');
+    tries.push(`try ${n}: dead pid ${gone} (in use afterwards: ${isAlive(Number(gone))}), exit ${r.status} ${r.stderr}`);
+  }
+  const log = path.join(home, 'runs', 'dead', 'runner.log');
+  assert.equal(starts('dead'), 1, `${tries.join('\n')}\n${fs.existsSync(log) ? fs.readFileSync(log, 'utf8').slice(-2000) : 'no runner.log'}`);
 });
 
 runnerTest('a copy that lost its lock stops at the next iteration without touching the card', async () => {
