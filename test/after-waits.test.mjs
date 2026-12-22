@@ -141,7 +141,6 @@ test('a cancelled or failed one leaves it waiting, and the lead is told once', (
 });
 
 test('a task resumed past its own declined request is not held by it', () => {
-  fs.writeFileSync(paths.tickLock, String(process.pid));
   card('aaaa', 'failed', { requested_by: 'bbbb', reason: 'cancelled by the lead (wrong)' });
   waiter('paused', { reason: 'waiting on request aaaa', iteration: 2 });
   run();
@@ -149,6 +148,7 @@ test('a task resumed past its own declined request is not held by it', () => {
   assert.equal(told().length, 1);
   assert.match(told()[0].msg, /request aaaa .*atelier resume bbbb$/);
   assert.doesNotMatch(told()[0].msg, /cancel this task|retry/i);
+  fs.writeFileSync(paths.tickLock, String(process.pid)); // only now: a held lock makes run() above do nothing
   cli('resume', 'bbbb');
   assert.equal(meta('bbbb').status, 'queued');
 });
