@@ -50,14 +50,17 @@ throwaway copy (about 1.8 GB of downloads; delete it afterwards).
 
 ### C-38b-3 Atelier's own tests pass as the account (gap 4, and request bw67)
 Files: test/agent-signin, agent-roles, agentcli, restart-leads and lead-model test files. Bring over only the test
-changes of ec6b08f, and the test change of 6d641ff. Find out why restart-leads fails as the account; if the cause is in
+changes of ec6b08f, and the test change of 6d641ff. (ec6b08f is already in main's history and d22299d took its test
+changes out again, so a cherry-pick may bring nothing: take those files' contents from the commit.) Find out why restart-leads fails as the account; if the cause is in
 atelier/scripts/restart-leads.ps1, report it with the fix instead of loosening the test. Tests keep checking what they
 check today for the owner. Proof: the full suite as the owner, and those five files as the account.
 
 ### C-38b-4 The switch refuses with a reason (gap 8, and request bw67), after 2 and C-40
 Files: bin/atelier.mjs, lib/agentcli.mjs, lib/agent-needs.mjs, lib/owner.mjs, tests.
 1. Move the lead's launch settings from bin/atelier.mjs to leadSettings in lib/agentcli.mjs (see 304aec5). agent-needs
-   then checks that a lead can start; with the relay, length alone is no longer a stop.
+   then checks that a lead can start; with the relay, length alone is no longer a stop. Also from xg4m's review: check
+   that PYTEST_ADDOPTS is set; see programs behind `VAR=x python`, `call ffmpeg` and `.venv\Scripts\python.exe`; and
+   whyNot's comment should say "no known cause", not "nothing stops it".
 2. Switching the account on asks agent-needs about every active project and refuses with its sentences if one would
    break. Switching off always works.
 3. `atelier lead` trusts a saved process number alone, so after a crash or reboot it can say "already running" and start
@@ -119,4 +122,7 @@ Write down the exact item fields and actions for the frontend task that follows.
 The Inbox item: one plain sentence on what would change and for whom, old and new shown clearly, Accept and Decline
 with an optional note, Face ID like the other risky approvals. It follows the existing item patterns; nothing new in
 style. Also: LINE_WORD in dashboard/app.js needs the word for a dropped checklist line, and dropped lines must not
-count in "N of M accepted". Screenshots at 390 and 1440 on a throwaway home.
+count in "N of M accepted".
+Also two sentences about sign-ins, wrong since C-41 (request mgdp). Sign-in card help: "It stays signed in until 30 days
+after you last use it, or 3 days if you only use it on the first day." Settings, Devices note: "until 30 days after it
+was last used (3 days if it is only used on its first day)." Screenshots at 390 and 1440 on a throwaway home.
