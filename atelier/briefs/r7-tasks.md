@@ -1,0 +1,81 @@
+# Round 7 task briefs (approved by the owner 23 Dec 2026)
+
+Shared rules: read atelier/TASTE.md and CLAUDE.md. Tests and trial runs use a throwaway ATELIER_HOME, never the real
+~/.atelier, and never port 4747. Nothing you start may be left running. Causes named here come from reading the code:
+confirm each with a failing test before you fix it. Stay in your task's files; other round 7 tasks work beside you.
+
+## C-38a Find out why projects' tasks can't start under the agents' account
+The owner switched the account off on 21 Dec (local) because voice-assistant's tasks couldn't start (its asks A-745 to
+A-748) and tuesday-opt-visual had trouble too (its ask A-35). Strong lead for voice-assistant: `uv` is in
+C:\Users\oiyew\.local\bin, inside the owner's profile, which the account can't open. A-35's cause (the MCP settings
+copy) was fixed in 0a95e06; notes and lessons in ec6b08f; landing from clones in 4a622fb, f8996cf, 71ccc15. Task 8tzk
+also hit "detected dubious ownership" when leftover work was saved at cancel. Design: docs/agent-account-design.md.
+1. For each active project (atelier-ui, voice-assistant, tuesday-opt-visual, realmillion), list what a task needs from
+   start to landing: tools on Path, setup command, suite, check commands, run settings, package caches, model files,
+   git remotes, MCP and browser tools, folders outside the repo. Mark what the account can't reach, with the evidence.
+2. Prove it with real starts as the account, on throwaway copies of the repos and a throwaway ATELIER_HOME. Setup, a
+   quick check and a commit are enough; no paid model calls beyond one tiny run per project.
+3. Build `lib/agent-needs.mjs`: given a project, it says in plain words what would stop its tasks under the account.
+   It reads only. The switch-over will use it later to refuse with a reason instead of breaking a project.
+4. Write docs/agent-account-gaps.md: each gap, its fix, the files the fix touches and its size, in build order.
+Never: change the real config.json, the real account, its folders' permissions or its password; copy the owner's keys,
+sign-ins or .env files anywhere the account can read (if a project needs one, list it as a decision for the owner).
+Out of scope: the fixes themselves, and switching the account on.
+
+## C-40 A cancelled task stays cancelled; a waiting task waits
+1. tebf ran again after a cancel. Likely: tick() reads all cards, then acts minutes later on that old list.
+   resumeDeadOnce, extendOnce, the waits_on pass, the daily-budget pass and the "running" write after spawn all save a
+   status without looking at the card as it is now. Every such write must re-read the card and leave a cancelled, done
+   or stopped one alone. The runner must also never write a status over a cancel.
+   `atelier resume` and `answer` on a cancelled task should refuse in plain words; `retry` is the deliberate way back.
+2. g6ex started while a task it waited on was paused or queued. A task made with --after starts only when every task it
+   waits on is done, whichever way it gets back in the queue (answer, extend, resume, retry, budget, dead runner).
+   If one it waits on was cancelled or failed, it stays waiting and the lead is told once.
+3. jxby: a dead runner's lock, held briefly by another process, stranded its task. Check what 9n37 already covers and
+   fix only what is left.
+Tests: a cancel landing in the middle of a tick for each path above, and each way back into the queue.
+
+## C-42 A lead isn't woken by its own actions
+The lead's own `close`, `cancel`, `answer`, `approve` and `land` come back on its watch as TEAM lines: seen three
+times on 23 Dec after `atelier close`. 9n37 left this out because the event's actor field was unreliable. Find out
+where the actor is wrong or missing, fix that, then have the watch skip events the project's own lead caused. Never
+skip: anything the owner did, anything a specialist, the runner, the scheduler or another project's lead did, and the
+result of a landing that finishes or fails after the lead's turn. When the actor is unknown, wake the lead.
+Tests: each of those, plus the once-only wake on a mixed batch.
+
+## C-43 Videos in the Inbox play, on PC and iPhone
+lib/dashboard.mjs sendAttachment and serveEvidence send files as a plain 200 stream. iOS needs byte ranges, and an mp4
+with its index at the end doesn't play without them. A GET with a Range header answers 206 with Content-Range and the
+right bytes (open-ended, suffix and `bytes=0-1` forms); a bad range answers 416; a plain GET carries Content-Length and
+Accept-Ranges: bytes; HEAD works. Check any other route that serves video or sound the same way. Sign-in checks, view
+signatures and content types stay as they are. A closed connection must close the file. Use one shared helper.
+Proof: an mp4 with its index at the end playing in a headless browser through the real page, before and after.
+
+## C-41 Saved devices are only the owner's
+34 of the owner's 38 saved devices were test and screenshot runs that signed in to the real dashboard once.
+1. A sign-in that is never used again after its first day drops off by itself within a few days; one used again keeps
+   the 30 days. `seen` is written at most hourly, so use a mark that can't mistake a phone used only in its first hour
+   for one never used. Existing entries follow the same rule, so today's leftovers clear without the owner doing it.
+   Never drop the device making the request.
+2. Find what makes agents sign in to the real dashboard (standing orders, role prompts, tests, scripts) and point them
+   at a throwaway ATELIER_HOME on a spare port. Add one line to prompts/standing-orders.md.
+Out of scope: the look of the Settings screen, and passkeys.
+
+## C-39a Accept or Decline on agents' project changes (server side)
+Today a lead's `project role add|remove`, `setup`, `suite` and `runenv` apply at once from the command line, with only a
+"just so you know" line. From an agent's drop file they are kept as pending in run-changes.json (lib/ingest.mjs
+projectChange), with no way to accept them. Make both the same: a change made by anyone but the owner is kept pending
+and nothing changes until the owner accepts it. Accept applies exactly the change shown, through assertOwner and the
+same Face ID and version checks as the other risky approvals (lib/owner-signatures.mjs); if the project has changed
+since, refuse and show it afresh. Decline keeps a record, with the owner's note. The lead hears either answer on its
+watch as an owner decision. The owner's own changes apply at once, as now. A pending change is an Inbox item that waits
+on the owner and counts as one (lib/inbox.mjs, atelier digest, lib/mcp.mjs).
+Also from request 42km: a lead running as the agents' account can use `checklist drop` (lib/ingest.mjs action list and
+checklistChange, tests in test/ingest.test.mjs and test/agent-mode.test.mjs, a row in docs/agent-account-design.md).
+Write down the exact item fields and actions for the frontend task that follows.
+
+## C-39b Accept or Decline on agents' project changes (the screen)
+The Inbox item: one plain sentence on what would change and for whom, old and new shown clearly, Accept and Decline
+with an optional note, Face ID like the other risky approvals. It follows the existing item patterns; nothing new in
+style. Also: LINE_WORD in dashboard/app.js needs the word for a dropped checklist line, and dropped lines must not
+count in "N of M accepted". Screenshots at 390 and 1440 on a throwaway home.
