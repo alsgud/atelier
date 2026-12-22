@@ -1,7 +1,8 @@
 // Lead rotation (lib/tick.mjs rotateLeads, lib/lead-activity.mjs contextTokens): between turns, a lead whose session
 // has grown past about 200k tokens, or one with news waiting after over an hour quiet and a session big enough that a
 // cold re-read costs more than a fresh start, is restarted fresh through the lead.restart path. Busy, held, just-woken,
-// small or newsless leads, and ones the owner is talking with, are left alone, and the off switches work. Runs in a throwaway ATELIER_HOME with a stand-in
+// small or newsless leads, ones the owner is talking with, and ones with a task landing or a sub-agent or background
+// command still open (openWork, up to a time limit) are left alone, and the off switches work. Runs in a throwaway ATELIER_HOME with a stand-in
 // lead (a sleeping node process) and fake transcripts; no agent ever starts.
 //   node --test test/lead-rotate.test.mjs
 import { test, before, after, beforeEach } from 'node:test';
@@ -122,6 +123,107 @@ test('a big session the owner is talking in is left alone; once the talk is over
   tick.rotateLeads();
   assert.ok(rotated(), 'a talk 45 minutes ago is over');
   assert.ok(await gone(lead));
+});
+
+// Work the lead started `min` minutes ago, as Claude Code records it: the tool use, then a result carrying a task id.
+function started(min, id, result, input = { run_in_background: true }) {
+  put(-1, { type: 'assistant', timestamp: ago(min).toISOString(), message: { content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Bash', input }] } },
+    { type: 'user', timestamp: ago(min).toISOString(), toolUseResult: result, message: { content: [{ type: 'tool_result', tool_use_id: `tu-${id}`, content: 'started' }] } });
+}
+const helper = (min, id) => started(min, id, { isAsync: true, status: 'async_launched', agentId: id }, { description: 'Check a branch' });
+const command = (min, id, cmd) => started(min, id, { stdout: '', backgroundTaskId: id }, { command: cmd, run_in_background: true });
+// Adds lines near the start of the record (at = 1) or before its closing turn line (-1), keeping the record's age.
+function put(at, ...add) {
+  const lines = fs.readFileSync(transcript, 'utf8').trim().split('\n');
+  lines.splice(at < 0 ? lines.length - 1 : at, 0, ...add.map(l => JSON.stringify(l)));
+  const when = fs.statSync(transcript).mtime;
+  fs.writeFileSync(transcript, lines.join('\n') + '\n');
+  fs.utimesSync(transcript, when, when);
+}
+const notice = (id, status) => `<task-notification>\n<task-id>${id}</task-id>\n${status ? `<status>${status}</status>\n` : '<event>a line</event>\n'}</task-notification>`;
+const ended = (id, status = 'completed') => put(-1, { type: 'queue-operation', operation: 'enqueue', timestamp: ago(6).toISOString(), content: notice(id, status) });
+
+test('a big session is left alone while a sub-agent it started is still open, and rotated once it has finished', async () => {
+  const lead = setup({ tokens: 230_000, min: 5 });
+  helper(9, 'agent1');
+  helper(9, 'agent2');
+  ended('agent1');
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'the second helper is still running');
+  ended('agent2', 'failed');
+  tick.rotateLeads();
+  assert.ok(rotated(), 'both have ended, however they ended');
+  assert.ok(await gone(lead));
+});
+
+test('a background command or monitor still open holds rotation; the lead\'s own watch does not', () => {
+  setup({ tokens: 230_000, min: 5 });
+  command(9, 'bash1', 'npm test');
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'a command');
+  put(-1, { type: 'user', timestamp: ago(6).toISOString(), origin: { kind: 'task-notification' }, message: { content: notice('bash1', 'killed') } });
+  started(9, 'mon1', { taskId: 'mon1', timeoutMs: 45_000, persistent: false }, { command: 'tail -f build.log' });
+  put(-1, { type: 'attachment', timestamp: ago(6).toISOString(), attachment: { type: 'queued_command', prompt: notice('mon1') } });
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'a monitor\'s ordinary event is not its end');
+  put(-1, { type: 'user', timestamp: ago(6).toISOString(), toolUseResult: { message: 'Successfully stopped task: mon1', task_id: 'mon1' }, message: { content: [] } });
+  command(9, 'watch1', 'atelier watch rotatetest --once');
+  command(9, 'watch2', 'node "C:/x/bin/atelier.mjs" watch rotatetest --once');
+  tick.rotateLeads();
+  assert.ok(rotated(), 'only watches are open, and a fresh lead starts its own');
+});
+
+test('a finished sub-agent that was sent another message counts as running again', () => {
+  setup({ tokens: 230_000, min: 5 });
+  helper(20, 'agent1');
+  ended('agent1');
+  started(8, 'again', { success: true, resumedAgentId: 'agent1' }, {});
+  tick.rotateLeads();
+  assert.ok(!rotated());
+});
+
+test('a helper open past the time limit stops holding rotation; "leadRotateWaitMin" sets the limit', () => {
+  setup({ tokens: 230_000, min: 5 });
+  helper(59, 'agent1');
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'under an hour');
+  setup({ tokens: 230_000, min: 5 });
+  helper(61, 'agent1');
+  tick.rotateLeads();
+  assert.ok(rotated(), 'over an hour');
+  fs.writeFileSync(configFile, JSON.stringify({ leadRotateWaitMin: 120 }));
+  setup({ tokens: 230_000, min: 5 });
+  helper(61, 'agent1');
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'a longer limit');
+});
+
+test('open work is found even when megabytes of output have followed it', () => {
+  setup({ tokens: 230_000, min: 5 });
+  helper(30, 'agent1');
+  const filler = JSON.stringify({ type: 'user', timestamp: ago(8).toISOString(), message: { content: 'x'.repeat(1_000_000) } });
+  const lines = fs.readFileSync(transcript, 'utf8').trim().split('\n');
+  lines.splice(-2, 0, ...Array(9).fill(filler));
+  fs.writeFileSync(transcript, lines.join('\n') + '\n');
+  assert.deepEqual(leadNow.openWork(transcript, ago(60).getTime()), ['agent1']);
+});
+
+test('nothing is rotated while one of the project\'s tasks is landing, however long it takes', () => {
+  const card = path.join(HOME, 'board', 'rt02.md');
+  const landing = pid => fs.writeFileSync(card, `---\nid: rt02\nproject: ${ALIAS}\nstatus: review\ntitle: x\nlanding: ${ago(300).toISOString()}\nlanding_pid: ${pid}\n---\n`);
+  landing(process.pid);
+  setup({ tokens: 230_000, min: 5 });
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'the size half waits');
+  setup({ tokens: 150_000, min: 90 });
+  news(1);
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'and so does the idle half');
+  landing(2 ** 22 + 1); // no such process: the landing was cut off
+  setup({ tokens: 230_000, min: 5 });
+  tick.rotateLeads();
+  assert.ok(rotated());
+  fs.rmSync(card);
 });
 
 test('a lead its watch has just handed news to is left alone', () => {
