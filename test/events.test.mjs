@@ -89,3 +89,19 @@ test('"Decided today" after a second rotation counts the decisions made between 
     assert.equal(inbox.decidedToday().length, before + 4);
   });
 });
+
+// The test above failed now and then: two just-rotated logs are both empty, and when both were made within one step of
+// the file clock their "mtime:size" matched, so the first one's count came back. Same mtime here, so it never depends
+// on timing.
+test('"Decided today" is right when two fresh logs look identical on disk', async () => {
+  const inbox = await import('../lib/inbox.mjs');
+  const archivesNow = () => fs.readdirSync(root).filter(f => /^events-\d+\.jsonl$/.test(f)).length;
+  const roll = () => { const n = archivesNow(); while (archivesNow() === n) events.emit('atelier', 'note', 'x'.repeat(200)); };
+  const stamp = new Date(Math.floor(Date.now() / 1000) * 1000);
+  const freshLog = () => { roll(); assert.equal(fs.statSync(paths.events).size, 0); fs.utimesSync(paths.events, stamp, stamp); };
+  freshLog();
+  const before = inbox.decidedToday().length;
+  events.as('owner', () => events.emit('atelier', 'pace', 'plan limits: stop at 91%'));
+  freshLog();
+  assert.equal(inbox.decidedToday().length, before + 1);
+});
