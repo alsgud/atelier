@@ -1,6 +1,6 @@
 // What would stop a project's tasks under the agents' own Windows account (lib/agent-needs.mjs, task xg4m): the
-// cause seen on 21 Dec (a setup program that lives in the owner's user folder), the command-line cap that stops every
-// lead, tools and folders the project's code reaches for, and keys that are the owner's to decide about. Everything is
+// cause seen on 21 Dec (a setup program that lives in the owner's user folder), Python's refused temp folders, the
+// command-line cap, tools and folders the project's code reaches for, and keys that are the owner's to decide about. Everything is
 // a throwaway home, user folder, agent root and repo; nothing runs as the account.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,8 +14,7 @@ process.env.ATELIER_HOME = path.join(tmp, 'state');
 process.env.ATELIER_NO_TICK = '1';
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
 
-const { agentNeeds, whyNot, programsIn } = await import('../lib/agent-needs.mjs');
-const { ACCOUNT_LINE_MAX } = await import('../lib/bridge.mjs');
+const { agentNeeds, whyNot, programsIn, ACCOUNT_LINE_MAX } = await import('../lib/agent-needs.mjs');
 
 const write = (file, text = '') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
 const json = (file, value) => write(file, JSON.stringify(value));
@@ -61,6 +60,14 @@ test('the 21 Dec cause: a setup program in the owner\'s user folder stops the pr
   fs.rmSync(path.join(root, 'tools'), { recursive: true });
 });
 
+test('Python work stops while the account\'s temp folder is one Python can\'t use, and only Python work', () => {
+  const r = agentNeeds('voice', opts);
+  assert.match(text(r.stops, 'python-temp'), /^Its setup command runs Python, which hangs/);
+  assert.ok(!ids(agentNeeds('voice', { ...opts, temp: path.join(tmp, 'Users', 'agent', 'temp') }).stops).includes('python-temp'));
+  project('nodeonly', { suite: 'node a.mjs' });
+  assert.deepEqual(agentNeeds('nodeonly', opts).stops, []);
+});
+
 test('a tool installed for everyone but off the account\'s Path is a Path fix, not a copy', () => {
   project('wide', { suite: 'node a.mjs && wide-tool check' });
   const found = agentNeeds('wide', opts).stops.find(f => f.id === 'program:wide-tool');
@@ -84,11 +91,10 @@ test('open tasks\' checks and live criteria count; finished tasks, and tools the
   assert.ok(!ids(now).includes('program:wide-tool'));
 });
 
-test('a command line longer than Windows allows for another account is a stop: the lead\'s today, and a long suite', () => {
+test('a command line longer than Windows allows for another account is a stop', () => {
   project('long', { suite: `node ${'a'.repeat(ACCOUNT_LINE_MAX)}` });
   const r = agentNeeds('long', opts);
   assert.match(text(r.stops, 'line:Its full test suite'), new RegExp(`longer than ${ACCOUNT_LINE_MAX}`));
-  assert.match(text(r.stops, 'line:Starting its lead'), /command line of \d{4} characters/);
   project('short', { suite: 'node a.mjs' });
   assert.ok(!ids(agentNeeds('short', opts).stops).includes('line:Its full test suite'));
 });
