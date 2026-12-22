@@ -19,6 +19,10 @@ One line each, in the owner's words where possible, with when they said it. Ever
 - Feel and motion matter: quick and purposeful, never decorative (25 Oct, R-3)
 - Dark first, N1 window mark with K1 North light colours, left sidebar (25-26 Oct, R-6, R-7)
 - The phone is a first-class screen, not a squeezed desktop; the iPhone top must be crisp, not blurry (charter; 3 Nov)
+- No nested scrolls: a screen scrolls as one page; a scroll inside a scroll is "ugly" (23 Dec)
+- It should feel like an app, not a web page: dragging must not select and highlight things (23 Dec)
+- On the iPhone: the bottom bar keeps clear of the phone's edge, typing never zooms the page, and there is no zooming in or out (23 Dec)
+- Speech to text must keep up with me; slow and delayed counts as not working (23 Dec)
 
 ## The Office
 - The charming heart of the dashboard: characters that feel alive, polished and smooth, never cheap (charter, 27 Oct, R-11)
