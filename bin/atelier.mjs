@@ -1571,6 +1571,8 @@ async function watchCmd() {
     }
     held = news.keep;
     const out = news.lines.map(e => `${OWNER.has(e.type) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
+    // Say why old news is arriving only now, or the lead reads it as fresh. Not when an owner decision released it.
+    if (told.planHeld && out.length && !news.lines.some(e => OWNER.has(e.type))) out.unshift('PLAN PACE · Atelier was holding work to stay on an even share of the week; it has caught up, so this news waited until now.');
     if (out.length) console.log(out.join('\n'));
     if (news.pushTold !== (told.pushTold || 0) || told.planHeld) { told.pushTold = news.pushTold; delete told.planHeld; writeJson(toldFile, told); }
     fs.writeFileSync(mark, String(offset));
