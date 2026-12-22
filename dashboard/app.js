@@ -2929,6 +2929,17 @@ const Settings = (() => {
     ];
   }
 
+  // The lead's model: 'off' is the default, Opus 5.6. A model set from the command line that isn't offered here still
+  // shows as itself, so the page never claims the default while the lead is on something else.
+  const LEAD_MODELS = [['off', 'Opus 5.6'], ['sonnet', 'Sonnet'], ['fable', 'Fable']];
+  const leadPick = p => {
+    const cur = p.leadModel || 'off';
+    const list = LEAD_MODELS.some(([v]) => v === cur) ? LEAD_MODELS : [...LEAD_MODELS, [cur, cur]];
+    return `<div class="field s-model"><label class="field-label" for="s-leadModel">Lead’s model</label>
+      <span class="act-select"><select class="input" id="s-leadModel" name="leadModel" aria-describedby="s-leadModel-h">${list.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${I('chevron-down')}</span>
+      <p class="field-help" id="s-leadModel-h">It takes effect the next time the lead starts.</p></div>`;
+  };
+
   // ── One project ──
   function one(p) {
     const a = p.alias, A = esc(a), C = counts(), S = C?.projects[a] || {};
@@ -2944,7 +2955,7 @@ const Settings = (() => {
       : sg ? `<p class="field-help">Next to earn: ${sg.dial === 'trust' ? `${esc(sg.to)} gating` : `${esc((REPORT[sg.to] || sg.to).toLowerCase())} reporting`}. So far ${whyWords(sg.why).replace(/^./, c => c.toLowerCase())}</p>` : '';
     return [
       ['lead', 'Lead', `<div class="s-lead"><span class="p-lead${lead ? '' : ' is-off'}">${Office.dotOf(lead ? 'active' : '', lead ? 'Lead on' : 'Lead off')}<span>${lead ? 'Lead on' : 'Lead off'}</span></span><span class="s-app">${lead ? `In the Claude app: “${A} lead”` : 'Start it, then talk to it in the Claude app'}</span></div>
-        <div class="f-actions">${lead ? `<button class="btn btn-secondary" type="button" data-sa="restart">${I('refresh')}Restart fresh</button><button class="btn btn-secondary" type="button" data-sa="stop">${I('x')}Stop the lead…</button>` : `<button class="btn btn-primary" type="button" data-sa="start">${I('play')}Start the lead</button>`}</div>`],
+        <div class="f-actions">${lead ? `<button class="btn btn-secondary" type="button" data-sa="restart">${I('refresh')}Restart fresh</button><button class="btn btn-secondary" type="button" data-sa="stop">${I('x')}Stop the lead…</button>` : `<button class="btn btn-primary" type="button" data-sa="start">${I('play')}Start the lead</button>`}</div>${leadPick(p)}`],
       ['gates', 'Approvals', `<div class="f-checks">${GATES.map(([k, t]) => `<label class="f-check"><input type="checkbox" name="gate" value="${k}"${(p.ownerGates || []).includes(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`,
         'The phases you approve yourself. The lead approves the rest and logs it; the auditor still checks after every phase. Your charter is always yours.'],
       ['trust', 'Gating', `${trustNote}<div class="choices">
@@ -3079,6 +3090,15 @@ const Settings = (() => {
       return;
     }
     if (!p) return;
+    if (t.name === 'leadModel') {
+      const was = p.leadModel || 'off', v = t.value;
+      const pick = x => { const s = document.querySelector('.sets select[name="leadModel"]'); if (s) s.value = x; };
+      // No Undo back to a model set from the command line: the server only takes the three offered.
+      const back = !LEAD_MODELS.some(([x]) => x === was) ? null : () => { pick(was); save(t, { action: 'dial', project: a, dial: 'leadModel', value: was }, () => pick(v)); };
+      const name = t.selectedOptions[0].text;
+      if (await save(t, { action: 'dial', project: a, dial: 'leadModel', value: v }, () => pick(was))) toastUndo(`Saved${where}. Lead’s model: ${name}`, back);
+      return;
+    }
     if (t.name === 'gate') {
       const list = () => [...document.querySelectorAll('.sets input[name="gate"]:checked')].map(x => x.value);
       const now = list(), was = p.ownerGates || [], back = () => document.querySelectorAll('.sets input[name="gate"]').forEach(x => { x.checked = was.includes(x.value); });
