@@ -63,6 +63,8 @@ test('it waits quietly, then exits with the owner\'s answer', async () => {
 });
 
 test('an answer that lands between two watches reaches the next one at once', async () => {
+  // In a whole-file run the watch above left its place, and that is what gets proved. Run alone, note one here.
+  if (!kept('watch.offset')) fs.writeFileSync(path.join(home, 'projects', ALIAS, 'watch.offset'), String(fs.statSync(path.join(home, 'events.jsonl')).size));
   event('ask-answered', 'A-2 "Another" APPROVED');
   const w = once();
   await exit(w); // nothing more is written, so it can only leave by having read what came before it
