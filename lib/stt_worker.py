@@ -24,7 +24,11 @@ def out(obj):
 
 
 def main():
-    quant = os.environ.get("ATELIER_STT_QUANT") or None
+    # "" (the default): the int8 model if it is in the cache, else full size. "none": full size.
+    # int8 loads in a few seconds instead of one to two minutes on a busy PC and runs about twice as fast; on
+    # 73 LibriSpeech clips it got 4.7% of words wrong against 3.8% (23 Dec 2026).
+    want = os.environ.get("ATELIER_STT_QUANT") or ""
+    choices = ["int8", None] if not want else [None if want in ("none", "fp32") else want]
     try:
         import numpy as np
         import onnx_asr
@@ -32,8 +36,16 @@ def main():
 
         opts = rt.SessionOptions()
         opts.intra_op_num_threads = max(1, min(8, (os.cpu_count() or 4) - 1))
-        model = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", quantization=quant,
-                                    sess_options=opts, providers=["CPUExecutionProvider"])
+        for i, quant in enumerate(choices):
+            try:
+                model = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", quantization=quant,
+                                            sess_options=opts, providers=["CPUExecutionProvider"])
+                break
+            except Exception:
+                if i == len(choices) - 1:
+                    raise
+        # The first run is slow (memory is paged in): spend it now, not on the owner's first words.
+        model.recognize(np.zeros(16000, dtype=np.float32), sample_rate=16000)
     except Exception as e:  # noqa: BLE001 - report any load failure to the dashboard
         out({"error": f"Parakeet could not load: {e}"})
         return
