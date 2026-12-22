@@ -52,10 +52,12 @@ async function watched(act, { wakes = true, batchMs = '0', quietMs = 5000, alias
   for (let i = 0; i < 100 && !fs.existsSync(mark); i++) await sleep(100);
   assert.ok(fs.existsSync(mark), `the watch did not start: ${out}`);
   await act();
-  if (wakes) await Promise.race([exited, sleep(20_000)]);
+  // A new watch reads nothing until it has ended older copies, which may take up to 30 s on a loaded PC
+  // (endOlderWatches), so both waits are longer than that. A quick run leaves them as soon as the news is read.
+  if (wakes) await Promise.race([exited, sleep(45_000)]);
   else {
     const end = fs.statSync(path.join(home, 'events.jsonl')).size;
-    for (let i = 0; i < 100 && Number(fs.readFileSync(mark, 'utf8')) < end; i++) await sleep(100);
+    for (let i = 0; i < 450 && Number(fs.readFileSync(mark, 'utf8')) < end; i++) await sleep(100);
     assert.equal(Number(fs.readFileSync(mark, 'utf8')), end, `the watch read and passed over the news: ${out}`);
     await Promise.race([exited, sleep(quietMs)]);
   }
@@ -77,7 +79,7 @@ before(() => {
   git('commit', '-qm', 'start');
   for (const alias of [ALIAS, OTHER]) {
     fs.mkdirSync(path.join(home, 'projects', alias), { recursive: true });
-    fs.writeFileSync(path.join(home, 'projects', `${alias}.json`), JSON.stringify({ alias, repo, autonomy: 'merge', roster: [{ role: 'systems' }] }));
+    fs.writeFileSync(path.join(home, 'projects', `${alias}.json`), JSON.stringify({ alias, repo, autonomy: 'merge', roster: [{ role: 'systems' }], gates: {} }));
   }
   fs.mkdirSync(path.join(home, 'board'), { recursive: true });
   fs.mkdirSync(path.join(home, 'runs'), { recursive: true });
@@ -148,6 +150,43 @@ test('a landing that fails within the turn does not wake the lead, who sees the 
   }, { wakes: false });
   assert.equal(last('ld04', 'land-failed'), undefined);
   assert.equal(out, '');
+});
+
+// A phase the owner delegated is approved by the lead's own request, from the CLI or from its drop folder.
+const DOCS = { spec: 'atelier/SPEC.md', contracts: 'atelier/contracts/README.md' };
+function commitDoc(phase) {
+  fs.mkdirSync(path.dirname(path.join(repo, DOCS[phase])), { recursive: true });
+  fs.writeFileSync(path.join(repo, DOCS[phase]), `${phase}\n`);
+  git('add', DOCS[phase]);
+  git('commit', '-qm', phase, '--allow-empty');
+}
+function dropGate(phase) {
+  const run = path.join(home, 'runs', `lead-${ALIAS}`);
+  fs.mkdirSync(path.join(run, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(run, 'out', `${phase}.json`), JSON.stringify({ v: 1, kind: 'gate-request', phase, action: 'request', summary: 'done' }));
+  const lib = new URL('../lib/ingest.mjs', import.meta.url).href;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `(await import(${JSON.stringify(lib)})).ingestRun(${JSON.stringify(run)});`], { env: env(), cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 120_000 });
+  assert.equal(r.status, 0, r.stderr);
+}
+
+for (const [how, phase, approve] of [
+  ['from the command line', 'spec', phase => cli(LEAD, 'gate', ALIAS, phase, 'request', '--summary', 'done')],
+  ['through its drop folder', 'contracts', dropGate],
+]) {
+  test(`a delegated phase the lead approves ${how} does not wake it`, async () => {
+    commitDoc(phase);
+    const out = await watched(() => approve(phase), { wakes: false });
+    assert.match(last(ALIAS, 'gate')?.msg || '', new RegExp(`^${phase} approved by the lead`));
+    assert.equal(last(ALIAS, 'gate').by, `lead (${ALIAS})`);
+    assert.equal(out, '');
+  });
+}
+
+test("a phase another project's lead approves for this one wakes the lead", async () => {
+  commitDoc('spec');
+  const out = await watched(() => cli({ ATELIER_ROLE: 'lead', ATELIER_PROJECT: OTHER }, 'gate', ALIAS, 'spec', 'request', '--summary', 'again'));
+  assert.match(out, /TEAM · gate · .*spec approved by the lead/);
+  assert.equal(last(ALIAS, 'gate').by, `lead (${OTHER})`);
 });
 
 for (const [who, extra] of [

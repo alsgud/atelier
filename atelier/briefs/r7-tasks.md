@@ -56,13 +56,17 @@ atelier/scripts/restart-leads.ps1, report it with the fix instead of loosening t
 check today for the owner. Proof: the full suite as the owner, and those five files as the account.
 
 ### C-38b-4 The switch refuses with a reason (gap 8, and request bw67), after 2 and C-40
-Files: bin/atelier.mjs, lib/agentcli.mjs, lib/agent-needs.mjs, lib/owner.mjs, tests.
+Files: bin/atelier.mjs, lib/agentcli.mjs, lib/agent-needs.mjs, lib/owner.mjs, lib/tick.mjs, the design doc, tests.
 1. Move the lead's launch settings from bin/atelier.mjs to leadSettings in lib/agentcli.mjs (see 304aec5). agent-needs
    then checks that a lead can start; with the relay, length alone is no longer a stop. Also from xg4m's review: check
    that PYTEST_ADDOPTS is set; see programs behind `VAR=x python`, `call ffmpeg` and `.venv\Scripts\python.exe`; and
    whyNot's comment should say "no known cause", not "nothing stops it".
 2. Switching the account on asks agent-needs about every active project and refuses with its sentences if one would
-   break. Switching off always works.
+   break. Switching off always works. The switch-over also publishes the agents' copy of Atelier before any task can
+   start: the old copy has no relay and refuses every start, and one scheduler pass can finish a waiting switch-over
+   and start tasks with settings it read before (from zrvs's review; confirm with a test; the
+   fix may be in lib/tick.mjs). agent-needs must drop its length and Python-folder stops now that zrvs has landed, and
+   docs/agent-account-design.md lines 98 and 155 still put TEMP inside home: correct them.
 3. `atelier lead` trusts a saved process number alone, so after a crash or reboot it can say "already running" and start
    nothing. It must check that the process really is that project's lead before refusing.
 
