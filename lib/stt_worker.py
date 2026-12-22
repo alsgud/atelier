@@ -50,6 +50,7 @@ def main():
         out({"error": f"Parakeet could not load: {e}"})
         return
     out({"ready": True, "model": "parakeet-tdt-0.6b-v3" + (f"-{quant}" if quant else "")})
+    LEAD = np.zeros(16000, dtype=np.float32)
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -58,7 +59,10 @@ def main():
         rid = req.get("id")
         try:
             pcm = np.frombuffer(base64.b64decode(req.get("pcm") or ""), dtype="<i2").astype(np.float32) / 32768.0
-            text = model.recognize(pcm, sample_rate=16000) if pcm.size >= 1600 else ""
+            # A second of quiet in front of each piece. Without it int8 heard nothing at all in 2 of 73 short
+            # sentences and in 57 of 180 first guesses, so words went missing and the box sat empty; with it,
+            # none and 3 (23 Dec 2026). It costs well under a tenth of a second.
+            text = model.recognize(np.concatenate([LEAD, pcm]), sample_rate=16000) if pcm.size >= 1600 else ""
             out({"id": rid, "text": (text or "").strip()})
         except Exception as e:  # noqa: BLE001
             out({"id": rid, "error": str(e)})

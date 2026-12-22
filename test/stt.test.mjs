@@ -4,12 +4,14 @@
 // talk is cut at a breath, and a focused box loads the model early. No Python, model or browser needed.
 //   node --test test/stt.test.mjs
 import { test, after } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-stt-'));
@@ -81,6 +83,34 @@ test('a worker that dies fails what was waiting, in plain words, and the next pr
   const again = standIn();
   assert.deepEqual(await stt.warm(), { model: 'stand-in' });
   assert.equal(again.env.ATELIER_STT_QUANT, '', 'unset: the worker picks int8 if it is cached');
+});
+
+// The real worker script, with stand-ins for numpy and the model that only count samples: any Python will do.
+test('the worker puts a second of quiet in front of each piece, and skips a click', t => {
+  const py = ['python', 'python3'].find(p => spawnSync(p, ['-c', ''], { windowsHide: true }).status === 0);
+  if (!py) return t.skip('no Python on this PC');
+  const stubs = fs.mkdtempSync(path.join(root, 'stubs-'));
+  fs.writeFileSync(path.join(stubs, 'numpy.py'), [
+    'float32 = None',
+    'class A(list):',
+    '    size = property(len)',
+    '    def astype(self, t): return self',
+    '    def __truediv__(self, n): return self',
+    'def frombuffer(b, dtype): return A([1] * (len(b) // 2))',
+    'def zeros(n, dtype): return A([0] * n)',
+    'def concatenate(parts): return A(x for p in parts for x in p)',
+  ].join('\n'));
+  fs.writeFileSync(path.join(stubs, 'onnxruntime.py'), 'class SessionOptions: pass\n');
+  fs.writeFileSync(path.join(stubs, 'onnx_asr.py'), [
+    'class M:',
+    '    def recognize(self, x, sample_rate): return "%d %d" % (len(x), x.index(1) if 1 in x else -1)',
+    'def load_model(*a, **k): return M()',
+  ].join('\n'));
+  const asked = [{ id: 1, pcm: Buffer.alloc(8000).toString('base64') }, { id: 2, pcm: Buffer.alloc(100).toString('base64') }];
+  const r = spawnSync(py, [fileURLToPath(new URL('../lib/stt_worker.py', import.meta.url))], {
+    input: asked.map(a => JSON.stringify(a) + '\n').join(''), encoding: 'utf8', windowsHide: true, env: { ...process.env, PYTHONPATH: stubs },
+  });
+  assert.deepEqual(r.stdout.trim().split(/\r?\n/).map(l => JSON.parse(l)).slice(1), [{ id: 1, text: '20000 16000' }, { id: 2, text: '' }], r.stderr);
 });
 
 // ---------- the Mic block of dashboard/app.js ----------
