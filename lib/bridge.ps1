@@ -15,7 +15,10 @@
 # The program runs inside a kill-on-close Job Object, so when this bridge ends, for any reason (killTree, a crash,
 # the owner's runner dying), Windows ends the program and everything it started. The owner can't always kill the
 # agent's processes directly (they belong to another account); closing the job always works.
-# The environment is exactly the header's env: the owner's own variables are cleared first, never inherited.
+# The bridge starts lib/agent-relay.mjs, and that starts the program: Windows refuses a command line over 1,024
+# characters for another account, and a lead's is three times that (docs/agent-account-gaps.md, gap 1).
+# The environment is exactly the header's env: the owner's own variables are cleared first, never inherited. As the
+# account, the relay then moves TEMP, TMP and UV_CACHE_DIR into the account's own profile (gap 2).
 # Bridge failures go to stderr as one plain line starting "atelier bridge:" and exit 70.
 $ErrorActionPreference = 'Stop'
 
@@ -83,14 +86,31 @@ if ($req.credFile) {
   Fail 'no agent account was given, so nothing was started.'
 }
 
+# ---- the relay: the agents' published copy of lib/agent-relay.mjs, and the node that runs it ----
+# Both are named by the shim behind the agents' own `atelier` (tools\bin\atelier.cmd, first on their Path; written by
+# lib/agentcli.mjs, read-only to the account), so the relay is always the version their CLI is.
+$relay = $null
+$shim = "$(([string]$req.env.Path -split ';')[0])\atelier.cmd"
+if ((Test-Path -LiteralPath $shim) -and ([IO.File]::ReadAllText($shim) -match '(?m)^"([^"]+)" "([^"]+)\\bin\\atelier\.mjs"')) {
+  $found = @{ node = $Matches[1]; file = "$($Matches[2])\lib\agent-relay.mjs" }
+  if (Test-Path -LiteralPath $found.file) { $relay = $found }
+}
+# Only a test (self) may go without. As the account, a direct start would fail on a long line and hang in Python,
+# both hard to trace back to here.
+if (-not $relay -and $cred) { Fail "the agents' copy of Atelier is missing or too old to start programs. The scheduler renews it within a minute. If this stays, run: atelier setup agent-account" }
+
 $psi = New-Object System.Diagnostics.ProcessStartInfo
-$psi.FileName = [string]$req.exe
-$psi.Arguments = [string]$req.argline
+if ($relay) { $psi.FileName = $relay.node; $psi.Arguments = '"' + $relay.file + '"' }
+else { $psi.FileName = [string]$req.exe; $psi.Arguments = [string]$req.argline }
 if ($req.cwd) { $psi.WorkingDirectory = [string]$req.cwd }
 $psi.UseShellExecute = $false
 $psi.CreateNoWindow = $true
 $psi.EnvironmentVariables.Clear()
 if ($req.env) { foreach ($p in $req.env.PSObject.Properties) { $psi.EnvironmentVariables[$p.Name] = [string]$p.Value } }
+if ($relay) {
+  $who = if ($cred) { 'account' } else { 'self' }
+  $psi.EnvironmentVariables['ATELIER_RELAY_START'] = "$mode $who`n$($req.exe)`n$($req.argline)"
+}
 if ($mode -eq 'stream') { $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true }
 if ($cred) {
   $user = $cred.UserName; $domain = $env:COMPUTERNAME
@@ -117,6 +137,8 @@ if ($mode -eq 'console') {
 
 # ---- stream: pump bytes both ways until the program ends ----
 # When the owner side closes its end, the program sees end of input too (claude -p reads its prompt to EOF).
+# The relay starts nothing until this line arrives, so the program can't exist before the relay is in the job object.
+if ($relay) { try { $proc.StandardInput.BaseStream.WriteByte(10); $proc.StandardInput.BaseStream.Flush() } catch {} }
 $null = [AtelierBridgeJob]::Pump($stdin, $proc.StandardInput.BaseStream, $true)
 $toOut = [AtelierBridgeJob]::Pump($proc.StandardOutput.BaseStream, [Console]::OpenStandardOutput(), $false)
 $toErr = [AtelierBridgeJob]::Pump($proc.StandardError.BaseStream, [Console]::OpenStandardError(), $false)
