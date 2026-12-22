@@ -2,11 +2,18 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <script>
     // iOS 27 home-screen apps: the system blur over the top goes away without viewport-fit=cover (WebKit bug 325807). Installed app only.
-    if (navigator.standalone || matchMedia('(display-mode: standalone)').matches)
-      document.querySelector('meta[name="viewport"]').content = 'width=device-width, initial-scale=1';
+    // Without it the bottom inset reads as nothing, so data-installed tells phone.css to keep its own room under the tab bar.
+    if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
+      document.documentElement.setAttribute('data-installed', '');
+      document.querySelector('meta[name="viewport"]').content = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no';
+    }
+    // No zooming on the phone (owner, 23 Dec). iOS Safari ignores user-scalable=no for pinching, so its own gesture events
+    // are refused too (phone.css covers double-tap). Touch screens only: a Mac trackpad fires the same events, and PC zoom stays.
+    if (matchMedia('(pointer: coarse)').matches)
+      for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
   </script>
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0b0e12">
@@ -33,6 +40,7 @@
   <link rel="stylesheet" href="palette.css">
   <link rel="stylesheet" href="legacy.css">
   <link rel="stylesheet" href="mic.css">
+  <link rel="stylesheet" href="phone.css">
 </head>
 <body>
   <a class="skip btn btn-secondary" href="#ttl">Skip to the decision</a>

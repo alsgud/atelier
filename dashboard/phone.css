@@ -1,0 +1,35 @@
+/* The owner's iPhone (23 Dec): "the navigation bar at the bottom is too close to the edge", "when I try to type
+   something on my phone, it zooms into the page", "I don't think you really should be able to zoom in and out".
+   Linked last, so these rules win over the sheets they adjust without editing them. */
+
+/* ── Bottom bar clear of the edge ──
+   --safe-bottom is the room kept under the tab bar. In Safari it is the phone's own inset. The installed app runs
+   without viewport-fit=cover (index.html: the iOS 27 blur over the top), so that inset is likely 0 there and needs a
+   floor. max(), never a sum, so a phone that does report its inset isn't given the space twice. */
+:root { --safe-bottom: env(safe-area-inset-bottom, 0px); --tab-gap-installed: 20px; }
+:root[data-installed] { --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tab-gap-installed)); }
+
+@media (max-width: 767px) {
+  /* Everything that is measured from the bottom edge moves with the bar. */
+  html { scroll-padding-bottom: calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-3)); }
+  .tabbar { height: calc(var(--size-tabbar) + var(--safe-bottom)); padding-bottom: var(--safe-bottom); }
+  .hf { padding-bottom: calc(var(--size-tabbar) + var(--safe-bottom)); }
+  .is-shot .hf { padding-bottom: 0; }
+  .focus { min-height: calc(100dvh - 2 * var(--size-topbar) - var(--size-tabbar) - var(--safe-bottom)); }
+  .focus .dock { bottom: calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-2)); }
+  .t-dock { bottom: calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-3)); }
+  /* With no zooming out, nothing may be wider than the phone: an opened table on Effectiveness scrolls inside its
+     own box instead of stretching the column around it. */
+  .eff, .eff-sec, .eff-raw { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+}
+
+/* ── Touch screens: typing never zooms, and neither do fingers ── */
+@media (pointer: coarse) {
+  /* iOS zooms the page when a focused field's text is under 16px. !important because several screens size their own
+     fields with more specific selectors, and a field added later must not quietly bring the zoom back. */
+  input, textarea, select { font-size: 16px !important; }
+
+  /* Panning only: no pinch and no double-tap zoom (iOS ignores user-scalable=no for pinching). The toast keeps its
+     own touch-action: none (mic.css), so it still drags. */
+  :where(html, body) { touch-action: pan-x pan-y; }
+}
