@@ -45,7 +45,14 @@ All six lines built; C-16, C-17 accepted; C-13, C-14, C-15, C-18 with the owner.
 ### Dropped for good (owner A-70, 22 Dec): do not propose again
 C-27 phone figures under 1 s (5ku9 half landed), C-29 maybe-stuck look (af2g server half landed), C-31 project names on screen, C-35 sidebar working count. The tool moved them to the "next round" list: leave them off the next checklist. Findings F-31, F-33 stay open but owner-dropped.
 
-### Next round candidates (round 5, propose once round 4 is all accepted)
+### Next round candidates (round 7, propose once round 6 is all accepted)
+- Test and screenshot runs never sign in to the real dashboard, and never-reused sign-ins expire fast (owner, 22 Dec: "why are there tens of saved devices"; 34 of 38 were used once).
+- Tasks that start, stick or come back when they shouldn't: a cancelled task ran again after a resume (tebf); `--after` tasks start while a dependency is paused or queued (g6ex); a dead runner's briefly held lock strands its task (jxby; check what 9n37 already covers).
+- `atelier land` on a task whose branch moved elsewhere tests stale worktree files (an8d).
+- The watch wakes the lead for its own answers, closes and cancels (9n37 left this out: the actor field is unreliable).
+- F-39, and the out-of-date header in test/team-model.test.mjs.
+
+### Older candidates (round 5, propose once round 4 is all accepted)
 - R-23 stage 1: passkey sign-in on the existing https address (:4443), owner iPhone device test first (~$45). Stage 2: agent Windows account (~$100). Stage 3: Face ID on risky approvals (~$30). Research: atelier/research/owner-action-protection.md.
 - Tuesday connector: warm status at start (first call ~16 s), docs point at `node lib/mcp.mjs`, verify the 2026-07-28 MCP handshake path, clearer latest-step text.
 - Inbox/events: dashboard clicks send `key`; Windows rotation race; server background events labelled owner; digest --json ~8 s; per-file view signatures in lib/inbox.mjs (8je6).
