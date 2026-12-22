@@ -17,7 +17,9 @@ console.log(`before: ${show(cfg)}`);
 
 if (mode === 'on') {
   if (!fs.existsSync(saved) && !dry) {
-    writeJson(saved, { maxParallel: cfg.maxParallel, perProject: cfg.perProject, paceEnabled: cfg.pace?.enabled !== false, blockedModels: cfg.blockedModels || [] });
+    // Only what the config really says: a setting that isn't there is left out here, so `off` leaves it out again
+    // instead of writing today's default into the config.
+    writeJson(saved, { maxParallel: cfg.maxParallel, perProject: cfg.perProject, paceEnabled: cfg.pace?.enabled, blockedModels: cfg.blockedModels });
   }
   Object.assign(cfg, { maxParallel: 6, perProject: 3, blockedModels: [], pace: { ...cfg.pace, enabled: false } });
 } else {
