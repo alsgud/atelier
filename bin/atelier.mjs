@@ -65,7 +65,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier watch <alias>             wait for owner decisions and task changes (the lead runs it with --once in the background)
   atelier ask <alias> approval|question|feedback|update "<title>" [--body ..] [--attach f,..] [--task id] [--plans id,id] [--lines C-n]   the lead writes to the owner's Inbox
   atelier app [install|remove]         Atelier as its own app on this PC (Start menu and desktop)
-  atelier checklist <alias> [propose|ready|add|withdraw]   the current round: what's on it and how far along
+  atelier checklist <alias> [propose|ready|add|move|drop|withdraw]   the current round: what's on it and how far along
   atelier asks <alias> [--all]         the lead's threads with the owner and their answers
   atelier lead <alias>                 start the project's lead session with Remote Control
   atelier guard                        (PreToolUse hook: enforces role ownership and frozen docs)
@@ -236,7 +236,7 @@ async function agentMain() {
     ask: a1 === 'reply' || a1 === 'withdraw' ? agentAskReply : agentAsk,
     gate: ['request', 'reopen'].includes(args[2]) && agentGate,
     criteria: ['add', 'retire', 'request'].includes(a1) && agentCriteria,
-    checklist: ['propose', 'ready', 'add', 'move', 'withdraw'].includes(a1) && agentChecklist,
+    checklist: ['propose', 'ready', 'add', 'move', 'drop', 'withdraw'].includes(a1) && agentChecklist,
     screen: a0 === 'request' && agentScreen,
     audit: a1 === 'fixed' && agentAuditFixed,
     project: (['setup', 'runenv', 'suite'].includes(a0) || (a0 === 'role' && ['add', 'remove'].includes(a1))) && agentProjectChange,
@@ -419,7 +419,7 @@ function agentCriteria() {
     ref => `Added ${ref || 'the criterion'}. A team check counts at once; an owner outcome is a draft until the owner approves it in the dashboard.`, { alias });
 }
 
-// atelier checklist <alias> propose | ready | add | move | withdraw, the lead's. --owner is the lead's note of what
+// atelier checklist <alias> propose | ready | add | move | drop | withdraw, the lead's. --owner is the lead's note of what
 // the owner said; it is labelled that way owner side, never as the owner's own words.
 function agentChecklist() {
   const [alias, action, ...words] = args;
@@ -429,6 +429,7 @@ function agentChecklist() {
     ready: () => `${args[2]} is in the owner's Inbox to review now, with how to try it: don't also send them an ask to try it.`,
     add: ref => `Added ${ref || 'the line'}.`,
     move: () => `${args[2]} moves to the next round; it goes on your next checklist automatically.`,
+    drop: () => `${args[2]} is dropped for good; it won't be carried to a new round.`,
     withdraw: () => 'Withdrew the round.',
   }[action];
   let body;
@@ -439,7 +440,7 @@ function agentChecklist() {
   } else if (action === 'add') {
     if (!words.join(' ')) throw new Error('usage: atelier checklist <alias> add "<line>" --owner "<their words>"');
     body = { text: words.join(' '), owner: flagText('owner') };
-  } else if (action === 'move') {
+  } else if (action === 'move' || action === 'drop') {
     body = { id: need(2, 'C-n'), owner: flagText('owner') };
   } else body = {};
   sendDrop(filled({ kind: 'checklist', action, ...body }), said, { alias });
@@ -1401,7 +1402,7 @@ function askCmd() {
 
 function checklistCmd() {
   const [alias, verb, ...words] = args;
-  if (!alias) throw new Error('usage: atelier checklist <alias>   (what is on the current round)\n       atelier checklist <alias> propose "<goal>" --items "a | b | c" --by YYYY-MM-DD --finish YYYY-MM-DD --cost <dollars> --research atelier/research/x.md | --no-research "<why>" [--why "..."]\n       atelier checklist <alias> ready <C-n> --how "<how the owner tries it>" [--attach "a.png=What it shows | ..."] [--task <id>] [--link url]\n       atelier checklist <alias> add "<line>" --owner "<their words>"\n       atelier checklist <alias> move <C-n> --owner "<their words>"   (to the next round)\n       atelier checklist <alias> withdraw');
+  if (!alias) throw new Error('usage: atelier checklist <alias>   (what is on the current round)\n       atelier checklist <alias> propose "<goal>" --items "a | b | c" --by YYYY-MM-DD --finish YYYY-MM-DD --cost <dollars> --research atelier/research/x.md | --no-research "<why>" [--why "..."]\n       atelier checklist <alias> ready <C-n> --how "<how the owner tries it>" [--attach "a.png=What it shows | ..."] [--task <id>] [--link url]\n       atelier checklist <alias> add "<line>" --owner "<their words>"\n       atelier checklist <alias> move <C-n> --owner "<their words>"   (to the next round)\n       atelier checklist <alias> drop <C-n> --owner "<their words>"   (for good: never carried to a new round)\n       atelier checklist <alias> withdraw');
   project.load(alias);
   const str = k => typeof flags[k] === 'string' ? flags[k] : '';
   if (verb === 'propose') {
@@ -1417,8 +1418,13 @@ function checklistCmd() {
     const { round: r, item, left } = checklist.move(alias, need(2, 'C-n'), str('owner'));
     return console.log(`${item.id} moves to the next round; it goes on your next checklist automatically. ${left ? `${left} line(s) still to build.` : r.status === 'review' ? 'The rest is ready and in the owner\'s Inbox to review.' : `Round ${r.n} is done: propose the next one.`}`);
   }
+  if (verb === 'drop') {
+    const { round: r, item, left } = checklist.drop(alias, need(2, 'C-n'), str('owner'));
+    const next = left ? `${left} line(s) still to build.` : r.status === 'review' ? 'The rest is ready and in the owner\'s Inbox to review.' : r.status === 'done' ? `Round ${r.n} is done.` : '';
+    return console.log(`${item.id} is dropped for good; it won't be carried to a new round. ${next}`);
+  }
   if (verb === 'withdraw') return console.log(`withdrew round ${checklist.withdraw(alias).n}`);
-  if (verb) throw new Error('propose, ready, add, move or withdraw');
+  if (verb) throw new Error('propose, ready, add, move, drop or withdraw');
   const list = checklist.rounds(alias);
   const r = checklist.current(alias) || list.at(-1);
   if (!r) return console.log(`no checklist yet. Propose the first: atelier checklist ${alias} propose ...`);
