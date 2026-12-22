@@ -22,6 +22,47 @@ Never: change the real config.json, the real account, its folders' permissions o
 sign-ins or .env files anywhere the account can read (if a project needs one, list it as a decision for the owner).
 Out of scope: the fixes themselves, and switching the account on.
 
+## C-38b The fixes (split 23 Dec, from docs/agent-account-gaps.md: read it first, gap numbers are its)
+For all four: the agents' account stays switched off. Never change the real config.json, the account, its password or
+any existing folder's permissions, and never copy the owner's keys, sign-ins or .env files. Real starts as the account
+use throwaway copies and a throwaway ATELIER_HOME; remove what you made and leave nothing running.
+
+### C-38b-1 Long command lines and Python's folders (gaps 1 and 2)
+Files: lib/bridge.mjs, lib/bridge.ps1, lib/agent-relay.mjs (new), lib/agentcli.mjs, their tests.
+1. A relay, started as the account with a short command line, starts the real program with its full arguments. Program
+   and arguments travel in an environment variable, which the relay removes before it starts the program. Arguments
+   arrive exactly as sent (quotes, spaces, newlines, trailing backslashes, non-English letters, empty ones). Input,
+   output, exit code, and stopping the whole process tree work as they do without the relay. If the relay idea fails in
+   practice, stop and say so with the evidence; don't build a second design.
+2. Agent runs get TEMP, TMP and the uv cache in the account's own Windows profile, and PYTEST_ADDOPTS=-p no:cacheprovider
+   added to any value already set. The account makes the folder itself on first use, so the owner need not run the
+   setup again. Old temp files there are cleared as the account. Leave the current folder rights alone.
+Proof as the account: a 3,000 character launch line, a 1,100 character git commit message, a stop that leaves no child
+running, and Python's mkdtemp finishing.
+
+### C-38b-2 Tools and add-ons agents are missing (gaps 3, 5 and 6), after 1 and 3
+Files: lib/agentcli.mjs, lib/bridge.mjs, test/agentcli.test.mjs. Publish real copies (not scoop shims) of uv, ffmpeg and
+ffprobe to tools\bin, refreshed when the owner's change; a tool the owner lacks is skipped quietly. Put ImageMagick's
+folder on the account's Path when it is installed. Publish the frontend-design and security-guidance add-ons under
+tools\plugins and point agents there. Leave out gh and tailscale. The scheduler calls publish often: when nothing
+changed it must cost next to nothing. Proof as the account: voice-assistant's setup and its quick check finish on a
+throwaway copy (about 1.8 GB of downloads; delete it afterwards).
+
+### C-38b-3 Atelier's own tests pass as the account (gap 4, and request bw67)
+Files: test/agent-signin, agent-roles, agentcli, restart-leads and lead-model test files. Bring over only the test
+changes of ec6b08f, and the test change of 6d641ff. Find out why restart-leads fails as the account; if the cause is in
+atelier/scripts/restart-leads.ps1, report it with the fix instead of loosening the test. Tests keep checking what they
+check today for the owner. Proof: the full suite as the owner, and those five files as the account.
+
+### C-38b-4 The switch refuses with a reason (gap 8, and request bw67), after 2 and C-40
+Files: bin/atelier.mjs, lib/agentcli.mjs, lib/agent-needs.mjs, lib/owner.mjs, tests.
+1. Move the lead's launch settings from bin/atelier.mjs to leadSettings in lib/agentcli.mjs (see 304aec5). agent-needs
+   then checks that a lead can start; with the relay, length alone is no longer a stop.
+2. Switching the account on asks agent-needs about every active project and refuses with its sentences if one would
+   break. Switching off always works.
+3. `atelier lead` trusts a saved process number alone, so after a crash or reboot it can say "already running" and start
+   nothing. It must check that the process really is that project's lead before refusing.
+
 ## C-40 A cancelled task stays cancelled; a waiting task waits
 1. tebf ran again after a cancel. Likely: tick() reads all cards, then acts minutes later on that old list.
    resumeDeadOnce, extendOnce, the waits_on pass, the daily-budget pass and the "running" write after spawn all save a
