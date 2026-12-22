@@ -45,7 +45,16 @@ All six lines built; C-16, C-17 accepted; C-13, C-14, C-15, C-18 with the owner.
 ### Dropped for good (owner A-70, 22 Dec): do not propose again
 C-27 phone figures under 1 s (5ku9 half landed), C-29 maybe-stuck look (af2g server half landed), C-31 project names on screen, C-35 sidebar working count. The tool moved them to the "next round" list: leave them off the next checklist. Findings F-31, F-33 stay open but owner-dropped.
 
-### Next round candidates (round 7, propose once round 6 is all accepted)
+### Round 7 (approved 2026-12-23, by 12-29, $65): split
+Briefs: atelier/briefs/r7-tasks.md. Three slots; the owner's UI fixes (pxjg, f8dm, s5dq) go first.
+- C-38a diagnosis + lib/agent-needs.mjs (backend, opus, $10), at once → C-38b fixes, sized from its report (~$12) → owner switches on after 25 Dec → real task in each active project.
+- C-42 watch (systems, sonnet, $4), at once: bin/atelier.mjs, lib/events.mjs.
+- C-43 videos (backend, sonnet, $3), at once: lib/dashboard.mjs.
+- C-41 devices (backend, sonnet, $4) after C-43 (same file).
+- C-40 cancel and waiting (backend, sonnet, $6) after C-42 (bin/atelier.mjs).
+- C-39a accept/decline server (backend, sonnet, $7) after C-40 and C-41 → C-39b screen (frontend, sonnet, $5) after C-39a and s5dq (app.js).
+
+### Next round candidates (left over from round 6; the lines above cover some)
 - Test and screenshot runs never sign in to the real dashboard, and never-reused sign-ins expire fast (owner, 22 Dec: "why are there tens of saved devices"; 34 of 38 were used once).
 - Tasks that start, stick or come back when they shouldn't: a cancelled task ran again after a resume (tebf); `--after` tasks start while a dependency is paused or queued (g6ex); a dead runner's briefly held lock strands its task (jxby; check what 9n37 already covers).
 - `atelier land` on a task whose branch moved elsewhere tests stale worktree files (an8d).
