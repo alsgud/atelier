@@ -46,8 +46,8 @@ test('a run with no --model is pinned to Opus, never claude\'s own default (Fabl
   fs.writeFileSync(path.join(root, 'config.json'), '{}');
   fs.rmSync(path.join(root, 'model-limits.json'), { force: true });
   const args = ['-p', 'do it'];
-  assert.deepEqual(models.swapArgs(args), ['--model', 'claude-opus-5-5', '-p', 'do it']);
-  assert.deepEqual(models.defaultArgs(), ['--model', 'claude-opus-5-5']);
+  assert.deepEqual(models.swapArgs(args), ['--model', 'claude-opus-5-6', '-p', 'do it']);
+  assert.deepEqual(models.defaultArgs(), ['--model', 'claude-opus-5-6']);
   fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ claudeDefaultModel: 'sonnet' }));
   assert.deepEqual(models.defaultArgs(), ['--model', 'sonnet'], 'config can change the pin');
   fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ claudeDefaultModel: 'claude-fable-5-2' }));
