@@ -49,7 +49,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier project status <alias>
   atelier project role add <alias> <role> [--owns "glob,glob"] | role remove <alias> <role>
   atelier project trust <alias> strict|standard|loose
-  atelier project model <alias> [<model>|off] [--effort high] [--round-min 120]   one model for the whole team
+  atelier project model <alias> [<model>|off] [--effort high] [--round-min 120]   one model for the team (not the lead)
   atelier project parallel <alias> [<n>|off]   how many of its tasks run at once
   atelier project autonomy <alias> pr|merge|branch   pr (default): draft PRs · merge: push reviewed work to main
   atelier roles                        list role templates
@@ -984,15 +984,16 @@ function projectCmd() {
       return console.log(`${alias} ${sub} → ${more[0]}`);
     }
     case 'model': {
-      // One model for the whole team (lead, builders, reviewer, auditor). The owner's call: it sets what the project costs.
+      // One model for the team (builders, reviewer, auditor; the lead has its own, project.leadModel). The owner's
+      // call: it sets what the project costs.
       const p = project.load(alias);
-      if (!more[0]) return console.log(p.model?.id ? `${alias}: whole team on ${p.model.id}${p.model.effort ? ` at ${p.model.effort} effort` : ''}, rounds up to ${p.model.roundMin || config().iterationTimeoutMin} min` : `${alias}: each role on its default model`);
+      if (!more[0]) return console.log(p.model?.id ? `${alias}: team on ${p.model.id}${p.model.effort ? ` at ${p.model.effort} effort` : ''}, rounds up to ${p.model.roundMin || config().iterationTimeoutMin} min; lead on ${project.leadModel(p)}` : `${alias}: each role on its default model; lead on ${project.leadModel(p)}`);
       owner.assertOwner('choose the project model');
       if (more[0] === 'off') delete p.model;
       else p.model = { id: more[0], ...(typeof flags.effort === 'string' && { effort: flags.effort }), ...(flags['round-min'] && { roundMin: Number(flags['round-min']) }) };
       project.save(p);
-      events.emit(alias, 'model', p.model ? `whole team on ${p.model.id}` : 'each role on its default model');
-      return console.log(p.model ? `${alias}: whole team on ${p.model.id}${p.model.effort ? ` at ${p.model.effort} effort` : ''}, rounds up to ${p.model.roundMin || config().iterationTimeoutMin} min. A running lead picks it up when it restarts.` : `${alias}: each role back on its default model`);
+      events.emit(alias, 'model', p.model ? `team on ${p.model.id}` : 'each role on its default model');
+      return console.log(p.model ? `${alias}: team on ${p.model.id}${p.model.effort ? ` at ${p.model.effort} effort` : ''}, rounds up to ${p.model.roundMin || config().iterationTimeoutMin} min. The lead stays on ${project.leadModel(p)}; a running lead picks up the effort when it restarts.` : `${alias}: each role back on its default model`);
     }
     case 'parallel': {
       // How many of this project's tasks may run at once. The owner's call: more slots spend the plan faster.
@@ -1824,7 +1825,7 @@ function lead(alias) {
     writePrompt();
     const team = project.teamModel(alias);
     const claudeArgs = ['--remote-control', `${alias} lead`, '--permission-mode', 'dontAsk',
-      ...(team ? ['--model', models.effective(team.id), ...(team.effort ? ['--effort', team.effort] : [])] : models.defaultArgs()),
+      '--model', project.leadModel(alias), ...(team?.effort ? ['--effort', team.effort] : []),
       '--append-system-prompt-file', promptFile, '--settings', JSON.stringify({ ...settings, ...(advisor() && { advisorModel: advisor() }) }),
       first ? 'Start your shift.' : 'Fresh restart: start your shift. Read atelier/PLAN.md and atelier/LEDGER.md first; nothing from before the restart is in your memory.'];
     // ATELIER_LEAD_CLAUDE: a test's stand-in .mjs for claude on the agent path, run with node.
