@@ -800,7 +800,7 @@ function land(id) {
   const started = Date.now();
   try { landNow(id, started); } catch (e) {
     // Nothing else records a landing that failed, and a lead that has already ended its turn never sees the error.
-    if (turnEndedSince(started)) events.emit(id, 'land-failed', `landing failed after your turn ended: ${e.message.split('\n')[0]}`);
+    if (turnEndedSince(started)) events.emit(id, 'land-failed', `landing failed after the lead's turn ended: ${e.message.split('\n')[0]}`);
     throw e;
   }
 }
