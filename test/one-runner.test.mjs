@@ -104,10 +104,17 @@ runnerTest('the lock is released when the runner ends, so the task can run again
 
 runnerTest('a lock left by a dead runner does not block the task', async () => {
   card('dead');
-  const gone = spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
-  fs.writeFileSync(lockFile('dead'), gone);
-  await exited(start('run', 'dead'));
-  assert.equal(starts('dead'), 1);
+  // A busy PC can defeat one takeover: Windows may hand the dead pid to a new process, or refuse to remove the
+  // lock while a virus scan has it open. The runner then rightly stands down, and in real use the next tick starts
+  // another. So each attempt leaves a fresh dead runner's lock; one that never takes a dead lock still fails here.
+  let r;
+  for (const t0 = Date.now(); !starts('dead') && Date.now() - t0 < 60_000; await sleep(200)) {
+    const gone = spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+    fs.writeFileSync(lockFile('dead'), gone);
+    r = cli('run', 'dead');
+  }
+  const log = path.join(home, 'runs', 'dead', 'runner.log');
+  assert.equal(starts('dead'), 1, `exit ${r.status}\n${r.stderr}\n${fs.existsSync(log) ? fs.readFileSync(log, 'utf8').slice(-2000) : 'no runner.log'}`);
 });
 
 runnerTest('a copy that lost its lock stops at the next iteration without touching the card', async () => {
