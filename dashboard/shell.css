@@ -189,7 +189,7 @@ html:has(.p-tabs) { scroll-padding-top: calc(var(--size-topbar) + 44px + var(--s
    boxes, commands, output, code and the written body of an item or document. Phones keep their own behaviour. */
 @media (hover: hover) and (pointer: fine) {
   body { -webkit-user-select: none; user-select: none; }
-  input, textarea, [contenteditable], pre, code, .mono, .s-code, .md, .doc, .quote, .lede, .focus-body, .facts dd, .m-you, .m-line, .m-lines, .m-check, .olist, .p-outs b, .is-error { -webkit-user-select: text; user-select: text; }
+  input, textarea, [contenteditable], pre, code, .mono, .s-code, .md, .doc, .quote, .lede, .focus-body, .facts dd, .m-you, .m-line, .m-lines, .m-check, .olist, .p-outs b, .p-rulings .t, .p-msg-h + span, .is-error { -webkit-user-select: text; user-select: text; }
   .focus-body :is(button, summary, label, legend, figcaption, dt, .btn, .section-label, .frame, .tryframe-bar, .links) { -webkit-user-select: none; user-select: none; }
   a, img, svg { -webkit-user-drag: none; }
 }

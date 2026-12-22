@@ -92,6 +92,17 @@ test('what the owner copies stays selectable: text boxes, commands, output, code
   assert.match(off.body, /user-select:\s*none/);
 });
 
+// Two Docs-tab documents are plain lists rather than rendered markdown, so no body class covers them (pxjg review).
+test('a ruling, its source note and a team message can be copied; their numbers and headers need not', () => {
+  const on = ALL.filter(r => applies(r.media, 1440, true) && /user-select:\s*text/.test(r.body)).flatMap(r => r.selectors);
+  assert.ok(on.includes('.p-rulings .t'), 'ruling text and note');
+  assert.ok(on.includes('.p-msg-h + span'), 'message text');
+  // The selectors have to keep matching what the page draws.
+  const app = read('app.js');
+  assert.match(app, /<ol class="p-rulings">[^\n]*<span class="t"><span>\$\{esc\(r\.text\)\}/);
+  assert.match(app, /<span class="p-msg-h">[^\n]*<\/time><\/span><span>\$\{esc\(m\.text\)\}<\/span>/);
+});
+
 test('the toast is still a drag handle', () => {
   assert.ok(declared('.toast', 'touch-action', 1440).includes('none'));
   assert.ok(declared('.toast', 'user-select', 1440).includes('none'));
