@@ -14,7 +14,7 @@ import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-inbox-'));
 const HOME_DIR = path.join(root, 'home');
@@ -195,6 +195,38 @@ test('inbox.queue() and summary() equal the dashboard overview', async () => {
   assert.deepEqual(Object.keys(s.projects).sort(), Object.keys(o.summary.projects).sort(), 'every project, even with nothing waiting');
   assert.deepEqual(s.projects[QUIET], { waiting: 0, needsNow: 0, asksOpen: 0 }, 'the quiet project reads as zeros');
   for (const [a, p] of Object.entries(s.projects)) for (const k of ['waiting', 'needsNow', 'asksOpen']) assert.equal(o.summary.projects[a][k], p[k], `${a} ${k}`);
+});
+
+// serve() starts its first overview build before the view server has reported that port + 1 is taken, so that build
+// once stayed cached with preview links to the other program's port, and the test above failed at random. It needs a
+// dashboard with nothing cached yet, so it runs in a process of its own, on this file's home.
+test('with port + 1 taken, the first overview links no preview to it', async () => {
+  let port, holder;
+  while (!holder) {
+    port = await freePort();
+    if (port < 65535) holder = await new Promise(r => { const s = net.createServer().once('error', () => r(null)).listen(port + 1, '127.0.0.1', () => r(s)); });
+  }
+  const script = path.join(root, 'taken.mjs');
+  fs.writeFileSync(script, `
+const dashboard = await import(${JSON.stringify(pathToFileURL(path.join(PKG, 'lib', 'dashboard.mjs')).href)});
+const log = console.log; console.log = () => {};
+const server = dashboard.serve({ port: ${port}, tailscale: false });
+await new Promise(r => server.once('listening', r));
+console.log = log;
+const base = 'http://127.0.0.1:${port}';
+const login = await fetch(base + '/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'token=' + encodeURIComponent(dashboard.token()), redirect: 'manual' });
+const res = await fetch(base + '/api/overview?wait', { headers: { cookie: (login.headers.get('set-cookie') || '').split(';')[0] } });
+console.log(await res.text());
+server.close(); server.closeAllConnections();
+`);
+  try {
+    const r = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    const ports = [];
+    JSON.parse(r.stdout, (k, v) => { if (k === 'viewPort') ports.push(v); return v; });
+    assert.ok(ports.length, "the design gate's item carries a viewPort");
+    assert.deepEqual(ports, ports.map(() => null));
+  } finally { await new Promise(r => holder.close(r)); }
 });
 
 test('atelier digest --json prints the same queue and counts, and its text says how many wait', async () => {
