@@ -53,6 +53,7 @@ C-27 phone figures under 1 s (5ku9 half landed), C-29 maybe-stuck look (af2g ser
 - Team screen names the reviewer's real model (9rvy): lib/team.mjs:61 shows the reviewer dial, so a project with a team or roster model reads wrong there while `atelier project status` is right (rugc). Reuse rugc's rule in lib/metrics.mjs. Also fix the comment on project.teamModel(), which says the dial beats the team model; the runner does the opposite.
 - The full test run can hang to its 30 min limit (cwm8; once, 22 Dec, not reproduced, cause unproven). Suspect: tests that start the dashboard on a "free" port wait only for 'listening', so a port taken in between waits for ever: agent-root, answers, inbox, owner-path, passkeys, overview-speed. Fix: one shared helper that retries on 'error', plus a per-test time limit.
 - test/restart-leads.test.mjs "old process ended" fails now and then under load (wf8a, 23 Dec; suspect pid reuse or a slow exit).
+- A blocked model is described as "out until it resets" in lib/runner.mjs:632 and lib/metrics.mjs:95: say blocked (8t8a, wording only).
 - F-39, and the out-of-date header in test/team-model.test.mjs.
 
 ### Older candidates (round 5, propose once round 4 is all accepted)
