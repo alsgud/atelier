@@ -122,4 +122,7 @@ Write down the exact item fields and actions for the frontend task that follows.
 The Inbox item: one plain sentence on what would change and for whom, old and new shown clearly, Accept and Decline
 with an optional note, Face ID like the other risky approvals. It follows the existing item patterns; nothing new in
 style. Also: LINE_WORD in dashboard/app.js needs the word for a dropped checklist line, and dropped lines must not
-count in "N of M accepted". Screenshots at 390 and 1440 on a throwaway home.
+count in "N of M accepted".
+Also two sentences about sign-ins, wrong since C-41 (request mgdp). Sign-in card help: "It stays signed in until 30 days
+after you last use it, or 3 days if you only use it on the first day." Settings, Devices note: "until 30 days after it
+was last used (3 days if it is only used on its first day)." Screenshots at 390 and 1440 on a throwaway home.
