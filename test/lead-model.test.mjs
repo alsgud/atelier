@@ -68,6 +68,34 @@ test('the order: the project\'s leadModel, then config.leadModel, then Opus 5.6;
   setConfig({});
 });
 
+test('lead-model sets one project\'s lead, refuses a name that is no model, and off returns to the default', () => {
+  fs.rmSync(limitsFile, { force: true });
+  set({});
+  project.setLeadModel('demo', 'sonnet');
+  assert.equal(project.leadLine('demo'), 'lead on sonnet (set for this project)');
+  for (const bad of ['sonet', 'gpt-5', '', 'sonnet; rm -rf /']) assert.throws(() => project.setLeadModel('demo', bad), /isn't a model name/, bad);
+  assert.equal(project.load('demo').leadModel, 'sonnet', 'a refused name changes nothing');
+  project.setLeadModel('demo', 'off');
+  assert.ok(!('leadModel' in project.load('demo')));
+  assert.equal(project.leadLine('demo'), 'lead on claude-opus-5-6 (the default)');
+});
+
+test('the command: a shell that isn\'t the owner\'s reads the lead model but can\'t change it, and status shows it', () => {
+  fs.rmSync(limitsFile, { force: true });
+  set({});
+  const cli = (...args) => spawnSync(process.execPath, [CLI, 'project', ...args], { env: { ...process.env }, windowsHide: true, encoding: 'utf8', timeout: 60_000 });
+  const change = cli('lead-model', 'demo', 'sonnet');
+  assert.notEqual(change.status, 0);
+  assert.match(change.stderr, /owner's decision/);
+  assert.ok(!('leadModel' in project.load('demo')));
+  const read = cli('lead-model', 'demo');
+  assert.equal(read.status, 0, read.stderr);
+  assert.match(read.stdout, /demo: lead on claude-opus-5-6 \(the default\)/);
+  project.setLeadModel('demo', 'sonnet');
+  assert.match(cli('status', 'demo').stdout, /^Model: lead on sonnet \(set for this project\)$/m);
+  set({});
+});
+
 test('a lead with nothing set is launched and restarted on Opus 5.6, with no effort', () => {
   fs.rmSync(limitsFile, { force: true });
   set({});

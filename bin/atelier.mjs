@@ -51,6 +51,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier project role add <alias> <role> [--owns "glob,glob"] | role remove <alias> <role>
   atelier project trust <alias> strict|standard|loose
   atelier project model <alias> [<model>|off] [--effort high] [--round-min 120]   one model for the team (not the lead)
+  atelier project lead-model <alias> [<model>|off]   the lead's model for this project (off: the default)
   atelier project parallel <alias> [<n>|off]   how many of its tasks run at once
   atelier project autonomy <alias> pr|merge|branch   pr (default): draft PRs · merge: push reviewed work to main
   atelier roles                        list role templates
@@ -996,6 +997,15 @@ function projectCmd() {
       events.emit(alias, 'model', p.model ? `team on ${p.model.id}` : 'each role on its default model');
       return console.log(p.model ? `${alias}: team on ${p.model.id}${p.model.effort ? ` at ${p.model.effort} effort` : ''}, rounds up to ${p.model.roundMin || config().iterationTimeoutMin} min. The lead stays on ${project.leadModel(p)}; a running lead picks up the effort when it restarts.` : `${alias}: each role back on its default model`);
     }
+    case 'lead-model': {
+      // The owner's call: leads stay on the smart model unless the owner says otherwise (R-24, the Sonnet trial).
+      if (more[0]) {
+        owner.assertOwner('choose the lead model');
+        project.setLeadModel(alias, more[0]);
+        events.emit(alias, 'model', more[0] === 'off' ? 'lead back on the default model' : `lead on ${more[0]} from its next fresh start`);
+      }
+      return console.log(`${alias}: ${project.leadLine(alias)}${more[0] ? '; a running lead changes at its next fresh start' : ''}`);
+    }
     case 'parallel': {
       // How many of this project's tasks may run at once. The owner's call: more slots spend the plan faster.
       const p = project.load(alias);
@@ -1085,6 +1095,7 @@ function projectCmd() {
 function projectStatus(alias) {
   if (flags.json) return console.log(JSON.stringify(metrics.status(alias), null, 2));
   console.log(metrics.render(metrics.status(alias)));
+  console.log(`Model: ${project.leadLine(alias)}`);
 }
 
 function gate() {
