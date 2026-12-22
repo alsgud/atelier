@@ -16,6 +16,12 @@ import { fileURLToPath } from 'node:url';
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'atelier.mjs');
 const ALIAS = `batchtest${process.pid}`;
 const HOLD = 8000;
+// A watch prints nothing until its startup sweep of older copies has finished, and that PowerShell listing takes
+// several seconds on a busy PC (C-42's check failed on it). So a wake that shouldn't be held gets a generous
+// deadline, and where the hold could pass inside that, the watch is given a hold far longer than the deadline.
+const SOON = 30_000;
+const LONG_MS = 600_000;
+const LONG = { ATELIER_WATCH_BATCH_MS: String(LONG_MS) };
 let root, home, env;
 const children = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -66,35 +72,33 @@ test('team news a little apart arrives as one wake, after the hold', async () =>
   assert.equal(w.exitCode, null, 'the first line alone has not woken the lead');
   assert.equal(w.out, '');
   event('review', 'second task is ready');
-  await within(w.exited, HOLD + 6000);
+  await within(w.exited, HOLD + SOON);
   assert.ok(Date.now() - t0 >= HOLD - 500, `held for the batch (${Date.now() - t0} ms)`);
   assert.match(w.out, /TEAM · done · .* first task merged\r?\nTEAM · review · .* second task is ready/);
   assert.match(w.out, /start the watch again/);
 });
 
 test('an owner decision wakes the lead at once and brings the held team news with it', async () => {
-  const w = await armed();
+  const w = await armed(LONG);
   event('failed', 'a task failed');
   await sleep(2500);
   assert.equal(w.exitCode, null);
-  const t0 = Date.now();
   event('ask-answered', 'A-1 "Pick one" ANSWERED: B');
-  await within(w.exited, 5000);
-  assert.ok(Date.now() - t0 < HOLD - 2500, 'no hold for the owner');
+  await within(w.exited, SOON);
   assert.match(w.out, /TEAM · failed · .* a task failed\r?\nOWNER DECIDED · ask-answered · .* ANSWERED: B/);
 });
 
 for (const type of ['owner-note', 'approved', 'checklist-judged', 'gate']) {
   test(`the owner's ${type} is never held`, async () => {
-    const w = await armed();
+    const w = await armed(LONG);
     event(type, type === 'approved' ? 'plan approved by owner' : `the owner's ${type}`);
-    await within(w.exited, 5000);
+    await within(w.exited, SOON);
     assert.match(w.out, new RegExp(`OWNER DECIDED · ${type} · `));
   });
 }
 
 test('team news held when a watch dies is not lost: the next watch prints it, without holding old news again', async () => {
-  const w = await armed();
+  const w = await armed(LONG);
   const before = logEnd();
   event('needs-lead', 'a task is waiting for the lead');
   await sleep(3000);
@@ -102,9 +106,12 @@ test('team news held when a watch dies is not lost: the next watch prints it, wi
   assert.ok(mark() <= before, 'the place has not moved past held news');
   await stop(w);
   assert.equal(w.out, '');
-  await sleep(HOLD - 3000 + 500); // by now the line is older than the hold
-  const next = once();
-  await within(next.exited, 5000);
+  // Age the line past the hold where it lies (same length, so the kept place still points at it).
+  const log = path.join(home, 'events.jsonl');
+  const old = new Date(Date.now() - LONG_MS - 1000).toISOString();
+  fs.writeFileSync(log, fs.readFileSync(log, 'utf8').replace(/"ts":"[^"]+"(?=[^\n]*a task is waiting for the lead)/, `"ts":"${old}"`));
+  const next = once(LONG);
+  await within(next.exited, SOON);
   assert.match(next.out, /TEAM · needs-lead · .* waiting for the lead/);
 });
 
@@ -112,11 +119,12 @@ test('paced does not wake the lead; it rides along with the next real news', asy
   const w = await armed({ ATELIER_WATCH_BATCH_MS: '3000' });
   event('paced', 'paced: plan window nearly full');
   await sleep(6000);
+  for (let i = 0; i < 300 && mark() !== logEnd(); i++) await sleep(100);
   assert.equal(w.exitCode, null, 'paced alone woke nobody');
   assert.equal(w.out, '');
   assert.equal(mark(), logEnd(), 'and the watch moved past it');
   event('done', 'a task merged');
-  await within(w.exited, 8000);
+  await within(w.exited, SOON);
   assert.match(w.out, /TEAM · paced · .*\r?\nTEAM · done · /);
 });
 
@@ -124,7 +132,7 @@ test('push-failed wakes the lead once per outage, and again after a push has wor
   const short = { ATELIER_WATCH_BATCH_MS: '1000' };
   let w = await armed(short);
   event('push-failed', 'could not reach GitHub');
-  await within(w.exited, 6000);
+  await within(w.exited, SOON);
   assert.match(w.out, /TEAM · push-failed · .* could not reach GitHub/);
 
   w = once(short);
@@ -137,7 +145,7 @@ test('push-failed wakes the lead once per outage, and again after a push has wor
   await sleep(2500);
   assert.equal(w.exitCode, null, 'a push that worked is not news');
   event('push-failed', 'GitHub refused the push');
-  await within(w.exited, 6000);
+  await within(w.exited, SOON);
   assert.match(w.out, /TEAM · push-failed · .* GitHub refused the push/);
   assert.match(w.out, /backup of atelier\/abcd failed/, 'the quiet line rode along');
   assert.doesNotMatch(w.out, /pushed to GitHub/);
@@ -155,7 +163,7 @@ test('a request the lead has already ruled on does not wake it; one still waitin
   assert.equal(w.out, '');
   card('rq02', 'requested');
   event('requested', 'frontend → lead: which contract?', { id: 'rq02' });
-  await within(w.exited, 9000);
+  await within(w.exited, SOON);
   assert.match(w.out, /TEAM · requested · rq02 · /);
   assert.doesNotMatch(w.out, /rq01/);
 });
@@ -172,7 +180,7 @@ test('a pause the scheduler has already fixed by itself does not wake the lead; 
   assert.equal(w.out, '');
   card('ps02', 'paused');
   event('needs-lead', 'blocked: waiting on the design', { id: 'ps02' });
-  await within(w.exited, 9000);
+  await within(w.exited, SOON);
   assert.match(w.out, /TEAM · needs-lead · ps02 · /);
   assert.doesNotMatch(w.out, /ps01/);
 });
@@ -183,7 +191,7 @@ test('"watchBatchMin": 0 in config.json turns the hold off: every line wakes the
     for (const [type, msg] of [['done', 'a task merged'], ['paced', 'paced: plan window nearly full']]) {
       const w = await armed({ ATELIER_WATCH_BATCH_MS: '' });
       event(type, msg);
-      await within(w.exited, 5000);
+      await within(w.exited, SOON);
       assert.match(w.out, new RegExp(`TEAM · ${type} · `));
     }
   } finally { fs.rmSync(path.join(home, 'config.json'), { force: true }); }
@@ -198,7 +206,7 @@ test('with no setting, team news is held for minutes, not seconds', async () => 
   await stop(w);
   event('review', 'an older line', { agoMs: 181_000 });
   const next = once({ ATELIER_WATCH_BATCH_MS: '' });
-  await within(next.exited, 6000);
+  await within(next.exited, SOON);
   assert.match(next.out, /TEAM · done · .*\r?\nTEAM · review · /);
 });
 
@@ -209,7 +217,7 @@ const queueLine = (operation, agoMs = 0) => JSON.stringify({ type: 'queue-operat
 async function woken() {
   const w = await armed();
   event('ask-answered', 'A-9 "Which one" ANSWERED: A');
-  await within(w.exited, 5000);
+  await within(w.exited, SOON);
   assert.match(w.out, /OWNER DECIDED · ask-answered/);
 }
 
