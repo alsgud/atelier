@@ -116,6 +116,21 @@ test('the worker puts quiet in front of each piece, tries again when it hears no
   assert.deepEqual(r.stdout.trim().split(/\r?\n/).map(l => JSON.parse(l)).slice(1), [{ id: 1, text: '20000 16000' }, { id: 2, text: '' }, { id: 3, text: '21000 8000' }], r.stderr);
 });
 
+test('a model that won’t load is said in plain words, with the reason kept for the console', t => {
+  const py = ['python', 'python3'].find(p => spawnSync(p, ['-c', ''], { windowsHide: true }).status === 0);
+  if (!py) return t.skip('no Python on this PC');
+  const stubs = fs.mkdtempSync(path.join(root, 'stubs-'));
+  fs.writeFileSync(path.join(stubs, 'numpy.py'), 'float32 = None\n');
+  fs.writeFileSync(path.join(stubs, 'onnxruntime.py'), 'class SessionOptions: pass\n');
+  fs.writeFileSync(path.join(stubs, 'onnx_asr.py'), 'def load_model(*a, **k): raise OSError("no cached snapshot, set HF_HUB_OFFLINE=0")\n');
+  const r = spawnSync(py, [fileURLToPath(new URL('../lib/stt_worker.py', import.meta.url))], {
+    input: '', encoding: 'utf8', windowsHide: true, env: { ...process.env, PYTHONPATH: stubs },
+  });
+  const said = JSON.parse(r.stdout.trim());
+  assert.equal(said.error, 'Speech couldn’t load on your PC. To see why, run “atelier stt setup” there.', r.stderr);
+  assert.match(said.detail, /no cached snapshot/);
+});
+
 // ---------- the Mic block of dashboard/app.js ----------
 const app = fs.readFileSync(new URL('../dashboard/app.js', import.meta.url), 'utf8');
 const from = app.indexOf('const Mic = (() => {');

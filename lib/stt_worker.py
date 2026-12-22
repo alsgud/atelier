@@ -47,7 +47,8 @@ def main():
         # The first run is slow (memory is paged in): spend it now, not on the owner's first words.
         model.recognize(np.zeros(16000, dtype=np.float32), sample_rate=16000)
     except Exception as e:  # noqa: BLE001 - report any load failure to the dashboard
-        out({"error": f"Parakeet could not load: {e}"})
+        # The box shows "error" to the owner, so it is plain words; "detail" goes to the dashboard's console.
+        out({"error": "Speech couldn’t load on your PC. To see why, run “atelier stt setup” there.", "detail": str(e)})
         return
     out({"ready": True, "model": "parakeet-tdt-0.6b-v3" + (f"-{quant}" if quant else "")})
 
@@ -75,7 +76,7 @@ def main():
             pcm = np.frombuffer(base64.b64decode(req.get("pcm") or ""), dtype="<i2").astype(np.float32) / 32768.0
             out({"id": rid, "text": hear(pcm) if pcm.size >= 1600 else ""})
         except Exception as e:  # noqa: BLE001
-            out({"id": rid, "error": str(e)})
+            out({"id": rid, "error": "Speech couldn’t read that. Press the mic and say it again.", "detail": str(e)})
 
 
 if __name__ == "__main__":
