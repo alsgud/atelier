@@ -86,7 +86,7 @@ test('a worker that dies fails what was waiting, in plain words, and the next pr
 });
 
 // The real worker script, with stand-ins for numpy and the model that only count samples: any Python will do.
-test('the worker puts a second of quiet in front of each piece, and skips a click', t => {
+test('the worker puts quiet in front of each piece, tries again when it hears nothing, and skips a click', t => {
   const py = ['python', 'python3'].find(p => spawnSync(p, ['-c', ''], { windowsHide: true }).status === 0);
   if (!py) return t.skip('no Python on this PC');
   const stubs = fs.mkdtempSync(path.join(root, 'stubs-'));
@@ -103,14 +103,17 @@ test('the worker puts a second of quiet in front of each piece, and skips a clic
   fs.writeFileSync(path.join(stubs, 'onnxruntime.py'), 'class SessionOptions: pass\n');
   fs.writeFileSync(path.join(stubs, 'onnx_asr.py'), [
     'class M:',
-    '    def recognize(self, x, sample_rate): return "%d %d" % (len(x), x.index(1) if 1 in x else -1)',
+    '    def recognize(self, x, sample_rate):',
+    // Like int8 on some clear speech: a 5000-sample piece with nothing after it is heard as nothing.
+    '        if 1 in x and len(x) - x.index(1) == 5000: return ""',
+    '        return "%d %d" % (len(x), x.index(1) if 1 in x else -1)',
     'def load_model(*a, **k): return M()',
   ].join('\n'));
-  const asked = [{ id: 1, pcm: Buffer.alloc(8000).toString('base64') }, { id: 2, pcm: Buffer.alloc(100).toString('base64') }];
+  const asked = [[1, 8000], [2, 100], [3, 10000]].map(([id, bytes]) => ({ id, pcm: Buffer.alloc(bytes).toString('base64') }));
   const r = spawnSync(py, [fileURLToPath(new URL('../lib/stt_worker.py', import.meta.url))], {
     input: asked.map(a => JSON.stringify(a) + '\n').join(''), encoding: 'utf8', windowsHide: true, env: { ...process.env, PYTHONPATH: stubs },
   });
-  assert.deepEqual(r.stdout.trim().split(/\r?\n/).map(l => JSON.parse(l)).slice(1), [{ id: 1, text: '20000 16000' }, { id: 2, text: '' }], r.stderr);
+  assert.deepEqual(r.stdout.trim().split(/\r?\n/).map(l => JSON.parse(l)).slice(1), [{ id: 1, text: '20000 16000' }, { id: 2, text: '' }, { id: 3, text: '21000 8000' }], r.stderr);
 });
 
 // ---------- the Mic block of dashboard/app.js ----------
