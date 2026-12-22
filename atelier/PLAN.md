@@ -55,6 +55,7 @@ C-27 phone figures under 1 s (5ku9 half landed), C-29 maybe-stuck look (af2g ser
 - test/restart-leads.test.mjs "old process ended" fails now and then under load (wf8a, 23 Dec; suspect pid reuse or a slow exit).
 - A blocked model is described as "out until it resets" in lib/runner.mjs:632 and lib/metrics.mjs:95: say blocked (8t8a, wording only).
 - F-39, and the out-of-date header in test/team-model.test.mjs.
+- From 4k2x (request 42km, 23 Dec): `checklist drop` for a lead running as the agent account (lib/ingest.mjs action list, checklistChange, tests test/ingest + test/agent-mode, docs/agent-account-design.md): do it with round 7 line 1. The dashboard shows the raw word "dropped" and counts dropped lines in "N of M accepted" (LINE_WORD in dashboard/app.js). Moved lines carried into a round that is then withdrawn or declined keep carriedTo and are never carried again (lib/checklist.mjs).
 
 ### Older candidates (round 5, propose once round 4 is all accepted)
 - R-23 stage 1: passkey sign-in on the existing https address (:4443), owner iPhone device test first (~$45). Stage 2: agent Windows account (~$100). Stage 3: Face ID on risky approvals (~$30). Research: atelier/research/owner-action-protection.md.
