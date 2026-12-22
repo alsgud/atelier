@@ -141,7 +141,8 @@
 /* dashboard: the proof's other files, and the last check's output, in the run log's type */
 .t-files { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); font-size: var(--text-sm); }
 .t-files .icon { width: 12px; height: 12px; margin-left: 2px; vertical-align: -1px; }
-.t-out { margin: var(--space-3) 0 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--surface-sunken); font: var(--text-xs)/var(--leading-sm) var(--font-mono); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow-y: auto; }
+.t-out { margin: var(--space-3) 0 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--surface-sunken); font: var(--text-xs)/var(--leading-sm) var(--font-mono); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 767px) { .t-out { max-height: 420px; overflow-y: auto; } }
 .t-ask .quote p { margin: 0 0 var(--space-2); }
 .p-dl dd.mono { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 /* dashboard: the Inbox drops the "+N more" tile on the phone; here it is the way to the rest of the proof, so it stays */
