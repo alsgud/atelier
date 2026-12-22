@@ -172,3 +172,34 @@ test('a new runner waits out a dead runner\'s briefly held lock instead of leavi
   await new Promise(r => child.on('close', r));
   assert.ok(typesOf('held').includes('started'), 'the runner took the lock and started the task');
 }));
+
+// `land` runs the full tests for minutes, then wrote `done` or a failure reason without looking again.
+test('land: a cancelled task is not landed, and a cancel made while its tests run stands', () => {
+  project.save({ ...project.init('beta'), base: 'main', autonomy: 'merge' });
+  const script = path.join(root, 'cancel-mid-check.mjs');
+  fs.writeFileSync(script, `import fs from 'node:fs';
+const [file, code] = process.argv.slice(2);
+fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^status: .*$/m, 'status: failed').replace(/^reason: .*\\r?\\n/m, '').replace(/^---\\r?\\n/, '---\\nreason: ${WHY}\\n'));
+process.exit(Number(code));
+`);
+  const tip = () => spawnSync('git', ['rev-parse', 'main'], { cwd: repo, encoding: 'utf8', windowsHide: true }).stdout.trim();
+  const land = id => spawnSync(process.execPath, [CLI, 'land', id], { env: env(), encoding: 'utf8', windowsHide: true, timeout: 90_000 });
+  for (const [id, code] of [['land1', 0], ['land2', 1]]) {
+    const branch = `atelier/${id}`;
+    git('checkout', '-q', '-b', branch);
+    git('commit', '-q', '--allow-empty', '-m', id);
+    git('checkout', '-q', 'main');
+    card(id, 'review', { project: 'beta', branch, check: `node "${script}" "${cards.cardPath(id)}" ${code}` });
+    const before = tip();
+    const r = land(id);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /was cancelled.*nothing was brought in/);
+    stays(id);
+    assert.equal(tip(), before);
+    assert.ok(!meta(id).landing);
+    // Asked again, it refuses before running anything.
+    const again = land(id);
+    assert.match(again.stderr, /was cancelled, so it stays cancelled/);
+    assert.equal(tip(), before);
+  }
+});

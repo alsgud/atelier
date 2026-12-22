@@ -815,6 +815,7 @@ function land(id) {
 
 function landNow(id, started) {
   const m = cards.load(id).meta;
+  if (cards.cancelled(m)) throw new Error(cards.cancelledWords(id, ', and is not brought in'));
   if (!m.branch) throw new Error(`${id} has no branch to land`);
   if (runnerPid(id) || alive(m.pid)) throw new Error(`${id} is still running; stop it first (atelier stop ${id}) or let it finish`);
   const p = m.project ? project.tryLoad(m.project) : null;
@@ -837,9 +838,12 @@ function landNow(id, started) {
   const cmd = p?.suite || m.check;
   // The full tests take minutes after the lead's turn has ended: the board and the Office show it's being brought in.
   const was = m.reason || '';
-  cards.update(id, { landing: new Date().toISOString(), landing_pid: process.pid, reason: 'the lead is bringing it in: full tests on the latest build' });
+  // A cancel can arrive during those minutes: every write and the merge itself look at the card again first.
+  const calledOff = () => new Error(`${id} was cancelled while it was being landed, so nothing was brought in. To bring it back on purpose: atelier retry ${id}`);
+  if (!cards.updateIf(id, now => !cards.cancelled(now), { landing: new Date().toISOString(), landing_pid: process.pid, reason: 'the lead is bringing it in: full tests on the latest build' })) throw calledOff();
   let check;
   try { check = passcache.once(cmd, worktree, () => runCheck(cmd, worktree, config().checkTimeoutMin, runEnv(m))); } finally { cards.update(id, { landing: '', landing_pid: '' }); }
+  if (cards.cancelled(cards.load(id).meta)) throw calledOff();
   if (!check.ok) {
     cards.update(id, { reason: `for the lead: bringing it in failed, the full tests fail on the latest build${was ? ` (before: ${was.replace(/^for the lead: /, '')})` : ''}` });
     throw new Error(`the check fails on ${m.branch} merged with the latest base (${cmd}):\n${String(check.tail || '').split('\n').slice(-12).join('\n')}`);
