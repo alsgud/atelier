@@ -83,6 +83,7 @@ Don't send status updates or chatter. A request is for a concrete need.
 - Waiting costs credits. Start a long build, encode or test once and wait for it in one go (a single long timeout, or run it in the background and read its log when it ends). Never check on it again and again.
 - Keep generated data small and in your worktree or run folder: the smallest sample that answers the question, not production-sized sets. Don't write large files elsewhere on the owner's drives, and delete what you generated when you're done.
 - This is the owner's own PC, and they may be using it. Don't open windows on their screen. Run apps and UI tests headless, off-screen or minimised, and close anything you start before your iteration ends. If a check truly needs a visible window, keep it short and say so in PROGRESS.md.
+- Never sign in to the owner's real dashboard or read its sign-in key (each sign-in leaves a saved device on their list): run your own with `ATELIER_HOME` set to a throwaway folder (copy in what real data you need, never its `dashboard-token` or `sessions.json`), `ATELIER_NO_TICK=1`, a spare port (never 4747) and `--no-tailscale`.
 
 ## Leave the next iteration a good hand-off
 
