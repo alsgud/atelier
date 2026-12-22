@@ -1,7 +1,7 @@
 // Lead rotation (lib/tick.mjs rotateLeads, lib/lead-activity.mjs contextTokens): between turns, a lead whose session
 // has grown past about 200k tokens, or one with news waiting after over an hour quiet and a session big enough that a
 // cold re-read costs more than a fresh start, is restarted fresh through the lead.restart path. Busy, held, just-woken,
-// small or newsless leads are left alone, and the off switches work. Runs in a throwaway ATELIER_HOME with a stand-in
+// small or newsless leads, and ones the owner is talking with, are left alone, and the off switches work. Runs in a throwaway ATELIER_HOME with a stand-in
 // lead (a sleeping node process) and fake transcripts; no agent ever starts.
 //   node --test test/lead-rotate.test.mjs
 import { test, before, after, beforeEach } from 'node:test';
@@ -90,6 +90,38 @@ test('a big session is left alone while the lead is mid-turn or has only just fi
   setup({ tokens: 230_000, min: 1 });
   tick.rotateLeads();
   assert.ok(!rotated(), 'just finished');
+});
+
+// The owner's message `min` minutes ago, put in the record before the lead's answer (as Claude Code marks one).
+function ownerWrote(min, text = 'Can you look at the dodge build?') {
+  const lines = fs.readFileSync(transcript, 'utf8').trim().split('\n');
+  lines.splice(1, 0, JSON.stringify({ type: 'user', origin: { kind: 'human' }, timestamp: ago(min).toISOString(), message: { role: 'user', content: text } }));
+  const at = fs.statSync(transcript).mtime;
+  fs.writeFileSync(transcript, lines.join('\n') + '\n');
+  fs.utimesSync(transcript, at, at);
+}
+
+test('a big session the owner is talking in is left alone; once the talk is over half an hour old it is rotated', async () => {
+  setup({ tokens: 230_000, min: 5 });
+  ownerWrote(8);
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'the owner wrote 8 minutes ago and may be typing the next message');
+  setup({ tokens: 230_000, min: 5 });
+  const lines = fs.readFileSync(transcript, 'utf8').trim().split('\n');
+  lines.splice(1, 0, JSON.stringify({ type: 'attachment', timestamp: ago(7).toISOString(), attachment: { type: 'queued_command', prompt: 'and check the tests', origin: { kind: 'human' } } }));
+  fs.writeFileSync(transcript, lines.join('\n') + '\n');
+  fs.utimesSync(transcript, ago(5), ago(5));
+  tick.rotateLeads();
+  assert.ok(!rotated(), 'a message the owner typed while the lead was mid-turn counts too');
+  setup({ tokens: 230_000, min: 5 });
+  ownerWrote(8, 'Fresh restart: start your shift. Read atelier/PLAN.md first.');
+  tick.rotateLeads();
+  assert.ok(rotated(), 'the supervisor\'s start-up prompt is not the owner talking');
+  const lead = setup({ tokens: 230_000, min: 5 });
+  ownerWrote(45);
+  tick.rotateLeads();
+  assert.ok(rotated(), 'a talk 45 minutes ago is over');
+  assert.ok(await gone(lead));
 });
 
 test('a lead its watch has just handed news to is left alone', () => {
