@@ -143,7 +143,12 @@ test('a cancelled or failed one leaves it waiting, and the lead is told once', (
 test('a task resumed past its own declined request is not held by it', () => {
   fs.writeFileSync(paths.tickLock, String(process.pid));
   card('aaaa', 'failed', { requested_by: 'bbbb', reason: 'cancelled by the lead (wrong)' });
-  waiter('paused', { reason: 'waiting on request aaaa' });
+  waiter('paused', { reason: 'waiting on request aaaa', iteration: 2 });
+  run();
+  // The lead is pointed at resume, never at cancelling work already started.
+  assert.equal(told().length, 1);
+  assert.match(told()[0].msg, /request aaaa .*atelier resume bbbb$/);
+  assert.doesNotMatch(told()[0].msg, /cancel this task|retry/i);
   cli('resume', 'bbbb');
   assert.equal(meta('bbbb').status, 'queued');
 });
