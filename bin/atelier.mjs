@@ -231,7 +231,7 @@ async function agentMain() {
   // project trust, audit confirm, screen allow...) falls through to the refusal below.
   const drops = {
     request: agentRequest, msg: agentMsg, answer: agentAnswer, overrule: agentOverrule,
-    stop: () => agentCard('stop'), cancel: () => agentCard('cancel'), close: () => agentCard('close'), resume: () => agentCard('resume'), retry: () => agentCard('resume'),
+    stop: () => agentCard('stop'), cancel: () => agentCard('cancel'), close: () => agentCard('close'), resume: () => agentCard('resume'), retry: () => agentCard('resume', { retry: true }),
     add: agentAdd, extend: agentExtend, approve: agentApprove,
     ask: a1 === 'reply' || a1 === 'withdraw' ? agentAskReply : agentAsk,
     gate: ['request', 'reopen'].includes(args[2]) && agentGate,
@@ -338,12 +338,12 @@ function agentAnswer() {
   sendDrop({ kind: 'answer', task: id, text }, () => `Answer sent to ${id}, labelled as the lead's; the agent reads it next iteration.`);
 }
 
-function agentCard(action) {
+function agentCard(action, extra = {}) {
   const id = need(0, 'id');
   const why = flagText('why');
   const note = action === 'close' ? args.slice(1).join(' ') : flagText('note');
   const done = { stop: 'Stopped', cancel: 'Cancelled', close: 'Closed', resume: 'Queued' }[action];
-  sendDrop(filled({ kind: 'card', action, task: id, why, note }), () => `${done} ${id}.`);
+  sendDrop(filled({ kind: 'card', action, task: id, why, note, ...extra }), () => `${done} ${id}.`);
 }
 
 // The lead's ask. Never --run: only the owner adds a command. Attachments must be files in the lead's own run
@@ -695,17 +695,16 @@ function answer(id, text) {
   // store, never in the agent-editable QUESTIONS.md (agent-account design, build step 3).
   const who = owner.caller();
   const m = cards.load(id).meta;
+  if (cards.cancelled(m)) throw new Error(cards.cancelledWords(id, ', and takes no answer'));
   recordAnswer(id, { from: who.role === 'owner' ? 'owner' : who.role === 'lead' ? 'lead' : who.role, label: who.label, text });
   // The Activity feed reads "Lead: …" as the lead's answer; anyone else but the owner is named the same way.
   const said = who.role === 'owner' || /^Lead\b/.test(text) && who.role === 'lead' ? text : `${who.role === 'lead' ? 'Lead' : who.label.replace(/^./, c => c.toUpperCase())}: ${text}`;
   events.emit(id, 'answered', said.slice(0, 120), byLead());
   if (m.status === 'needs-you') {
     const outOfBudget = /Used all|budget/.test(m.reason || '');
-    cards.update(id, {
-      status: 'queued', reason: '',
-      ...(outOfBudget ? { iterations: Number(m.iterations) + 5, hours: Number(m.hours) + 1 } : {}),
-    });
-    console.log(`answered and requeued ${id}${outOfBudget ? ' (+5 iterations, +1h)' : ''}`);
+    const saved = cards.queue(id, outOfBudget ? { iterations: Number(m.iterations) + 5, hours: Number(m.hours) + 1 } : {}, now => !cards.over(now));
+    console.log(saved?.meta.status === 'queued' ? `answered and requeued ${id}${outOfBudget ? ' (+5 iterations, +1h)' : ''}`
+      : `answer recorded; ${id} is ${saved ? saved.meta.reason : 'left as it is'}`);
     schedule();
   } else {
     console.log(`answer recorded; ${id} is ${m.status}, the agent reads it next iteration`);
@@ -714,6 +713,7 @@ function answer(id, text) {
 
 function extend(id) {
   const m = cards.load(id).meta;
+  if (cards.cancelled(m)) throw new Error(cards.cancelledWords(id));
   const iterations = Number(m.iterations) + num(flags.iterations, 5);
   const hours = Number(m.hours) + num(flags.hours, 1);
   // --budget N raises the task's spend limit by N dollars (default: one more task-sized allowance if it's at its limit).
@@ -721,14 +721,17 @@ function extend(id) {
   const newCap = flags.budget !== undefined ? cap + num(flags.budget, 0) : (m.project && spent >= cap ? cap + budget.limits(m.project).task : cap);
   if (m.project && budget.today(m.project).over) throw new Error(`${m.project} has used today's budget; only the owner can raise it (dashboard settings). The task resumes tomorrow on its own.`);
   const requeue = ['needs-you', 'stalled', 'failed'].includes(m.status) || (m.status === 'paused' && /^for the lead:/.test(m.reason || ''));
-  cards.update(id, { iterations, hours, ...(m.project ? { budget: newCap } : {}), ...(requeue ? { status: 'queued', reason: '' } : {}) });
+  const patch = { iterations, hours, ...(m.project ? { budget: newCap } : {}) };
+  const saved = requeue ? cards.queue(id, patch, now => !cards.over(now)) : cards.updateIf(id, now => !cards.cancelled(now), patch);
+  if (!saved) throw new Error(`${id} changed while this ran, so nothing was extended. Look again: atelier show ${id}`);
   events.emit(id, 'extended', `${iterations} iterations, ${hours}h${m.project ? `, $${newCap} budget` : ''}`, byLead());
-  console.log(`${id}: now ${iterations} iterations / ${hours}h${m.project ? ` / $${newCap} budget ($${spent.toFixed(2)} spent)` : ''}${requeue ? ', requeued' : ''}`);
+  console.log(`${id}: now ${iterations} iterations / ${hours}h${m.project ? ` / $${newCap} budget ($${spent.toFixed(2)} spent)` : ''}${!requeue ? '' : saved.meta.status === 'queued' ? ', requeued' : `, ${saved.meta.reason}`}`);
   if (requeue) schedule();
 }
 
 function stop(id) {
   const m = cards.load(id).meta;
+  if (cards.cancelled(m)) throw new Error(cards.cancelledWords(id, ', and there is nothing to stop'));
   stopRunner(m);
   const by = process.env.ATELIER_ROLE === 'lead' ? 'the lead' : 'owner';
   cards.update(id, { status: 'paused', reason: `stopped by ${by}`, pid: '' });
@@ -738,10 +741,14 @@ function stop(id) {
 
 function requeue(id, verb) {
   const m = cards.load(id).meta;
+  // `retry` is the one deliberate way back from a cancel.
+  if (cards.cancelled(m) && verb !== 'retry') throw new Error(cards.cancelledWords(id));
   if (m.status === 'running' && (runnerPid(id) || alive(m.pid))) return console.log(`${id} is already running`);
-  cards.update(id, { status: 'queued', reason: '' });
-  events.emit(id, 'queued', verb, byLead());
-  console.log(`${id} queued`);
+  const saved = cards.queue(id, { cancel_why: '', waits_told: '' }, now => verb === 'retry' || !cards.cancelled(now));
+  if (!saved) throw new Error(cards.cancelledWords(id));
+  const waiting = saved.meta.status !== 'queued';
+  events.emit(id, waiting ? 'paused' : 'queued', waiting ? saved.meta.reason : verb, byLead());
+  console.log(waiting ? `${id} is ${saved.meta.reason}; it starts then` : `${id} queued`);
   schedule();
 }
 
@@ -790,6 +797,7 @@ function cancel(id) {
   }
   cards.update(id, { status: 'failed', reason, pid: '', ...(why && { cancel_why: why }) });
   events.emit(id, 'failed', reason, byLead());
+  stopRunner({ id }); // one the scheduler started while the work above was being saved
   console.log(`cancelled ${id}${m.branch ? `; within the hour its branch is kept as the tag archive/${id} and its worktree removed` : ''}`);
 }
 

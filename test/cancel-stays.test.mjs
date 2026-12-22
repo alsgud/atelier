@@ -1,0 +1,174 @@
+// A cancelled task stays cancelled (C-40): a cancel landing in the middle of a tick survives each pass that writes a
+// status (dead runner resumed or stalled, one-more-iteration, waits_on, daily budget, merged branch, the "running"
+// write), a runner never writes over a cancel, `resume`, `answer`, `extend` and `stop` refuse it while `retry` brings
+// it back, and a new runner waits out a dead runner's briefly held lock (jxby). Throwaway ATELIER_HOME; the only
+// "agent" is a stand-in script, and the tick starts nothing (its `start` is replaced).
+//   node --test test/cancel-stays.test.mjs
+import { test, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-cancel-')));
+const HOME = path.join(root, 'home');
+process.env.ATELIER_HOME = HOME;
+process.env.ATELIER_NO_TICK = '1';
+process.env.ATELIER_CLAUDE_PROJECTS = path.join(root, 'no-usage');
+process.env.ATELIER_ROLE = '';
+
+const { paths, writeJson, ensureHome, runDir } = await import('../lib/home.mjs');
+const cards = await import('../lib/card.mjs');
+const events = await import('../lib/events.mjs');
+const project = await import('../lib/project.mjs');
+const tickMod = await import('../lib/tick.mjs');
+const { tick, resumeDeadOnce, extendOnce } = tickMod;
+
+const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'atelier.mjs');
+const repo = path.join(root, 'repo');
+const git = (...a) => { const r = spawnSync('git', a, { cwd: repo, encoding: 'utf8', windowsHide: true }); assert.equal(r.status, 0, r.stderr); };
+ensureHome();
+fs.mkdirSync(repo);
+git('init', '-q', '-b', 'main');
+git('config', 'user.email', 'test@example.invalid');
+git('config', 'user.name', 'test');
+git('commit', '-q', '--allow-empty', '-m', 'base');
+project.save({ ...project.init('alpha'), base: 'main' });
+writeJson(paths.config, { pace: { enabled: false }, maxParallel: 3 });
+
+const OLD = new Date(Date.now() - 10 * 60_000).toISOString();
+const meta = id => cards.load(id).meta;
+const card = (id, status, extra = {}) => cards.save({ meta: { id, title: `task ${id}`, status, repo, base: 'main', where: 'local', autonomy: 'branch', check: 'node -e ""', iteration: 0, iterations: 3, hours: 1, created: new Date().toISOString(), ...extra }, body: 'goal' });
+const WHY = 'cancelled by the lead (replanned)';
+const cancel = id => cards.update(id, { status: 'failed', reason: WHY, pid: '' });
+const stays = id => assert.deepEqual([meta(id).status, meta(id).reason], ['failed', WHY]);
+const typesOf = id => events.read({ sinceMin: 5 }).filter(e => e.id === id).map(e => e.type);
+const lockFile = id => { fs.mkdirSync(runDir(id), { recursive: true }); return path.join(runDir(id), 'runner.lock'); };
+const gonePid = () => Number(spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8', windowsHide: true }).stdout.trim());
+const started = [];
+const run = (afterRead, start = id => { started.push(id); return process.pid; }) => tick({ quiet: true, afterRead, start });
+
+beforeEach(() => {
+  started.length = 0;
+  for (const c of cards.all()) fs.rmSync(cards.cardPath(c.meta.id));
+  // Fresh stamps, so tick() doesn't start its own sync and effectiveness processes.
+  for (const f of ['sync.stamp', 'effectiveness.stamp']) fs.writeFileSync(path.join(paths.runs, f), String(Date.now()));
+});
+after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a detached tick may still hold a file */ } });
+
+test('tick: cancelled before a dead runner is resumed or called stalled', () => {
+  for (const [id, extra] of [['dead1', {}], ['dead2', { auto_resumed: new Date().toISOString() }]]) {
+    card(id, 'running', { pid: gonePid(), heartbeat: OLD, ...extra });
+    run(() => cancel(id));
+    stays(id);
+    assert.deepEqual(typesOf(id), []);
+  }
+  assert.deepEqual(started, []);
+});
+
+test('the two self-healing steps leave a card alone that changed since it was read', () => {
+  card('heal1', 'running', { pid: gonePid(), heartbeat: OLD });
+  const stale = meta('heal1');
+  cancel('heal1');
+  assert.equal(resumeDeadOnce(stale), false);
+  stays('heal1');
+  git('branch', '-f', 'atelier/heal2');
+  card('heal2', 'paused', { reason: 'for the lead: used all 3 iterations; check pass', branch: 'atelier/heal2', iter_started: OLD });
+  const paused = meta('heal2');
+  cancel('heal2');
+  assert.equal(extendOnce(paused), false);
+  stays('heal2');
+});
+
+test('tick: cancelled before the pass for finished requests or the daily-budget pass', () => {
+  card('dep1', 'done');
+  card('wait1', 'paused', { waits_on: 'dep1', reason: 'waiting on request dep1' });
+  card('day1', 'paused', { project: 'alpha', reason: 'daily budget: alpha has spent $1 of $1 today' });
+  run(() => { cancel('wait1'); cancel('day1'); });
+  stays('wait1');
+  stays('day1');
+  assert.deepEqual(started, []);
+});
+
+test('tick: a stopped or closed task is left alone by those passes too', () => {
+  card('dep2', 'done');
+  card('stop1', 'paused', { waits_on: 'dep2', reason: 'stopped by the lead' });
+  card('day2', 'paused', { project: 'alpha', reason: 'daily budget: alpha has spent $1 of $1 today' });
+  run(() => cards.update('day2', { status: 'done', reason: 'closed by lead' }));
+  assert.deepEqual([meta('stop1').status, meta('day2').status], ['paused', 'done']);
+});
+
+test('tick: cancelled before a merged branch is marked done', () => {
+  git('branch', '-f', 'atelier/merged');
+  card('merged', 'review', { branch: 'atelier/merged' });
+  run(() => cancel('merged'));
+  stays('merged');
+});
+
+test('tick: cancelled before the start, or while the runner is being launched', () => {
+  card('go1', 'queued');
+  run(() => cancel('go1'));
+  stays('go1');
+  assert.deepEqual(started, []);
+  card('go2', 'queued');
+  run(() => {}, id => { cancel(id); return process.pid; });
+  stays('go2');
+});
+
+const env = extra => ({ ...process.env, ATELIER_HOME: HOME, ATELIER_NO_TICK: '1', ATELIER_ROLE: '', ...extra });
+const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { env: env(), encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+// The CLI's own tick (and a runner's) must not start anything here: hold its lock with this process's pid.
+const holdTick = fn => async () => {
+  fs.writeFileSync(paths.tickLock, String(process.pid));
+  try { await fn(); } finally { fs.rmSync(paths.tickLock, { force: true }); }
+};
+
+test('resume, answer, extend and stop refuse a cancelled task in plain words; retry brings it back', holdTick(() => {
+  card('back', 'failed', { reason: WHY });
+  for (const args of [['resume', 'back'], ['answer', 'back', 'go on'], ['extend', 'back'], ['stop', 'back']]) {
+    const r = cli(...args);
+    assert.notEqual(r.status, 0, args[0]);
+    assert.match(r.stderr, /was cancelled.*atelier retry back/, args[0]);
+    stays('back');
+  }
+  const r = cli('retry', 'back');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([meta('back').status, meta('back').reason], ['queued', undefined]);
+}));
+
+// A stand-in agent that changes its own card while it "works", then says it is done.
+const agent = path.join(root, 'agent.mjs');
+fs.writeFileSync(agent, `
+import fs from 'node:fs';
+import path from 'node:path';
+const file = path.join(process.env.ATELIER_HOME, 'board', process.env.ATELIER_TASK + '.md');
+const text = fs.readFileSync(file, 'utf8');
+fs.writeFileSync(file, text.replace(/^status: .*$/m, 'status: ' + process.env.STAND_IN_STATUS).replace(/^reason: .*\\r?\\n/m, '').replace(/^---\\n/, '---\\nreason: ' + process.env.STAND_IN_REASON + '\\n'));
+console.log(JSON.stringify({ type: 'result', result: 'ATELIER_STATUS: ' + process.env.STAND_IN_SAYS }));
+`);
+
+test('a runner never writes over a cancel, a stop or a close made while it works', holdTick(() => {
+  for (const [id, status, reason, says] of [['run1', 'failed', WHY, 'DONE'], ['run2', 'failed', WHY, 'BLOCKED'], ['run3', 'paused', 'stopped by the lead', 'CONTINUE'], ['run4', 'done', 'closed by lead', 'DONE']]) {
+    card(id, 'queued');
+    const r = spawnSync(process.execPath, [CLI, 'run', id], { env: env({ ATELIER_CLAUDE: agent, STAND_IN_STATUS: status, STAND_IN_REASON: reason, STAND_IN_SAYS: says }), encoding: 'utf8', windowsHide: true, timeout: 90_000 });
+    assert.equal(r.status, 0, r.stderr);
+    const log = fs.readFileSync(path.join(runDir(id), 'runner.log'), 'utf8');
+    assert.match(log, /iteration 1 done/, log);
+    assert.deepEqual([meta(id).status, meta(id).reason, meta(id).pid], [status, reason, undefined], log);
+    assert.deepEqual(typesOf(id).filter(t => ['done', 'failed', 'paused', 'review', 'needs-you'].includes(t)), []);
+  }
+}));
+
+// jxby: the dead runner's lock can't be cleared for a few seconds, because another process holds the clearing guard.
+test('a new runner waits out a dead runner\'s briefly held lock instead of leaving the task stranded', holdTick(async () => {
+  card('held', 'running', { iterations: 1 });
+  const lock = lockFile('held');
+  fs.writeFileSync(lock, String(gonePid()));
+  fs.mkdirSync(`${lock}.clearing`);
+  const child = spawn(process.execPath, [CLI, 'run', 'held'], { env: env({ ATELIER_CLAUDE: path.join(root, 'no-such-claude') }), windowsHide: true, stdio: 'ignore' });
+  setTimeout(() => fs.rmdirSync(`${lock}.clearing`), 3000);
+  await new Promise(r => child.on('close', r));
+  assert.ok(typesOf('held').includes('started'), 'the runner took the lock and started the task');
+}));
