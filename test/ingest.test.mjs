@@ -517,6 +517,13 @@ test('the checklist: propose (with a report from the repo), add, ready with chec
   assert.deepEqual([line.status, line.files, line.captions], ['ready', ['try.png'], { 'try.png': 'The Inbox' }]);
   ok('lead-delta', { v: 1, kind: 'checklist', action: 'move', id: 'C-6', owner: 'later' });
   assert.equal(checklist.current('delta').items.find(i => i.id === 'C-6').status, 'moved');
+  // drop (request 42km): for good, only on the owner's word, and only the lead.
+  const gone = ok('lead-delta', { v: 1, kind: 'checklist', action: 'add', text: 'A second badge', owner: 'one more badge' }).ref;
+  refused('lead-delta', { v: 1, kind: 'checklist', action: 'drop', id: gone }, /only when the owner said so/);
+  refused('dl01', { v: 1, kind: 'checklist', action: 'drop', id: gone, owner: 'drop it' }, /only the lead/);
+  ok('lead-delta', { v: 1, kind: 'checklist', action: 'drop', id: gone, owner: 'drop it' });
+  const dropped = checklist.current('delta').items.find(i => i.id === gone);
+  assert.deepEqual([dropped.status, dropped.ownerDropped], ['dropped', 'drop it']);
   assert.equal(lastEvent('checklist', e => e.project === 'delta').actor, 'lead');
 });
 

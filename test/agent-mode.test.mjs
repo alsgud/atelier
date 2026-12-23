@@ -251,6 +251,7 @@ test('the rest of the drop rows: gates, criteria, checklist, screen, audit, over
     [['checklist', 'alpha', 'ready', 'C-1', '--how', 'Open the Inbox', '--attach', 'try.png=The Inbox'], { kind: 'checklist', action: 'ready', id: 'C-1', how: 'Open the Inbox', evidence: ['try.png=The Inbox'] }, /C-1 is in the owner's Inbox/],
     [['checklist', 'alpha', 'add', 'A bell', '--owner', 'add a bell'], { kind: 'checklist', action: 'add', text: 'A bell', owner: 'add a bell' }, /Added R-9/],
     [['checklist', 'alpha', 'move', 'C-2', '--owner', 'later'], { kind: 'checklist', action: 'move', id: 'C-2', owner: 'later' }, /C-2 moves/],
+    [['checklist', 'alpha', 'drop', 'C-3', '--owner', 'never'], { kind: 'checklist', action: 'drop', id: 'C-3', owner: 'never' }, /C-3 is dropped for good/],
     [['checklist', 'alpha', 'withdraw'], { kind: 'checklist', action: 'withdraw' }, /Withdrew/],
     [['audit', 'alpha', 'fixed', 'F-2', '--note', 'escaped now'], { kind: 'audit-fixed', id: 'F-2', note: 'escaped now' }, /F-2 marked fixed/],
     [['overrule', 'alpha', 'two screens → one screen'], { kind: 'overrule', text: 'two screens → one screen' }, /Logged the overrule/],
