@@ -96,7 +96,9 @@ before(() => {
 after(async () => {
   await new Promise(r => server ? server.close(r) : r());
   server?.closeAllConnections?.();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  // The dashboard's read workers can still be running git in the repo. rmSync gives up at once with EPERM on a
+  // folder another process is in (Node 24, Windows); the async rm does retry.
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 20 });
 });
 
 // ---------- read only ----------

@@ -77,7 +77,7 @@ before(async () => {
 after(async () => {
   await new Promise(r => server ? server.close(r) : r());
   server?.closeAllConnections?.();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 20 }); // rmSync doesn't retry EPERM (see inbox.test.mjs)
 });
 
 test('readPolicy: a copy from the break is answered stale, and a read that asks for the rebuild waits for it', () => {
