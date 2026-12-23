@@ -347,14 +347,17 @@ async function post(body, opts = {}) {
 }
 
 // The old screens' actions: send at once, say so in a toast, redraw.
-async function act(body, done = 'Done') {
+// `refused` may take over a server's refusal (return true) to show it somewhere that stays, instead of a toast.
+async function act(body, done = 'Done', refused) {
   try {
     const r = await post(body);
     toast(faceRisky(body) && !faceOn() ? `${done}. ${FACE_NUDGE}` : done);
     await refresh();
     return r;
   } catch (e) {
-    toast(/fetch|network/i.test(e.message) ? 'Couldn’t reach Atelier. Nothing was sent.' : e.message, { error: true });
+    const offline = /fetch|network/i.test(e.message);
+    if (!offline && refused?.(e)) return null;
+    toast(offline ? 'Couldn’t reach Atelier. Nothing was sent.' : e.message, { error: true });
     return null;
   }
 }
@@ -2891,6 +2894,32 @@ const Settings = (() => {
     return `This version was installed ${today ? 'today' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} at ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. `;
   };
 
+  // Switching agents over: what they would lose (read only for this section, so no other screen pays for the check),
+  // and why the last try was refused. A refusal names every project in the way, far more than a toast's 6 seconds
+  // can be read in, so it stays until the owner tries again or leaves.
+  let acctWarn = [], acctAt = 0, acctWhy = '';
+  const onEvery = () => here() && !q().get('p');
+  async function loadWarnings(force) {
+    if (!force && Date.now() - acctAt < 30_000) return;
+    acctAt = Date.now();
+    try {
+      const r = await fetch('/api/agent-account', { credentials: 'same-origin' });
+      if (!r.ok) return;
+      acctWarn = (await r.json()).warnings || [];
+    } catch { return; /* offline: what was shown stays, and the next visit asks again */ }
+    if (state && onEvery()) show();
+  }
+  addEventListener('hashchange', () => { if (!onEvery()) acctWhy = ''; });
+  // One sentence a line. A full stop inside a quoted task title doesn't end one.
+  const sentences = text => String(text).split(/(?<=[.!?]\)?) +/).reduce((out, s) => {
+    if (out.length && out.at(-1).split('"').length % 2 === 0) out[out.length - 1] += ` ${s}`; else out.push(s);
+    return out;
+  }, []);
+  const whyHtml = () => {
+    const [first, ...rest] = sentences(acctWhy);
+    return `<div class="acct-why" role="alert"><p class="field-error">${I('alert')}<span>${esc(first)}</span></p>${rest.map(s => `<p class="field-help">${/ can't work under the agents' own account yet\.$/.test(s) ? `<b>${esc(s)}</b>` : esc(s)}</p>`).join('')}</div>`;
+  };
+
   // The agents' own Windows account and its Claude sign-in (overview.agentAccount; agent-account design, step 9):
   // one line, its dot coloured by meaning (green signed in, red needs you, none while it simply isn't in use yet),
   // and one quiet line of what to do. An older server sends nothing, and the section stays out.
@@ -2917,7 +2946,11 @@ const Settings = (() => {
     const signIn = a.state !== 'expired' || s?.running ? ''
       : `<button class="btn btn-primary" type="button" data-sa="acct-signin" data-since="${esc(a.since || '')}">${I('play')}Sign the agents in again</button>`;
     const said = !s ? '' : `<p class="field-help" role="status">${s.running ? 'A sign-in window is opening on your PC as the agents’ account. Sign in there, then type /exit.' : esc(cap1(s.result || ''))}</p>`;
-    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${said}${signIn || btn ? `<div class="f-actions">${signIn}${btn}</div>` : ''}`;
+    // Under the Switch button: why it was refused, then what switching would cost.
+    const off = (a.state === 'ready' || a.state === 'none') && !switching;
+    const why = off && acctWhy ? whyHtml() : '';
+    const lost = off && a.state === 'ready' ? acctWarn.map(w => `<p class="field-help">${esc(w)}</p>`).join('') : '';
+    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${said}${signIn || btn ? `<div class="f-actions">${signIn}${btn}</div>` : ''}${why}${lost}`;
   };
 
   // ── Every project ──
@@ -3012,6 +3045,7 @@ const Settings = (() => {
     if (p?.error) { mounted = ''; view.innerHTML = `<div class="scr sets">${head(a)}<div class="hf-body">${loadError(`Settings for ${a}`)}</div></div>`; return; }
     const key = a || '*';
     if (!a) loadDevs(mounted !== key);
+    if (!a && state.agentAccount?.state === 'ready' && !state.agentAccount.switching) loadWarnings(mounted !== key);
     const S = p ? one(p) : global();
     const regions = [['head', head(a)], ...S.map(x => [x[0], sec(...x)])];
     const root = view.querySelector(':scope > .sets');
@@ -3181,14 +3215,26 @@ const Settings = (() => {
     const b = e.target.closest('.sets [data-sa]');
     if (!b) return;
     const a = A();
-    const go = async (body, done, busy) => {
+    const go = async (body, done, busy, refused) => {
       const was = b.innerHTML; b.disabled = true; b.setAttribute('aria-busy', 'true'); if (busy) b.textContent = busy;
-      await act(body, done);
+      await act(body, done, refused);
       if (b.isConnected) { b.disabled = false; b.removeAttribute('aria-busy'); b.innerHTML = was; }
     };
     // The version is what the page showed (agents on their own account or not), so a stale click changes nothing.
     if (b.dataset.sa === 'acct-signin') go({ action: 'agent-signin', version: b.dataset.since }, 'Opening a sign-in window on your PC', 'Opening…');
-    if (b.dataset.sa === 'acct-on') go({ action: 'agent-account', on: true, version: 'false' }, 'Switching over. New tasks wait for the running ones to finish, then agents run as their own account', 'Switching…');
+    if (b.dataset.sa === 'acct-on') {
+      acctWhy = '';
+      b.closest('[data-r]').querySelector('.acct-why')?.remove();
+      hold(b, true); // the check takes a while: a refresh mustn't swap in a live button meanwhile
+      // Not a Face ID refusal or a stale page (403, 409): those aren't about the switch, and toast as elsewhere.
+      await go({ action: 'agent-account', on: true, version: 'false' }, 'Switching over. New tasks wait for the running ones to finish, then agents run as their own account', 'Switching…',
+        x => { if (x.status === 403 || x.status === 409 || !onEvery()) return false; acctWhy = x.message; return true; });
+      hold(b, false);
+      parts.delete('agents'); // redraw even if it now says what it said before the click
+      if (!onEvery()) return;
+      show();
+      if (acctWhy) { document.querySelector('.sets [data-sa="acct-on"]')?.focus({ preventScroll: true }); loadWarnings(true); refresh().catch(() => {}); }
+    }
     if (b.dataset.sa === 'acct-off' && confirm('Run agents as you again? They can reach your files and secrets again, as before the switch. You can switch back here.')) go({ action: 'agent-account', on: false, version: 'true' }, 'Agents run as you again', 'Switching back…');
     if (b.dataset.sa === 'restart') go({ action: 'lead-restart', project: a }, `Restarting the lead for ${a} with a fresh start`, 'Restarting…');
     if (b.dataset.sa === 'close' && confirm(`Close ${a}? Its lead stops, nothing more is pushed, and it leaves your Inbox. You can reopen it here.`)) go({ action: 'project-close', project: a }, `Closed ${a}`, 'Closing…');
