@@ -1,6 +1,7 @@
 // What would stop a project's tasks under the agents' own Windows account (lib/agent-needs.mjs, task xg4m): the
-// cause seen on 21 Dec (a setup program that lives in the owner's user folder), Python's refused temp folders, the
-// command-line cap, tools and folders the project's code reaches for, and keys that are the owner's to decide about. Everything is
+// cause seen on 21 Dec (a setup program that lives in the owner's user folder), what a lead needs to start, pytest's
+// cache, the security add-on's Python, tools and folders the project's code reaches for, and keys that are the owner's
+// to decide about. Everything is
 // a throwaway home, user folder, agent root and repo; nothing runs as the account.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ process.env.ATELIER_HOME = path.join(tmp, 'state');
 process.env.ATELIER_NO_TICK = '1';
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
 
-const { agentNeeds, whyNot, programsIn, ACCOUNT_LINE_MAX } = await import('../lib/agent-needs.mjs');
+const { agentNeeds, whyNot, programsIn, switchWarnings } = await import('../lib/agent-needs.mjs');
 
 const write = (file, text = '') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
 const json = (file, value) => write(file, JSON.stringify(value));
@@ -31,6 +32,15 @@ write(path.join(wide, exe('wide-tool')));
 const root = path.join(tmp, 'agent');
 const opts = { root, home, ownerPath: [ownerBin, shared, wide].join(path.delimiter), accountPath: [path.join(root, 'tools', 'bin'), shared].join(path.delimiter) };
 json(state('config.json'), {});
+// What the switch-over publishes and a lead starts from: claude behind its shim, and a copy of Atelier with the relay.
+const SHA = 'a'.repeat(40);
+const claudeExe = write(path.join(root, 'tools', 'claude', '1-1', 'claude.exe'));
+write(path.join(root, 'tools', 'bin', 'claude.cmd'), `@echo off\r\n"${claudeExe}" %*\r\n`);
+write(path.join(root, 'tools', 'bin', 'atelier.cmd'), `@echo off\r\n"node" "${path.join(root, 'tools', 'atelier', SHA, 'bin', 'atelier.mjs')}" %*\r\n`);
+const relay = write(path.join(root, 'tools', 'atelier', SHA, 'lib', 'agent-relay.mjs'));
+// A python the account can run, for tests that are not about its absence.
+const python = write(path.join(tmp, 'Programs', 'python', exe('python')));
+opts.accountPath += path.delimiter + path.dirname(python);
 
 const repos = {};
 function project(alias, settings = {}, files = { 'readme.md': 'hello' }) {
@@ -57,15 +67,60 @@ test('the 21 Dec cause: a setup program in the owner\'s user folder stops the pr
   assert.match(whyNot('voice', opts), /^Tuesday can't work under the agents' own account yet\. .*uv/);
   write(path.join(root, 'tools', 'bin', exe('uv')));
   assert.ok(!ids(agentNeeds('voice', opts).stops).includes('program:uv'));
-  fs.rmSync(path.join(root, 'tools'), { recursive: true });
+  fs.rmSync(path.join(root, 'tools', 'bin', exe('uv')));
 });
 
-test('Python work stops while the account\'s temp folder is one Python can\'t use, and only Python work', () => {
-  const r = agentNeeds('voice', opts);
-  assert.match(text(r.stops, 'python-temp'), /^Its setup command runs Python, which hangs/);
-  assert.ok(!ids(agentNeeds('voice', { ...opts, temp: path.join(tmp, 'Users', 'agent', 'temp') }).stops).includes('python-temp'));
+test('a lead starts once claude and a copy of Atelier with the relay are published, however long its line is', () => {
+  project('leads', { suite: 'node a.mjs' });
+  assert.deepEqual(agentNeeds('leads', opts).stops, []);
+  project('wordy', { suite: `node ${'a'.repeat(5000)}` });
+  assert.deepEqual(agentNeeds('wordy', opts).stops, []);
+  // A copy from before the relay refuses every start.
+  fs.renameSync(relay, `${relay}.gone`);
+  assert.match(text(agentNeeds('leads', opts).stops, 'lead:atelier'), /no up-to-date copy of Atelier/);
+  fs.renameSync(`${relay}.gone`, relay);
+  fs.renameSync(claudeExe, `${claudeExe}.gone`);
+  assert.match(text(agentNeeds('leads', opts).stops, 'lead:claude'), /no copy of Claude Code/);
+  fs.renameSync(`${claudeExe}.gone`, claudeExe);
+  assert.match(whyNot('leads', { ...opts, root: path.join(tmp, 'empty'), accountPath: shared }), /can't start/);
+});
+
+test('pytest needs its cache switched off: a command that sets PYTEST_ADDOPTS its own way, or an environment without it, stops', () => {
+  write(path.join(root, 'tools', 'bin', exe('uv')));
+  project('py', { suite: 'uv run pytest' });
+  assert.deepEqual(agentNeeds('py', opts).stops, []);
+  assert.match(text(agentNeeds('py', { ...opts, env: {} }).stops, 'pytest-cache'), /PYTEST_ADDOPTS/);
+  project('pyown', { suite: 'set PYTEST_ADDOPTS=-q && uv run pytest' });
+  assert.deepEqual(ids(agentNeeds('pyown', opts).stops), ['pytest-cache']);
+  project('pyvenv', { suite: '.venv\\Scripts\\python.exe -m pytest' });
+  assert.deepEqual(agentNeeds('pyvenv', opts).stops, [], 'a python in the project\'s own .venv is its own file');
+  assert.deepEqual(ids(agentNeeds('pyvenv', { ...opts, env: {} }).stops), ['pytest-cache']);
   project('nodeonly', { suite: 'node a.mjs' });
-  assert.deepEqual(agentNeeds('nodeonly', opts).stops, []);
+  assert.deepEqual(agentNeeds('nodeonly', { ...opts, env: {} }).stops, []);
+  fs.rmSync(path.join(root, 'tools', 'bin', exe('uv')));
+});
+
+test('programs behind a setting or `call` are seen', () => {
+  project('behind', { suite: 'call ffmpeg -version && X=1 uv run x' });
+  assert.deepEqual(ids(agentNeeds('behind', opts).stops).sort(), ['program:ffmpeg', 'program:uv']);
+});
+
+test('no Python for the security add-on is a warning, never a stop; the two published add-ons are not called missing', () => {
+  project('guarded', { roster: [{ role: 'backend', owns: [] }, { role: 'designer', owns: [] }] });
+  const bare = { ...opts, accountPath: [path.join(root, 'tools', 'bin'), shared].join(path.delimiter), programFiles: path.join(tmp, 'no-programs') };
+  const r = agentNeeds('guarded', bare);
+  assert.match(text(r.limits, 'security-warnings'), /lose their security warnings.*Python 3/);
+  assert.deepEqual(r.stops, []);
+  assert.ok(!ids(r.limits).includes('plugins'), JSON.stringify(r.limits));
+  assert.ok(!ids(agentNeeds('guarded', opts).limits).includes('security-warnings'));
+  assert.match(switchWarnings(bare)[0], /^If you switch now, agents would lose their security warnings/);
+  assert.deepEqual(switchWarnings(opts), []);
+  // The launcher counts only with a Python installed for all users behind it.
+  const launcher = path.dirname(write(path.join(tmp, 'Windows', exe('py'))));
+  const viaPy = { ...bare, accountPath: [bare.accountPath, launcher].join(path.delimiter) };
+  assert.ok(ids(agentNeeds('guarded', viaPy).limits).includes('security-warnings'));
+  write(path.join(tmp, 'PF', 'Python312', 'python.exe'));
+  assert.ok(!ids(agentNeeds('guarded', { ...viaPy, programFiles: path.join(tmp, 'PF') }).limits).includes('security-warnings'));
 });
 
 test('a tool installed for everyone but off the account\'s Path is a Path fix, not a copy', () => {
@@ -89,14 +144,6 @@ test('open tasks\' checks and live criteria count; finished tasks, and tools the
   const now = agentNeeds('checks', opts).stops;
   assert.match(text(now, 'program:uv'), /The check for AC-1/);
   assert.ok(!ids(now).includes('program:wide-tool'));
-});
-
-test('a command line longer than Windows allows for another account is a stop', () => {
-  project('long', { suite: `node ${'a'.repeat(ACCOUNT_LINE_MAX)}` });
-  const r = agentNeeds('long', opts);
-  assert.match(text(r.stops, 'line:Its full test suite'), new RegExp(`longer than ${ACCOUNT_LINE_MAX}`));
-  project('short', { suite: 'node a.mjs' });
-  assert.ok(!ids(agentNeeds('short', opts).stops).includes('line:Its full test suite'));
 });
 
 test('code that opens the owner\'s folders or starts their tools is a limit; tests, missing folders and the repo itself are not', () => {
@@ -131,7 +178,9 @@ test('it only reads: nothing in Atelier\'s state, the repo or the agent side cha
 
 test('programsIn: each part\'s program, without cmd\'s own words, repo files or text inside quotes', () => {
   assert.deepEqual(programsIn('set X=1&& npm run validate && "C:\\Tools\\a b.exe" --x "one && two" | findstr ok'), process.platform === 'win32' ? ['npm', 'C:\\Tools\\a b.exe', 'findstr'] : ['npm', 'findstr']);
-  assert.deepEqual(programsIn('VALIDATE_STRICT=1 npm test'), []);
+  assert.deepEqual(programsIn('VALIDATE_STRICT=1 npm test'), ['npm']);
+  assert.deepEqual(programsIn('A="x y" B=2 python run.py && call ffmpeg -i a && @call npm test'), ['python', 'ffmpeg', 'npm']);
+  assert.deepEqual(programsIn('.venv\\Scripts\\python.exe -m pytest'), ['.venv\\Scripts\\python.exe']);
   assert.deepEqual(programsIn('scripts/go.cmd'), []);
   assert.deepEqual(programsIn(''), []);
 });

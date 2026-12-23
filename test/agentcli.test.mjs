@@ -561,6 +561,13 @@ test('only the account gets the Python copy, last on its Path, and uv still fetc
   assert.ok(python.startsWith(path.join(root, 'tools', 'python')));
 });
 
+// Neither call could touch the real folder if the refusal broke: no Python to copy, and nothing is ever old enough.
+test("a throwaway Atelier never copies or prunes Python in the real agents' folder", { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const refused = /leaves .*atelier-agent alone/;
+  assert.throws(() => agentcli.publishPython({ root: bridge.AGENT_ROOT, source: path.join(tmp, 'no-python') }), refused);
+  assert.throws(() => agentcli.prunePython({ root: bridge.AGENT_ROOT, keep: Infinity }), refused);
+});
+
 test("the security add-on's folder is in the account's own profile, where Python can make its private folders", () => {
   const root = path.join(tmp, 'agent-state');
   const state = (account, vars = {}) => bridge.agentEnv(vars, { root, account }).SECURITY_WARNINGS_STATE_DIR;

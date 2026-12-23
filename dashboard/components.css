@@ -446,6 +446,8 @@ p.dock-msg { margin: 0; }
 .m-check .is-accepted .m-state { color: var(--done); }
 .m-check .is-ready .m-state { color: var(--text); }
 .m-check .is-sent-back .m-state { color: var(--needs); }
+/* A command or setting in an old → new block is read as written: spaces kept, long ones wrap */
+.diff code { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Where an item comes from: the project's name in its own colour (a hue from its name, app.js hueOf), first in the
    item's head and on its row in the list, so the project reads before anything else. */

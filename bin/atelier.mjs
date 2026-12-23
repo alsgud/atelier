@@ -8,7 +8,7 @@ import * as cards from '../lib/card.mjs';
 import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
 import * as gitx from '../lib/git.mjs';
-import { tick } from '../lib/tick.mjs';
+import { tick, isLeadProcess } from '../lib/tick.mjs';
 import { run, alive, atelierEnv, spawnDetached, runCheck, runEnv, runnerPid, stopRunner, recordAnswer } from '../lib/runner.mjs';
 import * as budget from '../lib/budget.mjs';
 import * as toolkit from '../lib/toolkit.mjs';
@@ -469,25 +469,52 @@ function agentOverrule() {
 }
 
 // atelier project role add|remove, setup, runenv, suite. Each runs on the owner's PC or widens what agents may
-// edit, so under the agent account it is only a proposal: it applies when the owner accepts it in the Inbox.
+// edit, so from anyone but the owner it is only a request: it applies when the owner accepts it in the Inbox.
 function agentProjectChange() {
+  const { alias, body } = readRunChange();
+  ownProject(alias);
+  sendDrop({ kind: 'project-change', ...body }, () => `Sent to the owner's Inbox: the ${args[0] === 'role' ? 'roster' : args[0]} change for ${alias} applies once they accept it.`, { alias });
+}
+
+// The command line's request, worded the same for both paths (project.runChangeOf).
+function readRunChange() {
   const [sub, ...rest] = args;
   const role = sub === 'role';
   const alias = role ? rest[1] : rest[0];
   const more = role ? rest.slice(2) : rest.slice(1);
-  ownProject(alias);
   let body;
   if (role) {
-    if (!more[0]) throw new Error('usage: atelier project role add|remove <alias> <role> [--owns "glob,glob"] [--model id]');
+    if (!['add', 'remove'].includes(rest[0]) || !more[0]) throw new Error('usage: atelier project role add|remove <alias> <role> [--owns "glob,glob"] [--model id]');
     project.roleTemplate(more[0]); // throws on an unknown role, before anything is sent
-    body = rest[0] === 'add' ? filled({ change: 'role-add', role: more[0], owns: commaList('owns'), model: flagText('model') }) : { change: 'role-remove', role: more[0] };
+    // --owns "" means read-only, so an empty list is sent; only a --owns left out keeps the role's files.
+    const owns = typeof flags.owns === 'string' ? { owns: commaList('owns') } : {};
+    body = rest[0] === 'add' ? { ...filled({ change: 'role-add', role: more[0], model: flagText('model') }), ...owns } : { change: 'role-remove', role: more[0] };
   } else if (sub === 'runenv') {
     const env = {};
     for (const kv of more) { const [k, ...v] = kv.split('='); if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`not a setting: ${kv}`); env[k] = v.join('='); }
     if (!Object.keys(env).length) throw new Error('usage: atelier project runenv <alias> KEY=value [KEY= to remove one]');
     body = { change: 'runenv', env };
   } else body = { change: sub, command: more.join(' ') }; // an empty command clears it, as today
-  sendDrop({ kind: 'project-change', ...body }, () => `Sent to the owner's Inbox: the ${sub === 'role' ? 'roster' : sub} change for ${alias} applies once they accept it.`, { alias });
+  return { alias, body };
+}
+
+// The same commands run outside the agent account. The owner's own apply at once; anyone else's (a lead's shell is
+// never the owner's) waits for Accept or Decline, and nothing about the project changes until then.
+function runChangeCmd() {
+  const { alias, body } = readRunChange();
+  const by = owner.caller();
+  if (by.role !== 'owner') {
+    const c = project.proposeRunChange(alias, body, by);
+    return console.log(c ? `Sent to the owner's Inbox: the ${args[0] === 'role' ? 'roster' : args[0]} change for ${alias} applies once they accept it. Nothing has changed yet.` : `${alias}: that changes nothing, so there is nothing to ask.`);
+  }
+  const ch = project.runChangeOf(project.load(alias), body);
+  const p = ch ? project.save(ch.next) : project.load(alias);
+  if (ch) project.recordRunChange(alias, ch.what, ch.from, ch.to, by, ch.role ? { role: ch.role, phrase: ch.phrase } : {});
+  if (body.change === 'suite') events.emit(alias, 'suite', p.suite);
+  if (args[0] === 'role') return console.log(`${alias} roster: ${p.roster.map(r => `${r.role}${r.model ? ` [${r.model}]` : ''} (${r.owns.join(', ') || 'read-only'})`).join('; ')}`);
+  if (body.change === 'runenv') return console.log(`${alias} runs get: ${Object.entries(p.runEnv || {}).map(([k, v]) => `${k}=${v}`).join(' ') || '(nothing extra)'}`);
+  if (body.change === 'setup') return console.log(p.setup ? `${alias}: new worktrees run \`${p.setup}\` first` : `${alias}: no setup command`);
+  console.log(`${alias} full suite: ${p.suite}`);
 }
 
 // atelier add <project> "<title>" --check ..., the lead's. The repo is the project's own (owner side), so the drop
@@ -1005,26 +1032,9 @@ function projectCmd() {
       return;
     }
     case 'status': return projectStatus(alias || need(1, 'alias'));
-    case 'role': {
-      const [, action, a, role] = args;
-      const p = project.load(a);
-      const prevRole = p.roster.find(r => r.role === role);
-      if (action === 'add') {
-        const t = project.roleTemplate(role);
-        const prev = p.roster.find(r => r.role === role);
-        const owns = typeof flags.owns === 'string' ? flags.owns.split(',').map(s => s.trim()).filter(Boolean) : (prev?.owns || t.owns);
-        const model = typeof flags.model === 'string' ? flags.model : prev?.model;
-        p.roster = p.roster.filter(r => r.role !== role).concat([{ role, owns, ...(model && { model }) }]);
-      } else if (action === 'remove') {
-        p.roster = p.roster.filter(r => r.role !== role);
-      } else throw new Error('usage: atelier project role add|remove <alias> <role> [--owns "glob,glob"]');
-      project.save(p);
-      // Who owns which files widens what agents may edit, so the owner sees every change in the Inbox.
-      // Only the role that changed is recorded, as one sentence, with its own old → new files behind it.
-      const ch = project.roleChange(role, prevRole, p.roster.find(r => r.role === role));
-      if (ch) project.recordRunChange(a, 'role', ch.from, ch.to, owner.caller(), { role: ch.role, phrase: ch.phrase });
-      return console.log(`${a} roster: ${p.roster.map(r => `${r.role}${r.model ? ` [${r.model}]` : ''} (${r.owns.join(', ') || 'read-only'})`).join('; ')}`);
-    }
+    // Who owns which files, the setup command new worktrees run, the settings every run gets and the full suite
+    // decide what runs on the owner's PC, what agents may edit and what counts as done.
+    case 'role': case 'setup': case 'runenv': case 'suite': return runChangeCmd();
     case 'autonomy': case 'trust': case 'reporting': {
       // The owner's dials: settable only by the owner (dashboard or their own terminal).
       owner.setDial(alias, sub, more[0]);
@@ -1069,16 +1079,6 @@ function projectCmd() {
       project.save(p);
       return console.log(p.base ? `${alias}: tasks branch from and land on ${p.base}` : `${alias}: tasks use the checkout's branch`);
     }
-    case 'setup': {
-      // Run once in every new worktree before its first iteration (dependencies, builds).
-      // It runs on the owner's PC in every new worktree, so each change shows in the owner's Inbox.
-      const p = project.load(alias);
-      const before = p.setup || '';
-      p.setup = more.join(' ');
-      project.save(p);
-      project.recordRunChange(alias, 'setup', before, p.setup, owner.caller());
-      return console.log(p.setup ? `${alias}: new worktrees run \`${p.setup}\` first` : `${alias}: no setup command`);
-    }
     case 'data': {
       // Files the code needs that git doesn't hold, copied into each new worktree (never the live folder).
       owner.assertOwner('choose project data copies');
@@ -1110,28 +1110,6 @@ function projectCmd() {
       }
       const e = projenv.load(alias);
       return console.log(e ? `${alias}: ${Object.keys(e.env).length} keys from ${e.from} (${e.importedAt.slice(0, 10)}): ${Object.keys(e.env).join(', ')}${e.dropped.length ? `\nleft out: ${e.dropped.join(', ')}` : ''}` : `${alias}: no keys imported`);
-    }
-    case 'runenv': {
-      // Settings every task run and check of this project gets, e.g. STT_PRIORITY=normal. KEY= removes one.
-      const p = project.load(alias);
-      p.runEnv ||= {};
-      const line = () => Object.entries(p.runEnv).map(([k, v]) => `${k}=${v}`).join(' ');
-      const before = line();
-      for (const kv of more) { const [k, ...v] = kv.split('='); if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`not a setting: ${kv}`); if (v.join('=')) p.runEnv[k] = v.join('='); else delete p.runEnv[k]; }
-      project.save(p);
-      project.recordRunChange(alias, 'runenv', before, line(), owner.caller());
-      return console.log(`${alias} runs get: ${Object.entries(p.runEnv).map(([k, v]) => `${k}=${v}`).join(' ') || '(nothing extra)'}`);
-    }
-    case 'suite': {
-      // The project's full test suite: run when a task claims done and again on merge.
-      // It decides whether work is done, so each change shows in the owner's Inbox.
-      const p = project.load(alias);
-      const before = p.suite || '';
-      p.suite = more.join(' ');
-      project.save(p);
-      events.emit(alias, 'suite', p.suite);
-      project.recordRunChange(alias, 'suite', before, p.suite, owner.caller());
-      return console.log(`${alias} full suite: ${p.suite}`);
     }
     default: throw new Error('usage: atelier project init|status|role|trust|reporting|autonomy|suite ...');
   }
@@ -1548,7 +1526,7 @@ async function openCmd() {
 async function watchCmd() {
   const [alias] = args;
   project.load(alias);
-  const OWNER = new Set(['gate', 'charter', 'criterion-approve', 'criterion-accept', 'criterion-reject', 'criterion-retire', 'approved', 'answered', 'finding-confirmed', 'finding-dismissed', 'ruling', 'trust', 'reporting', 'autonomy', 'demoted', 'ask-answered', 'owner-note', 'checklist-approved', 'checklist-declined', 'checklist-judged']);
+  const OWNER = new Set(['gate', 'charter', 'criterion-approve', 'criterion-accept', 'criterion-reject', 'criterion-retire', 'approved', 'answered', 'finding-confirmed', 'finding-dismissed', 'ruling', 'trust', 'reporting', 'autonomy', 'demoted', 'ask-answered', 'owner-note', 'checklist-approved', 'checklist-declined', 'checklist-judged', 'run-change-decided']);
   const TEAM = new Set(['done', 'review', 'needs-you', 'stalled', 'failed', 'requested', 'audit', 'finding-to-lead', 'push-failed', 'land-failed', 'needs-lead', 'budget-day', 'budget-warn', 'paced']);
   const mine = id => id === alias || cards.all().some(c => c.meta.id === id && c.meta.project === alias);
   const once = !!flags.once;
@@ -1943,7 +1921,8 @@ function lead(alias) {
   const starting = /^starting (\d+)$/.exec(held);
   const opener = process.env.ATELIER_LEAD_OPENED === alias; // the hidden console this process's opener started
   if (starting && !opener && Date.now() - Number(starting[1]) < 30_000) return console.log(`the ${alias} lead is already starting`);
-  if (!starting && Number(held) && Number(held) !== process.pid && alive(Number(held))) return console.log(`the ${alias} lead is already running (pid ${held})`);
+  // The number is only believed when that process still is this project's lead (tick.isLeadProcess).
+  if (!starting && Number(held) && Number(held) !== process.pid && alive(Number(held)) && isLeadProcess(alias, Number(held))) return console.log(`the ${alias} lead is already running (pid ${held})`);
   if (!asAgent && needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
     // The new console takes a few seconds to start its loop; hold the slot meanwhile so nothing else opens one.
     fs.writeFileSync(loopFile, `starting ${Date.now()}`);
@@ -1963,32 +1942,7 @@ function lead(alias) {
     if (!asAgent) return fs.writeFileSync(promptFile, text);
     ({ cwd, promptFile } = agentcli.prepareLead(alias, repoPath, { base, prompt: text }));
   };
-  // The lead may read anything, edit planning docs and housekeeping files, run atelier and read-only git,
-  // and commit. Landing task branches and pushing go through atelier (land, the GitHub sync), not raw git.
-  // dontAsk mode denies everything not on this list, so it can't write code even through the shell.
-  const shells = ['Bash', 'PowerShell'];
-  const allowShell = ['atelier *', 'git status*', 'git log*', 'git diff*', 'git show*', 'git add atelier*', 'git add .gitignore*', 'git add .gitattributes*', 'git add *.gitignore', 'git add .editorconfig', 'git commit *', 'git pull --ff-only*', 'git fetch*',
-    'git branch*', 'git rev-parse*', 'git ls-files*', 'git blame*', 'git worktree list*',
-    'ls*', 'dir*', 'cat *', 'head *', 'tail *', 'wc *', 'type *', 'rg *', 'grep *', 'where *', 'which *', 'Get-ChildItem*', 'Get-Content*', 'Select-String*', 'Test-Path*', 'Get-Item *',
-    'node --version', 'npm ls*', 'cargo --version', 'flutter --version', 'tasklist*', 'Get-Process*'];
-  const settings = {
-    hooks: {
-      ...guard.hookSettings().hooks,
-      // Fresh start or compaction: reload the decision layer and ledger, so files stay the source of truth.
-      SessionStart: [{ matcher: 'startup|compact|resume|clear', hooks: [{ type: 'command', command: `atelier lead-context ${alias}` }] }],
-      // Before the lead goes idle: record its spend, and send it back only for concrete, affordable work.
-      Stop: [{ hooks: [{ type: 'command', command: `atelier lead-stop ${alias}` }] }],
-    },
-    statusLine: { type: 'command', command: 'atelier statusline' },
-    permissions: {
-      allow: [
-        'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'Skill', 'ToolSearch',
-        'CronCreate', 'CronList', 'CronDelete', 'PushNotification', 'Monitor', 'TaskStop',
-        'Edit(atelier/**)', ...project.HOUSEKEEPING.map(g => `Edit(${g})`),
-        ...shells.flatMap(s => allowShell.map(c => `${s}(${c})`)),
-      ],
-    },
-  };
+  const settings = agentcli.leadSettings(alias);
   fs.writeFileSync(path.join(project.dir(alias), 'lead.wanted'), new Date().toISOString());
   const stopFlag = path.join(project.dir(alias), 'lead.stop');
   const restartFlag = path.join(project.dir(alias), 'lead.restart');

@@ -16,7 +16,7 @@ Read from `lib/` and `bin/atelier.mjs` at `0f8a9c3`. Paths are under `~/.atelier
 | `projects/<alias>.json` | `project.mjs` save, `setGate` | `gate request`, `gate reopen`, `holdout set` requests, `project init`, `role add/remove`, `setup`, `runenv`, `suite`, `overrule`, `audit run`, `sync`; delegated gates auto-approve | yes | drop (`gate-request`, `project-change`, `overrule`); the rest refused |
 | `p/criteria.json` | `decisions.mjs` | `criteria add` (team level auto-approves), `criteria retire`; the runner records pass and fail | yes | drop (`criteria`); results owner side |
 | `p/asks.json`, `p/asks/<A-n>/` | `asks.mjs` | `ask`, `ask reply`, `ask withdraw`; `from: 'lead'` whoever runs it | yes: answers live here | drop (`ask`); attachments copied in by ingest |
-| `p/checklist.json`, `p/checklist/` | `checklist.mjs` | `checklist propose/ready/add/move/withdraw`; `--owner` takes free text | yes | drop (`checklist`); `--owner` text is labelled "lead's note of" |
+| `p/checklist.json`, `p/checklist/` | `checklist.mjs` | `checklist propose/ready/add/move/drop/withdraw`; `--owner` takes free text | yes | drop (`checklist`); `--owner` text is labelled "lead's note of" |
 | `p/screen.json` | `screen.mjs` | `screen request`; the tick's notices | yes: the guard trusts grants | drop (`screen-request`) |
 | `p/run-changes.json` | `project.mjs` | `role`, `setup`, `runenv`, `suite` | yes | owner side, from `project-change` drops |
 | `p/audits/findings.json`, `p/audits/<stamp>/`, `p/audit-wt/`, `p/audit.lock` | `auditor.mjs` | `audit run`, `audit fixed` | findings yes; logs no, but budget sums their cost | owner-side audit run; findings parsed from the stream; `audit fixed` drop |
@@ -59,7 +59,32 @@ Two facts from this reading shape the plan. First, **the scheduler runs inside a
 | `event` | progress notes the CLI emits for agents | `type` from a short list (`note`, `step`, `blocked`), `text` | an `events.jsonl` line with `actor` |
 | `card` | `add`, `extend`, `close`, `stop`, `cancel`, `resume`, `retry`, `approve` of a requested card | the fields those commands take today | the board change. The lead may change any card in its project, a specialist only its own (stop or cancel itself). The reason is labelled with the real role, never "owner" |
 | `criteria`, `checklist`, `screen-request`, `audit-fixed`, `overrule` | the same commands (lead) | as today | as today, with `by` from the folder. A criterion's level is checked owner-side: a drop can't make one auto-approve |
-| `project-change` | `role add/remove`, `setup`, `runenv`, `suite` (lead) | as today | a `run-changes.json` entry for the owner's Inbox, as research Stage 3 item 4 asks. It is applied when the owner accepts it, not before |
+| `project-change` | `role add/remove`, `setup`, `runenv`, `suite` (lead) | as today | a `run-changes.json` entry for the owner's Inbox, as research Stage 3 item 4 asks. It is applied when the owner accepts it, not before (below) |
+| `checklist` (`drop`) | `checklist <alias> drop <C-n> --owner "…"` (lead) | `action: "drop"`, `id`, `owner` | the line is dropped for good; `owner` is the lead's note of what the owner said, and is required |
+
+**Changes to how tasks run (C-39a).** `role add|remove`, `setup`, `suite` and `runenv` from anyone but the owner, by drop or from a shell, are kept pending and change nothing. The owner's own apply at once. A newer request for the same thing replaces the older one.
+
+The Inbox item (`inbox.queue()`, also in `/api/overview`'s `queue`):
+
+| Field | Value |
+|---|---|
+| `kind` | `"run-change"` |
+| `pending` | `true`: waits for Accept or Decline. `false`: an older "just so you know" line, answered with `run-change-seen` |
+| `project`, `id`, `key` | the project, the change's id, and `run-change:<project>:<id>` |
+| `needs`, `priority` | `true`, `1` while pending |
+| `title` | one sentence, such as "The lead asks to change the full test suite; nothing changes until you accept it" |
+| `what` | `"suite"`, `"setup"`, `"runenv"` or `"role"`; `role` names the role when `what` is `role` |
+| `from`, `to` | old and new as the project is now, plain text; `""` means none. Show them in full, with spaces kept (`white-space: pre-wrap`), escaped |
+| `by`, `byLabel`, `author`, `at` | who asked and when |
+| `version` | send it back with the answer |
+
+The answer, `POST /api/action`:
+
+```json
+{ "action": "run-change-decide", "project": "<alias>", "id": "<id>", "verdict": "accept", "version": "<version>", "note": "" }
+```
+
+`verdict` is `accept` or `decline`; `note` is optional (500 characters are kept). Success is `200 { "ok": true, "result": "accepted" }` or `"declined"`. Accept is a risky action: once a passkey exists it gets the usual `403 needs-face-id` with `signWith`, and the usual grace window applies (`useGrace`). Decline needs no Face ID. `409` with code `changed` (the project or the request moved on, or Accept came without a version) or `gone` (already decided): nothing was done, so read the Inbox again. The lead's watch prints the answer as `OWNER DECIDED · run-change-decided · <alias> · Accepted: …` or `Declined: …`, with the note.
 
 **How it is checked.** One module, `lib/ingest.mjs`, used by whichever owner-side process is the agent's parent: the runner (for a task), the `atelier lead` wrapper (for the lead) or the auditor run. It watches that run's `out\` and ingests within about 2 seconds. The tick also sweeps every `out\` each minute for stragglers. For each file, oldest first:
 
@@ -95,7 +120,7 @@ Everything the agent account touches lives under `C:\atelier-agent\` (set by `co
 | `runs\<id>\receipts\` | ingest receipts | Full | Read: inheritance from `runs\<id>\` is broken on this subfolder, and the owner side creates it before the agent's first run |
 | `lessons\` | per-project lessons files | Full | Modify, inherited, with OWNER RIGHTS |
 | `view\` | the read-only snapshot (section 2) | Full | Read |
-| `home\` | the agent account's scratch: `TEMP`, and `home\claude` as its `CLAUDE_CONFIG_DIR` (sign-in, plugins, transcripts), so the owner side can read the lead's transcript | Full | Modify |
+| `home\` | the agent account's home (`USERPROFILE`), with `home\claude` as its `CLAUDE_CONFIG_DIR` (sign-in, plugins, transcripts), so the owner side can read the lead's transcript | Full | Modify |
 | `~/.atelier\` (unchanged place) | board, asks, events, requests, messages, projects, config, criteria, answers, ingested, runner logs and locks, dashboard secret, passkeys | Full | **Nothing** (the profile's default rights already refuse it; trial checks 1, 5) |
 | the live Atelier checkout and every owner repo | code and `.git` | Full | **Nothing** |
 
@@ -112,6 +137,8 @@ The runner's own files move apart from the agent's. Today one run folder mixes b
 - checks them with the trial's own tests (secrets refused, node and git run in a clone, OWNER RIGHTS holds).
 
 Running it again repairs the rights. `atelier setup agent-account --remove` undoes it.
+
+**The switch-over.** Turning the account on first publishes the agents' copies (Atelier, Claude, the tools and add-ons), then asks `lib/agent-needs.mjs` about every open project and refuses, with its sentences, if one would break. A warning that doesn't stop anything (no Python for the security add-on) is written to the activity log when the switch is made. Showing it in Settings before the switch (`switchWarnings` in `lib/agent-needs.mjs`) is not built yet. Turning it off always works.
 
 ## 4. Agent-owned clones, and how work moves
 
@@ -152,7 +179,7 @@ Killing the bridge closes the job and ends the agent's whole tree, so `killTree(
 
 `spawnAgent(exe, args, opts)` in `lib/bridge.mjs` is the one entry point. When `config.agentAccount` isn't set, it is a plain `spawn`, so tests, other machines and the period before setup behave as today.
 
-**Environment.** It is built from an allowlist, not `...process.env` (today `atelierEnv` passes the owner's whole environment, `lib/runner.mjs:570`): `SystemRoot`, `TEMP` inside `home\`, the `ATELIER_*` task variables, the project's run keys, `ATELIER_AGENT=1`, and `ATELIER_HOME`/`ATELIER_VIEW` pointing at the agent side. `Path` is rebuilt, not copied: `C:\atelier-agent\tools\bin` first, then node's folder, Git's folder and the Windows system folders. Nothing from the owner's profile is on it, so `atelier` can only resolve to the agent's copy. `ATELIER_ROLE` and `ATELIER_TASK` stay hints for prompts and the guard only. Identity comes from the folder (section 2).
+**Environment.** It is built from an allowlist, not `...process.env` (today `atelierEnv` passes the owner's whole environment, `lib/runner.mjs:570`): `SystemRoot`, the `ATELIER_*` task variables, the project's run keys, `ATELIER_AGENT=1`, and `ATELIER_HOME`/`ATELIER_VIEW` pointing at the agent side. `Path` is rebuilt, not copied: `C:\atelier-agent\tools\bin` first, then node's folder, Git's folder and the Windows system folders. Nothing from the owner's profile is on it, so `atelier` can only resolve to the agent's copy. `ATELIER_ROLE` and `ATELIER_TASK` stay hints for prompts and the guard only. Identity comes from the folder (section 2). `TEMP`, `TMP` and the uv cache are not under `C:\atelier-agent`: Python can't make its private folders there, so the relay (`lib/agent-relay.mjs`) makes them in the account's own Windows profile (`AppData\Local\atelier`) and clears old temp files. `PYTEST_ADDOPTS` carries `-p no:cacheprovider`.
 
 **Who runs through it:**
 
