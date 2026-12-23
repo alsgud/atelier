@@ -1216,7 +1216,7 @@ const Inbox = (() => {
     const L = list(); if (L.length < 2) return;
     const i = L.findIndex(x => x.id === S.open);
     const next = L[(i + d + L.length) % L.length].id;
-    transition(d > 0 ? 'next' : 'prev', () => { dropGhost(next); S.open = next; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(next); }, d, () => [next]).then(focusTitle);
+    transition(d > 0 ? 'next' : 'prev', () => { dropGhost(next); S.open = next; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(next); toTop(); }, d, () => [next]).then(focusTitle);
   }
   function openItem(id) {
     if (id === S.open) return;
