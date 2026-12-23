@@ -9,11 +9,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { freePair } from './free-pair.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-changes-'));
 process.env.ATELIER_HOME = path.join(root, 'home');
@@ -64,8 +64,6 @@ function phone() {
 }
 
 let server, base, cookie;
-const portFree = p => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
-const freePair = async () => { for (;;) { const p = 20000 + 2 * crypto.randomInt(5000); if (await portFree(p) && await portFree(p + 1)) return p; } };
 async function post(url, body) {
   const r = await fetch(`${base}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-atelier': '1', cookie, ...HTTPS }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() };

@@ -6,9 +6,9 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { freePair, started } from './free-pair.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-unused-'));
 process.env.ATELIER_HOME = path.join(root, 'home');
@@ -18,15 +18,13 @@ const dashboard = await import('../lib/dashboard.mjs');
 
 const FILE = path.join(process.env.ATELIER_HOME, 'sessions.json');
 const DAY = 24 * 3600_000;
-const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
-const portFree = p => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
-const freePair = async () => { for (;;) { const p = await freePort(); if (p < 65535 && await portFree(p + 1)) return p; } };
 
 let server, base;
 before(async () => {
   fs.mkdirSync(process.env.ATELIER_HOME, { recursive: true });
   const port = await freePair();
-  server = await dashboard.serve({ port, host: '127.0.0.1', tailscale: false });
+  server = dashboard.serve({ port, host: '127.0.0.1', tailscale: false });
+  await started(server);
   base = `http://127.0.0.1:${port}`;
 });
 after(() => {

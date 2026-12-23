@@ -15,6 +15,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { freePair, started } from './free-pair.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-inbox-'));
 const HOME_DIR = path.join(root, 'home');
@@ -43,21 +44,18 @@ const json = x => JSON.parse(JSON.stringify(x));
 const AUTHORS = ['owner', 'lead', 'specialist', 'auditor', 'atelier'];
 
 let server, base, cookie, dashboard;
-const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
-const canBind = port => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(port, '127.0.0.1', () => s.close(() => r(true))); });
-// The dashboard serves agent pages on port + 1 and forgets that port (as null) if it is taken. A taken port + 1
-// once made the server's overview and this process's inbox.queue() disagree on viewPort, so pick a free pair.
-const freePortPair = async () => { for (;;) { const p = await freePort(); if (p < 65535 && await canBind(p + 1)) return p; } };
 const overview = async () => (await fetch(`${base}/api/overview?wait`, { headers: { cookie } })).json();
 const startServer = async () => {
   if (server) return;
   dashboard = await import('../lib/dashboard.mjs');
-  const port = await freePortPair();
+  // The dashboard serves agent pages on port + 1 and forgets that port (as null) if it is taken. A taken port + 1
+  // once made the server's overview and this process's inbox.queue() disagree on viewPort.
+  const port = await freePair();
   base = `http://127.0.0.1:${port}`;
   const log = console.log; console.log = () => {}; // the banner prints this throwaway home's token
   server = dashboard.serve({ port, tailscale: false });
   server.keepAliveTimeout = 120_000; // server and client share this process: a busy PC stalls it past the 5 s default, and the next fetch gets ECONNRESET
-  await new Promise(r => server.listening ? r() : server.once('listening', r));
+  await started(server);
   console.log = log;
   const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
   cookie = (r.headers.get('set-cookie') || '').split(';')[0];
@@ -98,7 +96,9 @@ before(() => {
 after(async () => {
   await new Promise(r => server ? server.close(r) : r());
   server?.closeAllConnections?.();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  // The dashboard's read workers can still be running git in the repo. rmSync gives up at once with EPERM on a
+  // folder another process is in (Node 24, Windows); the async rm does retry.
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 20 });
 });
 
 // ---------- read only ----------
@@ -203,15 +203,16 @@ test('inbox.queue() and summary() equal the dashboard overview', async () => {
 test('with port + 1 taken, the first overview links no preview to it', async () => {
   let port, holder;
   while (!holder) {
-    port = await freePort();
-    if (port < 65535) holder = await new Promise(r => { const s = net.createServer().once('error', () => r(null)).listen(port + 1, '127.0.0.1', () => r(s)); });
+    port = await freePair();
+    holder = await new Promise(r => { const s = net.createServer().once('error', () => r(null)).listen(port + 1, '127.0.0.1', () => r(s)); });
   }
   const script = path.join(root, 'taken.mjs');
   fs.writeFileSync(script, `
 const dashboard = await import(${JSON.stringify(pathToFileURL(path.join(PKG, 'lib', 'dashboard.mjs')).href)});
+const { started } = await import(${JSON.stringify(pathToFileURL(path.join(PKG, 'test', 'free-pair.mjs')).href)});
 const log = console.log; console.log = () => {};
 const server = dashboard.serve({ port: ${port}, tailscale: false });
-await new Promise(r => server.once('listening', r));
+await started(server);
 console.log = log;
 const base = 'http://127.0.0.1:${port}';
 const login = await fetch(base + '/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'token=' + encodeURIComponent(dashboard.token()), redirect: 'manual' });
