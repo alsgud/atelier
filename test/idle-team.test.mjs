@@ -142,6 +142,28 @@ test('release ends a hold, and a damaged file means none', () => {
   }
 });
 
+test('an answer still holds after the thread moves on; a reopened or withdrawn ask does not', () => {
+  lines(line('C-1'));
+  const status = id => asks.all(H).find(a => a.id === id).status;
+  const holds = ask => assert.equal(idle.hold(H, { until: day(2), ask }).ask, ask);
+  const ask = agreed();
+  asks.reply(H, ask, 'Understood, waiting.', { tell: true });
+  assert.equal(status(ask), 'unread');
+  holds(ask);
+  asks.answer(H, ask, { verdict: 'seen' });
+  assert.equal(status(ask), 'seen');
+  holds(ask);
+  asks.reply(H, ask, 'Which day exactly?', { reopen: true });
+  assert.throws(() => idle.hold(H, { until: day(2), ask }), /hasn't answered.*Wait for their answer/);
+  const gone = agreed();
+  asks.withdraw(H, gone);
+  assert.throws(() => idle.hold(H, { until: day(2), ask: gone }), /was withdrawn.*Ask the owner first/);
+  const dismissed = askOwner().id;
+  asks.answer(H, dismissed, { verdict: 'seen' });
+  assert.throws(() => idle.hold(H, { until: day(2), ask: dismissed }), /hasn't answered.*Ask the owner first/);
+  idle.release(H);
+});
+
 test('a hold is refused in plain words', () => {
   lines(line('C-1'));
   fs.rmSync(path.join(hdir, 'idle-hold.json'), { force: true });
@@ -155,7 +177,7 @@ test('a hold is refused in plain words', () => {
   const no = askOwner('approval');
   asks.answer(H, no.id, { verdict: 'decline', text: 'Keep going' });
   refused({ ask: no.id }, /said no/);
-  for (const until of ['', 'friday', '2026-02-31']) refused({ until }, /--until YYYY-MM-DD/);
+  for (const until of ['', 'friday', '2026-02-31', '2026-13-02']) refused({ until }, /--until YYYY-MM-DD/);
   for (const n of [0, -1]) refused({ until: day(n) }, /has already started/);
   refused({ until: day(8) }, /more than 7 days/);
   fs.writeFileSync(path.join(hdir, 'checklist.json'), JSON.stringify([{ n: 1, status: 'review', items: [line('C-1', 'ready')] }]));
