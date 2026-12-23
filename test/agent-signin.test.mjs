@@ -19,6 +19,15 @@ process.env.ATELIER_HOME = path.join(root, 'home');
 process.env.ATELIER_NO_TICK = '1';
 process.env.ATELIER_SIGNIN_POLL_MS = '40';
 process.env.ATELIER_CLAUDE_PROJECTS = path.join(root, 'no-usage');
+// The switch publishes the owner's programs: a user folder and Path with none of the real ones, and a stand-in claude.
+const userDir = path.join(root, 'user');
+fs.mkdirSync(userDir, { recursive: true });
+process.env.ATELIER_CLAUDE = path.join(userDir, 'claude.exe');
+fs.writeFileSync(process.env.ATELIER_CLAUDE, 'stand-in');
+process.env.USERPROFILE = userDir;
+delete process.env.SCOOP;
+const pathKey = Object.keys(process.env).find(k => k.toUpperCase() === 'PATH');
+process.env[pathKey] = process.env[pathKey].split(path.delimiter).filter(d => d && !['uv', 'ffmpeg', 'ffprobe'].some(n => fs.existsSync(path.join(d, `${n}.exe`)))).join(path.delimiter);
 
 const { paths, readJson, writeJson, ensureHome } = await import('../lib/home.mjs');
 const cards = await import('../lib/card.mjs');

@@ -155,12 +155,18 @@ test('switching over: owner.setAgentAccount does it, or a plain refusal that cha
 
 // Task nhq5: the switch-over set agentAccount but never agentRoot, so agents were sent to ~/.atelier for their notes.
 // No extra config write is needed: home.agentRoot() falls back to the default root. Off puts config back exactly.
+// The default root is the owner's live install, so the copy made here goes to the throwaway one instead, after
+// showing that a throwaway home is refused at the default.
 test('switching over without agentRoot: agents keep notes on their own side, and off restores config exactly', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
   const { agentRoot, agentRunFolder, readJson, DEFAULT_AGENT_ROOT } = await lib('home.mjs');
   const before = { maxParallel: 3, defaults: { base: 'main' } };
   writeJson(paths.config, before); // no agentRoot, as on the owner's PC
   fs.writeFileSync(credFile, '<saved password>');
-  assert.equal(owner.asOwner(() => owner.setAgentAccount(true)), 'on', 'nothing runs, so the switch is at once');
+  const agentcli = await lib('agentcli.mjs');
+  assert.throws(() => agentcli.checkRoot(DEFAULT_AGENT_ROOT), /leaves .*atelier-agent alone/); // first: if this breaks, don't try the switch
+  assert.throws(() => owner.asOwner(() => owner.setAgentAccount(true)), /copy of itself \(this Atelier runs from a temporary folder/);
+  assert.deepEqual(readJson(paths.config, {}), before, 'the refusal changed nothing');
+  assert.equal(owner.asOwner(() => owner.setAgentAccount(true, { root: AGENT })), 'on', 'nothing runs, so the switch is at once');
   assert.equal(config().agentAccount, 'atelier-agent');
   assert.equal(readJson(paths.config, {}).agentRoot, undefined, 'no extra config write');
   assert.equal(agentRoot(), path.resolve(DEFAULT_AGENT_ROOT));
@@ -270,7 +276,7 @@ test('a project that would break refuses the switch with its sentences and chang
   projectFile('broken', { name: 'Tuesday', suite: 'no-such-program --run' });
   projectFile('gone', { suite: 'no-such-program', closed: true });
   writeJson(paths.config, { agentRoot: AGENT, agentAccountPending: new Date().toISOString() });
-  assert.throws(switchOn, e => /^Nothing was changed\. Tuesday can't work under the agents' own account yet\. Its full test suite runs no-such-program/.test(e.message) && !/fine|gone/.test(e.message));
+  assert.throws(switchOn, e => /waiting has been cancelled\.$/.test(e.message) && /^Nothing was changed\. Tuesday can't work under the agents' own account yet\. Its full test suite runs no-such-program/.test(e.message) && !/fine|gone/.test(e.message));
   assert.deepEqual(config().agentAccount, undefined);
   assert.equal(config().agentAccountPending, undefined, 'a switch that was waiting is given up');
   assert.equal(owner.asOwner(() => owner.setAgentAccount(false)), 'off');
