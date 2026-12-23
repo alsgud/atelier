@@ -2,13 +2,14 @@
 // atelier/scripts/agent-account-setup.ps1; docs/agent-account-design.md section 6, step 6): a new HEAD publishes a
 // new <sha>\ from git archive and repoints the shim, an unchanged HEAD does nothing, an uncommitted edit never
 // reaches agents, old copies are pruned safely, nothing happens while agentAccount is unset, and the setup's
-// -DryRun prints every step and changes nothing.
+// -DryRun prints every step and changes nothing. Also the programs and add-ons agents would otherwise lack (uv,
+// ffmpeg, ffprobe, ImageMagick, frontend-design, security-guidance), from a stand-in for the owner's profile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-agentcli-'));
 process.env.ATELIER_HOME = path.join(tmp, 'home');
@@ -237,6 +238,132 @@ test('spawnAgent starts the exe behind claude\'s shim, so cmd.exe never reads cl
     assert.equal(code, 0, err);
     assert.equal(out, tricky);
   } finally { fs.rmSync(path.join(process.env.ATELIER_HOME, 'config.json'), { force: true }); }
+});
+
+// A stand-in for the owner's profile: uv installed in .local\bin, ffmpeg and ffprobe behind scoop shims, and the
+// add-on catalog, with what must not be copied beside each.
+function ownerProfile(name) {
+  const home = path.join(tmp, name);
+  const exe = n => path.join(home, 'scoop', 'apps', 'ffmpeg', '8.1', 'bin', `${n}.exe`);
+  write(path.join(home, '.local', 'bin', 'uv.exe'), 'uv one');
+  for (const n of ['ffmpeg', 'ffprobe']) {
+    write(exe(n), `real ${n}`);
+    write(path.join(home, 'scoop', 'shims', `${n}.exe`), 'shim');
+    write(path.join(home, 'scoop', 'shims', `${n}.shim`), `path = "${exe(n)}"\r\n`);
+  }
+  write(path.join(home, '.local', 'bin', 'gh.exe'), 'gh stays the owner\'s');
+  write(path.join(home, '.local', 'bin', 'tailscale.exe'), 'so does tailscale');
+  const catalog = path.join(home, '.claude', 'plugins', 'marketplaces', 'claude-plugins-official', 'plugins');
+  for (const p of ['frontend-design', 'security-guidance', 'code-simplifier']) write(path.join(catalog, p, '.claude-plugin', 'plugin.json'), `{"name":"${p}"}`);
+  write(path.join(catalog, 'security-guidance', 'hooks', 'hook.py'), 'hook one');
+  write(path.join(catalog, 'security-guidance', 'hooks', '__pycache__', 'hook.pyc'), 'cache');
+  write(path.join(catalog, 'security-guidance', 'tests', 'test_hook.py'), 'test');
+  return { home, catalog, exe, env: { Path: '' } };
+}
+const read = f => fs.readFileSync(f, 'utf8');
+// Every file and folder under `dir` with when it was last written: equal before and after means nothing was touched.
+const snapshot = dir => fs.readdirSync(dir, { recursive: true }).sort().map(f => `${f} ${fs.statSync(path.join(dir, f)).mtimeMs}`);
+
+test('publishExtras puts real copies of uv, ffmpeg and ffprobe in tools\\bin and the two add-ons in tools\\plugins', () => {
+  const owner = ownerProfile('ex1'), root = path.join(tmp, 'agent-ex1');
+  assert.deepEqual(agentcli.publishExtras({ root, env: owner.env, home: owner.home }), { published: true, errors: [] });
+  const bin = path.join(root, 'tools', 'bin');
+  assert.deepEqual(fs.readdirSync(bin).sort(), ['ffmpeg.exe', 'ffprobe.exe', 'uv.exe'], 'no shims, no gh, no tailscale');
+  assert.equal(read(path.join(bin, 'ffmpeg.exe')), 'real ffmpeg', 'the program, not the scoop shim');
+  assert.equal(read(path.join(bin, 'uv.exe')), 'uv one');
+  const plugins = path.join(root, 'tools', 'plugins');
+  assert.deepEqual(fs.readdirSync(plugins).sort(), ['frontend-design', 'security-guidance']);
+  assert.equal(read(path.join(plugins, 'security-guidance', 'hooks', 'hook.py')), 'hook one');
+  assert.ok(!fs.existsSync(path.join(plugins, 'security-guidance', 'tests')));
+  assert.ok(!fs.existsSync(path.join(plugins, 'security-guidance', 'hooks', '__pycache__')));
+});
+
+test('publishExtras writes nothing when nothing changed, and takes the owner\'s changes when they do', () => {
+  const owner = ownerProfile('ex2'), root = path.join(tmp, 'agent-ex2');
+  const opts = { root, env: owner.env, home: owner.home };
+  agentcli.publishExtras(opts);
+  const before = snapshot(root);
+  // Python writing its cache as the owner uses the add-on is not a change.
+  write(path.join(owner.catalog, 'security-guidance', 'hooks', '__pycache__', 'more.pyc'), 'x');
+  assert.deepEqual(agentcli.publishExtras(opts), { published: false, errors: [] });
+  assert.deepEqual(snapshot(root), before);
+
+  write(owner.exe('ffmpeg'), 'real ffmpeg, updated');
+  write(path.join(owner.catalog, 'security-guidance', 'hooks', 'hook.py'), 'hook two, longer');
+  fs.rmSync(path.join(owner.catalog, 'security-guidance', '.claude-plugin'), { recursive: true });
+  assert.deepEqual(agentcli.publishExtras(opts), { published: true, errors: [] });
+  const plugin = agentcli.pluginDir(root, 'security-guidance');
+  assert.equal(read(path.join(root, 'tools', 'bin', 'ffmpeg.exe')), 'real ffmpeg, updated');
+  assert.equal(read(path.join(plugin, 'hooks', 'hook.py')), 'hook two, longer');
+  assert.ok(!fs.existsSync(path.join(plugin, '.claude-plugin')), 'a file the owner no longer has is gone');
+  assert.deepEqual(fs.readdirSync(path.join(root, 'tools', 'bin')).sort(), ['ffmpeg.exe', 'ffprobe.exe', 'uv.exe'], 'nothing left beside them');
+  assert.deepEqual(fs.readdirSync(path.join(root, 'tools', 'plugins')).sort(), ['frontend-design', 'security-guidance']);
+});
+
+test('a program or add-on the owner lacks is skipped quietly, and a copy already made stays', () => {
+  const root = path.join(tmp, 'agent-ex3'), home = path.join(tmp, 'ex3-empty');
+  assert.deepEqual(agentcli.publishExtras({ root, env: { Path: '' }, home }), { published: false, errors: [] });
+  assert.ok(!fs.existsSync(path.join(root, 'tools')), 'nothing is made for nothing');
+  // A shim whose program was uninstalled, and our own copy on the Path, are not the owner's program.
+  write(path.join(home, 'scoop', 'shims', 'ffmpeg.exe'), 'shim');
+  write(path.join(home, 'scoop', 'shims', 'ffmpeg.shim'), `path = "${path.join(home, 'gone', 'ffmpeg.exe')}"\r\n`);
+  write(path.join(root, 'tools', 'bin', 'uv.exe'), 'ours');
+  assert.equal(agentcli.ownerTool('ffmpeg', { env: { Path: '' }, home, root }), '');
+  assert.equal(agentcli.ownerTool('uv', { env: { Path: path.join(root, 'tools', 'bin') }, home, root }), '');
+  assert.deepEqual(agentcli.publishExtras({ root, env: { Path: path.join(root, 'tools', 'bin') }, home }), { published: false, errors: [] });
+  assert.equal(read(path.join(root, 'tools', 'bin', 'uv.exe')), 'ours');
+});
+
+test('a program an agent is running is still replaced', { skip: process.platform !== 'win32' && 'Windows holds a running exe' }, async () => {
+  const owner = ownerProfile('ex4'), root = path.join(tmp, 'agent-ex4');
+  const uv = path.join(owner.home, '.local', 'bin', 'uv.exe');
+  fs.copyFileSync(process.execPath, uv); // node as the stand-in: a real program that can stay running
+  const opts = { root, env: owner.env, home: owner.home };
+  agentcli.publishExtras(opts);
+  const dest = path.join(root, 'tools', 'bin', 'uv.exe');
+  const child = spawn(dest, ['-e', 'console.log("up"); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  try {
+    await new Promise((done, fail) => { child.stdout.once('data', done); child.once('error', fail); });
+    write(uv, 'uv two');
+    assert.deepEqual(agentcli.publishExtras(opts), { published: true, errors: [] });
+    assert.equal(read(dest), 'uv two');
+  } finally {
+    const ended = new Promise(done => child.once('close', done));
+    child.kill();
+    await ended;
+  }
+  agentcli.publishExtras(opts);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'tools', 'bin')).filter(n => n.startsWith('uv')), ['uv.exe'], 'the old one is cleared once it has ended');
+});
+
+test('once the account is on, the two add-ons are read from the agents\' copy and any other is dropped', () => {
+  const owner = ownerProfile('ex5'), root = path.join(tmp, 'agent-ex5');
+  const on = { agentAccount: 'atelier-agent', agentRoot: root };
+  const args = ['--plugin-dir', path.join(owner.catalog, 'frontend-design'), '--plugin-dir', path.join(owner.catalog, 'code-simplifier'),
+    '--plugin-dir', path.join(owner.catalog, 'security-guidance'), '-p'];
+  assert.deepEqual(agentcli.forAgent(args, {}, { home: owner.home }), args);
+  const [design, guidance] = ['frontend-design', 'security-guidance'].map(n => agentcli.pluginDir(root, n));
+  assert.deepEqual(agentcli.forAgent(args, on, { home: owner.home }), ['--plugin-dir', design, '--plugin-dir', guidance, '-p']);
+  assert.ok(fs.existsSync(path.join(design, '.claude-plugin', 'plugin.json')), 'published on first use');
+});
+
+test('the tick copies programs and add-ons only once the account has its password file', () => {
+  const root = path.join(tmp, 'agent-ex6');
+  agentcli.tickPublish({ agentAccount: 'atelier-agent', agentRoot: root });
+  assert.ok(!fs.existsSync(path.join(root, 'tools', 'plugins')));
+  assert.deepEqual(fs.readdirSync(path.join(root, 'tools', 'bin')).sort(), ['atelier.cmd', 'claude.cmd']);
+});
+
+test('ImageMagick\'s folder goes last on the account\'s Path when it is installed', { skip: process.platform !== 'win32' && 'a Windows Path' }, () => {
+  const programs = path.join(tmp, 'pf');
+  for (const v of ['ImageMagick-7.1.2-Q16', 'ImageMagick-7.1.10-Q16']) write(path.join(programs, v, 'magick.exe'), v);
+  assert.equal(bridge.magickDir({ Path: '', ProgramFiles: programs }), path.join(programs, 'ImageMagick-7.1.10-Q16'), 'the newest');
+  assert.equal(bridge.magickDir({ Path: '', ProgramFiles: path.join(tmp, 'no-such') }), '');
+  // Outside the profile, as Program Files is: anything under it is dropped from the Path.
+  const magick = path.join(path.parse(os.tmpdir()).root, 'ImageMagick-test');
+  const dirs = bridge.agentPath(path.join(tmp, 'x'), { magick }).split(path.delimiter);
+  assert.equal(dirs.at(-1), magick);
+  assert.ok(!bridge.agentPath(path.join(tmp, 'x'), { magick: '' }).includes('ImageMagick'));
 });
 
 test('forAgent points the browser tool\'s settings at the published copy, and leaves them alone when the account is off', () => {

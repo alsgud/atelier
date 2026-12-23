@@ -94,6 +94,11 @@ test('agentEnv is built from an allowlist: no owner variables, no owner Path, ta
   for (const k of ['APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'CLAUDE_CONFIG_DIR']) assert.ok(env[k].startsWith(agentRoot), `${k} is on the agent side`);
 });
 
+test("as the account, uv copies from its cache: a hard link would keep the account's rights and shut the owner out", () => {
+  assert.equal(bridge.agentEnv({}, { root: agentRoot, account: 'atelier-agent' }).UV_LINK_MODE, 'copy');
+  assert.equal(bridge.agentEnv({}, { root: agentRoot, account: '' }).UV_LINK_MODE, undefined, 'unchanged without the account');
+});
+
 test("agentPath drops node or git when they sit under the owner's profile", () => {
   const p = bridge.agentPath(agentRoot, { node: path.join(os.homedir(), 'nvm', 'node.exe'), git: path.join(os.homedir(), 'git', 'cmd') });
   assert.ok(!p.toLowerCase().includes(os.homedir().toLowerCase()), p);
