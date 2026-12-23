@@ -352,8 +352,11 @@ p.dock-msg { margin: 0; }
 .facts.is-money dd { text-align: right; font-variant-numeric: tabular-nums; }
 .skip { position: absolute; left: var(--space-2); top: var(--space-2); z-index: 60; transform: translateY(-200%); }
 .skip:is(:focus-visible, .is-focus) { transform: none; }
-.queue { border-left: var(--border-width) solid var(--border); padding: var(--space-5) var(--space-2) var(--space-8); display: grid; align-content: start; gap: var(--space-6);
-  position: sticky; top: var(--size-topbar); align-self: start; max-height: calc(100vh - var(--size-topbar) - 2 * var(--space-2)); overflow-y: auto; overscroll-behavior: contain; }
+/* One scroll (owner, 23 Dec): the queue is part of the page, never a column that scrolls by itself. */
+.queue { border-left: var(--border-width) solid var(--border); padding: var(--space-5) var(--space-2) var(--space-8); display: grid; align-content: start; gap: var(--space-6); align-self: start; }
+/* The item keeps its own height, so a long queue doesn't stretch it and leave its buttons pinned under empty space.
+   The dock still sticks to the foot of the screen while a long item is being read. */
+@media (min-width: 768px) { .focus { align-self: start; } }
 .queue-section-title { padding: 0 var(--space-3); font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-semibold); }
 .zero { display: grid; gap: var(--space-10); }
 .zero-working { display: grid; gap: var(--space-2); margin: 0 calc(-1 * var(--space-3)); }
@@ -365,13 +368,12 @@ p.dock-msg { margin: 0; }
   .shell-top { display: flex; position: sticky; top: 0; z-index: 10; }
   .shell-main { margin: 0; border: 0; border-radius: 0; box-shadow: none; min-height: 0; }
   .page-head { position: static; border-radius: 0; }
-  .queue { top: var(--size-topbar); max-height: calc(100vh - var(--size-topbar)); }
   .inbox { grid-template-columns: minmax(0, 1fr) 300px; }
   .focus { padding: var(--space-8) var(--space-8) var(--space-6); }
 }
 @media (max-width: 1023px) {
   .inbox { grid-template-columns: minmax(0, 1fr); }
-  .queue { position: static; max-height: none; overflow: visible; border-left: 0; border-top: var(--border-width) solid var(--border); padding: var(--space-6) var(--space-5) var(--space-10); }
+  .queue { border-left: 0; border-top: var(--border-width) solid var(--border); padding: var(--space-6) var(--space-5) var(--space-10); }
 }
 @media (max-width: 767px) {
   .shell { grid-template-rows: auto 1fr auto; }
