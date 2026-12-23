@@ -917,7 +917,7 @@ const Inbox = (() => {
               done: 'Accepted. The change is made.', toast: `Accepted the change for ${a}.`, log: `Accepted a change to how tasks run in ${a}`,
               alt: { done: 'Declined. Nothing changed.', toast: `Declined the change for ${a}.`, log: `Declined a change to how tasks run in ${a}` } } };
         }
-        const diff =(from, to) => `<div class="diff" role="group" aria-label="What changed"><p class="diff-old"><span class="sr-only">Before: </span>${from ? `<code>${esc(from)}</code>` : none}</p><p class="diff-new"><span class="sr-only">Now: </span>${to ? `<code>${esc(to)}</code>` : none}</p></div>`;
+        const diff = (from, to) => `<div class="diff" role="group" aria-label="What changed"><p class="diff-old"><span class="sr-only">Before: </span>${from ? `<code>${esc(from)}</code>` : none}</p><p class="diff-new"><span class="sr-only">Now: </span>${to ? `<code>${esc(to)}</code>` : none}</p></div>`;
         // A role change names the one role in its title; its files are detail, one click away.
         if (q.what === 'role' && q.role) return { ...base, glyph: 'log', kind: 'Who can change what', short: 'change',
           body: () => `<p class="lede">${q.to ? `This decides which files the ${esc(q.role)} may change in ${A}.` : `The ${esc(q.role)} is no longer on ${A}’s team.`} Nothing to decide; undo it with the lead if it’s wrong.</p>
@@ -1041,7 +1041,7 @@ const Inbox = (() => {
         const r = q.round, it = q.item, done = r.items.filter(i => i.status === 'accepted').length;
         const lines = r.items.filter(i => i.status !== 'dropped'); // a line the owner dropped isn't counted
         return { ...base, glyph: 'proof', kind: `Checklist review · round ${r.n}`, short: 'checklist review', todo: 'Try it, then accept it or send it back.',
-          body: () => `<p class="p-quiet" style="margin:0">Line ${lines.findIndex(i => i.id === it.id) + 1} of ${lines.length} ·${done} accepted so far · ${esc(r.goal)}</p>${(it.said || []).length ? `<blockquote class="m-you"><span class="section-label">You already said, ${esc(longAgo(it.said.at(-1).at))}</span>${it.said.map(s => md(s.text)).join('')}<p class="faint" style="margin:0;font-size:var(--text-sm)">If that still holds, accept it.</p></blockquote>` : ''}${it.how ? `<section class="m-how"><h3 class="section-label">How to try it</h3><div class="doc">${md(it.how)}</div></section>` : ''}${askMedia(it)}`,
+          body: () => `<p class="p-quiet" style="margin:0">Line ${lines.findIndex(i => i.id === it.id) + 1} of ${lines.length} · ${done} accepted so far · ${esc(r.goal)}</p>${(it.said || []).length ? `<blockquote class="m-you"><span class="section-label">You already said, ${esc(longAgo(it.said.at(-1).at))}</span>${it.said.map(s => md(s.text)).join('')}<p class="faint" style="margin:0;font-size:var(--text-sm)">If that still holds, accept it.</p></blockquote>` : ''}${it.how ? `<section class="m-how"><h3 class="section-label">How to try it</h3><div class="doc">${md(it.how)}</div></section>` : ''}${askMedia(it)}`,
           dock: { note: 'If you send it back, say what’s wrong', rejectNeedsNote: true, primaryNoNote: true, required: 'Say what’s wrong so the team can fix it.', primary: 'Accept', secondary: 'Send back',
             send: (w, note) => ({ action: 'line-judge', project: a, id: it.id, verdict: w === 'secondary' ? 'back' : 'accept', note }),
             done: 'Accepted.', toast: 'Accepted that line.', log: `Accepted: ${q.title}`,

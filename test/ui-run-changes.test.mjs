@@ -76,6 +76,16 @@ test('a dropped checklist line has its word and is not counted', () => {
   assert.match(text(html), /Dropped three/);
 });
 
+test('a checklist line’s review says which line of the kept ones it is, and how many are accepted', () => {
+  const { item: review } = run(`function item(q) { const a = q.project, base = { title: q.title };
+    switch (q.kind) {
+${piece("      case 'checklist-item': {", '\n      }\n')}
+    } }`, { esc, md: esc, longAgo: () => '', askMedia: () => '' }, 'item');
+  const lines = [{ id: 'C-1', status: 'dropped' }, { id: 'C-2', status: 'ready' }, { id: 'C-3', status: 'open' }];
+  const html = review({ kind: 'checklist-item', project: 'shop', title: 't', round: { n: 2, goal: 'Sell things', items: lines }, item: lines[1] }).body();
+  assert.equal(text(html), 'Line 1 of 2 · 0 accepted so far · Sell things');
+});
+
 test('the sign-in card and Settings say how long a sign-in lasts', () => {
   assert.ok(SRC.includes('It stays signed in until 30 days after you last use it, or 3 days if you only use it on the first day.'));
   assert.ok(SRC.includes('until 30 days after it was last used (3 days if it is only used on its first day).'));
