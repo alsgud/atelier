@@ -103,6 +103,7 @@ textarea.input { min-height: 64px; display: block; }
 /* Why the agents' account switch was refused (Settings): one reason a line, long paths wrap on a phone. */
 .acct-why { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
 .acct-why p { margin: 0; }
+.acct-why p + p:has(b) { margin-top: var(--space-2); }
 .acct-why .field-help { color: var(--text-2); }
 .acct-why b { color: var(--text); font-weight: var(--weight-medium); }
 
