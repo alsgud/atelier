@@ -1,11 +1,13 @@
 // atelier/scripts/repair-agent-tools.mjs, on a throwaway folder with the faults 66uc's tests left in the real one:
 // the repair, the dry run, the refusals, a failed check, a second run, and what it doesn't recognise left alone.
+// Also the old tools\bin\claude.exe the sign-in script left: gone afterwards, so the agents' Path finds claude.cmd,
+// but kept and reported while a program runs from it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-repair-test-'));
@@ -16,6 +18,7 @@ fs.mkdirSync(process.env.ATELIER_HOME, { recursive: true });
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const script = await import(pathToFileURL(path.join(PKG, 'atelier', 'scripts', 'repair-agent-tools.mjs')).href);
+const bridge = await import(pathToFileURL(path.join(PKG, 'lib', 'bridge.mjs')).href);
 const win = { skip: process.platform !== 'win32' && 'Windows only' };
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
@@ -81,34 +84,74 @@ function run(root, more = {}) {
 }
 const has = (root, ...p) => fs.existsSync(path.join(root, 'tools', ...p));
 
+// What `claude` means to an agent. The throwaway root sits under the user folder, which the agents' Path leaves out,
+// so the user folder is somewhere else while the Path is built.
+function agentClaude(root) {
+  const was = process.env.USERPROFILE;
+  process.env.USERPROFILE = path.join(tmp, 'user');
+  try { return bridge.resolveOn('claude', bridge.agentPath(root, { magick: '' })); } finally { process.env.USERPROFILE = was; }
+}
+
 test('the dry run says what it would do and changes nothing', win, () => {
   const root = faulty('dry');
   const before = snapshot(root);
   const { result, out } = run(root, { dryRun: true });
   assert.deepEqual(snapshot(root), before);
-  assert.match(result, /nothing was changed.*remove 17 leftovers/s);
+  assert.match(result, /nothing was changed.*remove 18 leftovers/s);
   assert.match(out, /claude\.cmd starts a stand-in \(8 bytes\)/);
   assert.match(out, /Would remove atelier\\cdf9232/);
+  assert.match(out, /Would remove bin\\claude\.exe: an old copy of claude/);
   assert.match(out, /not recognised: atelier\\my-folder/);
 });
 
 test('it repairs the shortcuts, removes only the known leftovers, and is safe to run twice', win, () => {
   const root = faulty('fix');
   const runsBefore = snapshot(path.join(root, 'runs'));
+  assert.equal(agentClaude(root), path.join(root, 'tools', 'bin', 'claude.exe'), 'before: the old copy wins');
   const { result, out } = run(root);
-  assert.match(result, /^OK\..*Removed 17 leftovers/);
+  assert.match(result, /^OK\..*Removed 18 leftovers/);
+  assert.equal(agentClaude(root), path.join(root, 'tools', 'bin', 'claude.cmd'));
+  assert.equal(has(root, 'bin', 'claude.exe'), false);
   assert.match(out, new RegExp(`atelier\\.cmd starts Atelier 0\\.1\\.0 \\(commit ${HEAD.slice(0, 7)}\\)`));
   assert.match(out, /claude\.cmd prints "v\d+/);
   for (const s of [...FOUR, unmergedThatDay]) assert.equal(has(root, 'atelier', s), false, s);
   for (const id of STANDINS) assert.equal(has(root, 'claude', id), false, id);
   assert.ok(has(root, 'atelier', HEAD, 'bin', 'atelier.mjs'));
-  for (const p of [['atelier', unmergedEarlier], ['atelier', inMain], ['claude', '2000000-1'], ['claude', 'notes', 'keep.txt'], ['atelier', 'my-folder', 'keep.txt'], ['bin', 'claude.exe'], ['signin.ps1']]) assert.ok(has(root, ...p), p.join('/'));
-  for (const u of ['claude\\notes', 'atelier\\my-folder', 'bin\\claude.exe', 'signin.ps1']) assert.ok(out.includes(`not recognised: ${u}`), u);
+  for (const p of [['atelier', unmergedEarlier], ['atelier', inMain], ['claude', '2000000-1'], ['claude', 'notes', 'keep.txt'], ['atelier', 'my-folder', 'keep.txt'], ['signin.ps1']]) assert.ok(has(root, ...p), p.join('/'));
+  for (const u of ['claude\\notes', 'atelier\\my-folder', 'signin.ps1']) assert.ok(out.includes(`not recognised: ${u}`), u);
   assert.deepEqual(snapshot(path.join(root, 'runs')), runsBefore);
 
   const after = snapshot(root);
   assert.match(run(root).result, /^OK\..*Removed 0 leftovers/);
   assert.deepEqual(snapshot(root), after);
+});
+
+test('the old claude.exe is left and reported while the process list shows it running', win, () => {
+  const root = faulty('old-listed');
+  const old = path.join(root, 'tools', 'bin', 'claude.exe');
+  const running = () => ({ account: false, lines: [`${old} "${old}" -p`] });
+  assert.match(run(root, { running, dryRun: true }).out, /In use: bin\\claude\.exe is in use, so a real run would leave it/);
+  const said = [];
+  assert.throws(() => script.repair({ root, repo, claudeSource: claude, running, say: s => said.push(s) }), /not finished: bin\\claude\.exe is in use, so it was left/);
+  assert.ok(fs.existsSync(old));
+  assert.match(said.join('\n'), /In use: bin\\claude\.exe/);
+  assert.equal(has(root, 'claude', STANDINS[0]), false, 'the other leftovers still go');
+  assert.match(run(root).result, /^OK\..*Removed 1 leftovers/);
+});
+
+// A program really running from it, which the process list here doesn't show: Windows' own refusal must be enough.
+test('the old claude.exe is left and reported while a program runs from it', win, async () => {
+  const root = faulty('old-running');
+  const old = path.join(root, 'tools', 'bin', 'claude.exe');
+  fs.copyFileSync(process.execPath, old);
+  const child = spawn(old, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    await new Promise((ok, no) => { child.stdout.once('data', ok); child.once('error', no); });
+    assert.throws(() => run(root), /not finished: bin\\claude\.exe is in use/);
+    assert.ok(fs.existsSync(old));
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) await new Promise(done => { child.once('exit', done); child.kill(); });
+  }
 });
 
 test('a folder a program is running from is kept', win, () => {
@@ -151,6 +194,7 @@ test('it removes nothing when a shortcut does not start, and never publishes a s
   assert.throws(() => run(root, { claudeSource: junk }), /did not start properly.*no leftovers were removed/);
   for (const s of FOUR) assert.ok(has(root, 'atelier', s));
   for (const id of STANDINS) assert.ok(has(root, 'claude', id));
+  assert.ok(has(root, 'bin', 'claude.exe'), 'the old claude.exe stays until claude.cmd is known to work');
 });
 
 test('the command line ends with one RESULT line and a failing exit code', win, t => {

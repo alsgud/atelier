@@ -5,6 +5,8 @@
 // beside them. It publishes Atelier and claude from the owner's main checkout (lib/agentcli.mjs), checks that both
 // shortcuts start the real programs, and only then removes the leftovers it can name. Everything it doesn't
 // recognise is listed and left alone. It changes no folder rights and never leaves tools\.
+// It also removes tools\bin\claude.exe, a copy the sign-in script used to leave there: Windows finds it before
+// claude.cmd, so agents would stay on it and miss every update. Like the rest, only once claude.cmd starts.
 //   node atelier/scripts/repair-agent-tools.mjs [--dry-run]
 //   [--root <folder>] [--repo <folder>]   for trying it on a throwaway copy (--repo only with another --root)
 // Safe to run twice. The last line is always RESULT: ..., and the exit code is 1 when it failed or refused.
@@ -99,10 +101,19 @@ function survey({ root, repo, base, keepSha, keepClaude, lines }) {
   }
 
   for (const d of list(tools)) if (!['atelier', 'bin', 'claude', 'plugins'].includes(d.name)) unknown.push(d.name);
-  for (const d of list(path.join(tools, 'bin'))) if (!BIN_KNOWN.has(d.name)) unknown.push(`bin\\${d.name}`);
+  for (const d of list(path.join(tools, 'bin'))) if (!BIN_KNOWN.has(d.name) && d.name !== 'claude.exe') unknown.push(`bin\\${d.name}`);
   for (const d of list(path.join(tools, 'plugins'))) if (!agentcli.PLUGIN_NAMES.includes(d.name)) unknown.push(`plugins\\${d.name}`);
-  return { remove, keep, unknown };
+  // What the sign-in script used to copy. `running` can't be asked by folder here: the shortcuts sit beside it.
+  const oldCopy = path.join(tools, 'bin', 'claude.exe');
+  let inUse = false;
+  if (fs.existsSync(oldCopy)) {
+    inUse = lines.some(l => l.includes(oldCopy.toLowerCase()));
+    if (!inUse) remove.push({ dir: oldCopy, name: 'bin\\claude.exe', why: 'an old copy of claude, which agents would start instead of the up-to-date one' });
+  }
+  return { remove, keep, unknown, inUse };
 }
+
+const IN_USE = 'bin\\claude.exe is in use, so it was left, and agents would still start that old copy. Close whatever is running from it (or restart the PC), then run this again.';
 
 // Starts a shortcut in tools\bin with a throwaway settings folder, so the check writes nothing anywhere real.
 // Returns the first line it printed; throws unless it exits 0 and that line is what `expect` says.
@@ -163,10 +174,16 @@ export function repair({ root = AGENT_ROOT, repo = mainCheckout(), base = 'main'
   let removed = 0;
   for (const r of found.remove) {
     if (dryRun) { say(`Would remove ${r.name}: ${r.why}.`); continue; }
-    try { fs.rmSync(r.dir, { recursive: true, force: true }); removed++; say(`Removed ${r.name}: ${r.why}.`); } catch (e) { failed.push(r.name); say(`Couldn't remove ${r.name}: ${e.message}`); }
+    try { fs.rmSync(r.dir, { recursive: true, force: true }); removed++; say(`Removed ${r.name}: ${r.why}.`); } catch (e) {
+      // Windows won't delete a program that is running, even one this user can't see in the process list.
+      if (r.name === 'bin\\claude.exe' && ['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) { found.inUse = true; continue; }
+      failed.push(r.name); say(`Couldn't remove ${r.name}: ${e.message}`);
+    }
   }
   for (const k of found.keep) say(`Keeping ${k}.`);
   for (const u of found.unknown) say(`Left alone, not recognised: ${u}`);
+  if (found.inUse) say(dryRun ? `In use: ${IN_USE.replace('so it was left', 'so a real run would leave it and not finish')}` : `In use: ${IN_USE}`);
+  if (found.inUse && !dryRun) throw new Error(`${checked}${removed} leftovers removed, but the repair is not finished: ${IN_USE}${failed.length ? ` Also couldn't remove ${failed.join(', ')}.` : ''}`);
   if (failed.length) throw new Error(`${checked}${removed} leftovers removed, but ${failed.length} couldn't be (${failed.join(', ')}). Run this again in a minute.`);
   if (dryRun) return `dry run, nothing was changed. A real run would repair both shortcuts and remove ${found.remove.length} leftovers.`;
   return `OK. ${checked}Removed ${removed} leftovers; ${found.unknown.length} things not recognised were left alone.`;

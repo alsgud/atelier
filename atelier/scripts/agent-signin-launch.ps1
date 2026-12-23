@@ -4,8 +4,11 @@
 # account's Windows profile, so the sign-in only counts if the window runs with exactly that environment. This
 # script gets the lead's folder ready, opens a console window as the account (check 9 of agent-account-trial.ps1),
 # waits, and says plainly whether the sign-in was saved. Your sign-in file is never read, only looked for.
-# It also puts claude.exe on the agents' Path (tools\bin), and lets the account's git trust <agentRoot>\base\,
-# which only you can write: without that, git refuses to clone from a folder another account owns.
+# It also publishes your claude.exe for the agents the way the scheduler does (lib/agentcli.mjs publishClaude: a copy
+# in tools\claude\, with tools\bin\claude.cmd pointing at it) and starts that copy. It used to put claude.exe itself in
+# tools\bin, where Windows finds it before claude.cmd, so agents would have stayed on that copy and missed every update.
+# It lets the account's git trust <agentRoot>\base\, which only you can write: without that, git refuses to clone from
+# a folder another account owns.
 # Safe to run twice: once signed in and trusted it opens nothing, and a second window is refused.
 #   -DryRun   checks the saved password file, the account, the folder and claude. Changes nothing.
 #   -Report   says whether the sign-in is saved now (if the wait ran out before you finished).
@@ -25,13 +28,13 @@ function Lit([string]$a) { "'" + $a.Replace("'", "''") + "'" }   # a PowerShell 
 # Atelier's own code says where everything is and what environment agents get, so this can't drift from it.
 # The script goes in on stdin: Windows PowerShell 5.1 mangles quotes in arguments to node.
 function Invoke-Node([string]$Code) {
-  $env:SIGNIN_ATELIER = $Atelier; $env:SIGNIN_PROJECT = $Project
+  $env:SIGNIN_ATELIER = $Atelier; $env:SIGNIN_PROJECT = $Project; $env:SIGNIN_CLAUDE = $ClaudeSource
   $head = @'
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 const lib = f => import(pathToFileURL(path.join(process.env.SIGNIN_ATELIER, 'lib', f)).href);
-const home = await lib('home.mjs'), bridge = await lib('bridge.mjs'), agentgit = await lib('agentgit.mjs'), gitx = await lib('git.mjs');
+const home = await lib('home.mjs'), bridge = await lib('bridge.mjs'), agentgit = await lib('agentgit.mjs'), gitx = await lib('git.mjs'), agentcli = await lib('agentcli.mjs');
 const alias = process.env.SIGNIN_PROJECT;
 const file = path.join(home.HOME, 'projects', alias + '.json');
 const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -39,6 +42,11 @@ const repo = meta.repo || home.resolveRepo(alias), base = meta.base || 'main';
 const root = bridge.agentSetup().root;
 const L = agentgit.layout(alias, root);
 const out = o => console.log(JSON.stringify(o));
+const source = process.env.SIGNIN_CLAUDE || agentcli.ownerClaude({ root });
+// The exe claude.cmd starts, '' when nothing is published.
+const published = () => {
+  try { const exe = bridge.unshim(bridge.claudeShimFile(root), root); return fs.existsSync(exe) ? exe : ''; } catch { return ''; }
+};
 
 '@
   $was = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -64,6 +72,7 @@ env.Path = env.Path.split(path.delimiter).map(d => {
 out({
   root, repo, base, bare: L.base, clone: L.repo, lead: L.lead, env,
   claudeOnPath: bridge.resolveOn('claude', env.Path) || '',
+  claudeSource: source, claudePublished: published(),
   gitOnPath: bridge.resolveOn('git', env.Path) || '',
   hasBase: gitx.git(repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + base).ok,
   gitName: gitx.git(repo, 'config', 'user.name').out, gitEmail: gitx.git(repo, 'config', 'user.email').out,
@@ -102,31 +111,19 @@ function Get-CredInfo {
 }
 function Read-Credential { Import-Clixml -LiteralPath $CredFile }
 
-function Find-ClaudeSource {
-  if ($ClaudeSource) { return $ClaudeSource }
-  $c = Get-Command claude.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($c) { return $c.Source }
-  $f = Join-Path $env:USERPROFILE '.local\bin\claude.exe'
-  if (Test-Path -LiteralPath $f) { return $f }
-  return $null
-}
-
-# Your claude.exe lives in your user folder, where the account can't go, so it gets a copy in tools\bin.
-function Copy-Claude([string]$From, [string]$To) {
-  $new = Get-Item -LiteralPath $From
-  if (Test-Path -LiteralPath $To) {
-    $old = Get-Item -LiteralPath $To
-    if ($old.Length -eq $new.Length -and $old.LastWriteTimeUtc -eq $new.LastWriteTimeUtc) { return }
-  }
-  Say 'Copying Claude Code to where the agent account can run it...'
-  Copy-Item -LiteralPath $From -Destination "$To.new" -Force
-  try { Move-Item -LiteralPath "$To.new" -Destination $To -Force }
-  catch { Remove-Item -LiteralPath "$To.new" -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $To)) { throw } }   # in use: keep the copy that is there
+# Your claude.exe lives in your user folder, where the account can't go, so it is published where it can. Nothing is
+# copied when the published copy is already this one. If it can't be copied, a copy published earlier still serves.
+function Publish-Claude {
+  Invoke-Node @'
+let why = '', copied = false;
+try { copied = agentcli.publishClaude({ root, source }).published; } catch (e) { why = e.message; }
+out({ exe: published(), found: !!source, copied, why });
+'@
 }
 
 # The script the new window runs, as the account. Everything is written into it because Windows allows only a
 # short command line when starting a program as another account. It lives in tools\, which the account can't write.
-function New-WindowScript($plan) {
+function New-WindowScript($plan, [string]$ClaudeExe) {
   $vars = ($plan.env.PSObject.Properties | ForEach-Object { "[Environment]::SetEnvironmentVariable($(Lit $_.Name), $(Lit "$($_.Value)"))" }) -join "`r`n"
   $fwd = { param($p) $p.Replace('\', '/') }
   $head = @"
@@ -140,7 +137,7 @@ $vars
 `$Base = $(Lit $plan.base)
 `$GitName = $(Lit "$($plan.gitName)")
 `$GitEmail = $(Lit "$($plan.gitEmail)")
-`$Claude = $(Lit (Join-Path $plan.root 'tools\bin\claude.exe'))
+`$Claude = $(Lit $ClaudeExe)
 `$LockFile = $(Lit (Join-Path $plan.env.TEMP 'signin.lock'))
 
 "@
@@ -236,12 +233,13 @@ function Invoke-DryRun {
   if (Test-Path -LiteralPath (Join-Path $plan.lead '.git')) { Ok "folder: $($plan.lead) is there" }
   else { Note "folder: $($plan.lead) is not there yet. The real run makes it, as the agent account." }
   if (-not $plan.gitOnPath) { Say "FAIL  git is not on the agents' Path"; $bad++ } else { Ok "git on the agents' Path: $($plan.gitOnPath)" }
-  if ($plan.claudeOnPath) { Ok "claude on the agents' Path: $($plan.claudeOnPath)" }
-  else {
-    $from = Find-ClaudeSource
-    if ($from) { Note "claude is not on the agents' Path yet. The real run copies $from into $(Join-Path $plan.root 'tools\bin')." }
-    else { Say "FAIL  claude: Claude Code was not found on this PC"; $bad++ }
-  }
+  $old = Join-Path $plan.root 'tools\bin\claude.exe'
+  if ($plan.claudeOnPath -eq $old) { Note "claude on the agents' Path: $old, an old copy an earlier sign-in left there. It never updates. Repair the agents' tools folder to remove it." }
+  elseif ($plan.claudeOnPath -and $plan.claudePublished) { Ok "claude on the agents' Path: $($plan.claudeOnPath), which starts the published copy $($plan.claudePublished)" }
+  else { Note "claude is not published for the agents yet." }
+  if ($plan.claudeSource) { Note "the real run publishes $($plan.claudeSource) into $(Join-Path $plan.root 'tools\claude') if that copy isn't there yet, and starts it." }
+  elseif ($plan.claudePublished) { Note "Claude Code was not found on this PC, so the real run starts the copy published earlier: $($plan.claudePublished)" }
+  else { Say "FAIL  claude: Claude Code was not found on this PC"; $bad++ }
   $state = Get-State
   Say "Now:  sign-in saved: $(if ($state.signedIn) { 'yes' } else { 'no' }); folder trusted: $(if ($state.trusted) { 'yes' } else { 'no' })"
   Say ''
@@ -264,14 +262,19 @@ function Start-SignIn {
   }
   if (-not $plan.hasBase) { Say "RESULT: $($plan.repo) has no $($plan.base) branch, so nothing was done."; return 2 }
   if (Test-WindowOpen $plan) { Say 'RESULT: a sign-in window is already open. Finish there; nothing new was started.'; return 1 }
-  $from = Find-ClaudeSource
-  if (-not $from) { Say 'RESULT: Claude Code was not found on this PC, so nothing was done.'; return 2 }
-  Copy-Claude $from (Join-Path $toolsBin 'claude.exe')
+  $claude = Publish-Claude
+  if (-not $claude.exe) {
+    if (-not $claude.found) { Say 'RESULT: Claude Code was not found on this PC, so nothing was done.' }
+    else { Say "RESULT: Claude Code could not be copied for the agents, so nothing was done: $($claude.why)" }
+    return 2
+  }
+  if ($claude.copied) { Say 'Copied Claude Code to where the agent account can run it.' }
+  elseif ($claude.why) { Say "Using the copy of Claude Code published earlier, because a new one could not be made: $($claude.why)" }
   $state = Get-State
   if ($state.signedIn -and $state.trusted -and $state.leadReady) { Say 'Already done, so no window was opened.'; return (Write-Result $state) }
   [void](Invoke-Node "out({ refs: agentgit.exportBase({ project: alias, repo, base }, root) });")
   $script = Join-Path $plan.root 'tools\signin.ps1'
-  [IO.File]::WriteAllText($script, (New-WindowScript $plan), (New-Object Text.UTF8Encoding($true)))
+  [IO.File]::WriteAllText($script, (New-WindowScript $plan $claude.exe), (New-Object Text.UTF8Encoding($true)))
   try { $window = Open-AgentWindow $script (Join-Path $plan.root 'tools') (Read-Credential) }
   catch { Say "RESULT: Windows could not open a window as the agent account, so you are not signed in: $($_.Exception.Message)"; return 1 }
   Say 'A window is open as the agent account (look on the taskbar). Sign in there, then type /exit.'

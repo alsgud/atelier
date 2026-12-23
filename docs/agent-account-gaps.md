@@ -72,7 +72,7 @@ Sizes: S is one small change with a test; M touches several files or needs a rea
 ### 3. `uv` is in the owner's user folder (S)
 
 - **Evidence:** "voice-assistant: its setup command, as it is today": `'uv' is not recognized as an internal or external command`. This is what stopped its tasks on 21 Dec.
-- **Fix:** publish a copy of `uv.exe` (66 MB) to `tools\bin`, as is done for `claude.exe`, and refresh it when the owner's changes. `uv` then fetches its own Python. Expect about 1.8 GB of cache on first use.
+- **Fix:** publish a copy of `uv.exe` (66 MB) to `tools\bin`, as the CLI and claude are published, and refresh it when the owner's changes. `uv` then fetches its own Python. Expect about 1.8 GB of cache on first use.
 - **Files:** `lib/agentcli.mjs` (`publish`, which the scheduler already calls), `test/agentcli.test.mjs`.
 - **Needs gap 2 as well.** With `uv` alone, setup hangs instead of failing.
 
