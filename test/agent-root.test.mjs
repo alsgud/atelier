@@ -7,10 +7,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
-import net from 'node:net';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { freePair, started } from './free-pair.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-agentroot-'));
 const home = path.join(root, 'home');
@@ -50,9 +50,6 @@ console.log(JSON.stringify({ type: 'result', result: 'Done.\\nATELIER_STATUS: DO
 `;
 
 let server, base, viewBase, cookie, seen;
-const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
-const portFree = p => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
-const freePair = async () => { for (;;) { const p = await freePort(); if (p < 65535 && await portFree(p + 1)) return p; } };
 
 before(async () => {
   for (const d of ['board', 'runs', 'worktrees', 'lessons', 'foreman']) fs.mkdirSync(path.join(home, d), { recursive: true });
@@ -78,7 +75,7 @@ before(async () => {
   const log = console.log; console.log = () => {}; // the banner is not for test output
   server = dashboard.serve({ port, tailscale: false });
   server.keepAliveTimeout = 120_000;
-  await new Promise(r => server.listening ? r() : server.once('listening', r));
+  await started(server);
   console.log = log;
   const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
   cookie = (r.headers.get('set-cookie') || '').split(';')[0];

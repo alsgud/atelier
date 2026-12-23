@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-cancel-')));
 const HOME = path.join(root, 'home');
@@ -46,7 +46,9 @@ const cancel = id => cards.update(id, { status: 'failed', reason: WHY, pid: '' }
 const stays = id => assert.deepEqual([meta(id).status, meta(id).reason], ['failed', WHY]);
 const typesOf = id => events.read({ sinceMin: 5 }).filter(e => e.id === id).map(e => e.type);
 const lockFile = id => { fs.mkdirSync(runDir(id), { recursive: true }); return path.join(runDir(id), 'runner.lock'); };
-const gonePid = () => Number(spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8', windowsHide: true }).stdout.trim());
+// A number no process has: far past any Windows or Linux hands out. A real ended process's number won't do, as
+// Windows gives it to another process within moments on a busy PC, and then the "dead" holder looks alive.
+const gonePid = () => 2 ** 31 - 4;
 const started = [];
 const run = (afterRead, start = id => { started.push(id); return process.pid; }) => tick({ quiet: true, afterRead, start });
 
@@ -162,15 +164,35 @@ test('a runner never writes over a cancel, a stop or a close made while it works
 }));
 
 // jxby: the dead runner's lock can't be cleared for a few seconds, because another process holds the clearing guard.
+// The runner says on stderr when it first finds the guard held, and the 3 s count from then: counted from the spawn,
+// a slow start on a busy PC could find the guard already gone and have nothing to wait out.
+const REFUSED = path.join(root, 'refused.mjs');
+fs.writeFileSync(REFUSED, `
+import fs from 'node:fs';
+import module from 'node:module';
+const mkdir = fs.mkdirSync;
+let said = false;
+fs.mkdirSync = function (p, ...rest) {
+  try { return mkdir.call(this, p, ...rest); } catch (e) {
+    if (!said && String(p).endsWith('runner.lock.clearing')) { said = true; process.stderr.write('guard held\\n'); }
+    throw e;
+  }
+};
+module.syncBuiltinESMExports();
+`);
+
 test('a new runner waits out a dead runner\'s briefly held lock instead of leaving the task stranded', holdTick(async () => {
   card('held', 'running', { iterations: 1 });
   const lock = lockFile('held');
   fs.writeFileSync(lock, String(gonePid()));
   fs.mkdirSync(`${lock}.clearing`);
-  const child = spawn(process.execPath, [CLI, 'run', 'held'], { env: env({ ATELIER_CLAUDE: path.join(root, 'no-such-claude') }), windowsHide: true, stdio: 'ignore' });
-  setTimeout(() => fs.rmdirSync(`${lock}.clearing`), 3000);
-  await new Promise(r => child.on('close', r));
-  assert.ok(typesOf('held').includes('started'), 'the runner took the lock and started the task');
+  const child = spawn(process.execPath, ['--import', pathToFileURL(REFUSED).href, CLI, 'run', 'held'], { env: env({ ATELIER_CLAUDE: path.join(root, 'no-such-claude') }), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  let err = '', release;
+  child.stderr.on('data', d => { err += d; if (!release && err.includes('guard held')) release = setTimeout(() => fs.rmSync(`${lock}.clearing`, { recursive: true, force: true }), 3000); });
+  const code = await new Promise(r => child.on('close', r));
+  clearTimeout(release);
+  assert.ok(release, `the runner found the clearing guard held (exit ${code})\n${err}`);
+  assert.ok(typesOf('held').includes('started'), `the runner took the lock and started the task (exit ${code})\n${err}`);
 }));
 
 // `land` runs the full tests for minutes, then wrote `done` or a failure reason without looking again.

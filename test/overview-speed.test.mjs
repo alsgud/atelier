@@ -14,10 +14,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
-import net from 'node:net';
 import http from 'node:http';
 import zlib from 'node:zlib';
 import path from 'node:path';
+import { freePair, started } from './free-pair.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ovspeed-'));
 const HOME_DIR = path.join(root, 'home');
@@ -31,7 +31,6 @@ const dashboard = await import('../lib/dashboard.mjs');
 
 const ALIAS = 'speedp';
 let server, port, cookie;
-const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 // A raw GET, so the test sees the bytes on the wire (fetch would quietly gunzip them).
 const get = (p, headers = {}) => new Promise((resolve, reject) => {
   http.get({ host: '127.0.0.1', port, path: p, headers: { cookie, ...headers } }, res => {
@@ -66,11 +65,11 @@ before(async () => {
   decisions.setStatus(ALIAS, id, 'fail', 'runner', 'first try');
   decisions.setStatus(ALIAS, id, 'pass', 'runner', 'second try');
 
-  port = await freePort();
+  port = await freePair();
   const log = console.log; console.log = () => {}; // the banner prints this throwaway home's token
   server = dashboard.serve({ port, tailscale: false });
   server.keepAliveTimeout = 120_000;
-  await new Promise(r => server.listening ? r() : server.once('listening', r));
+  await started(server);
   console.log = log;
   const r = await fetch(`http://127.0.0.1:${port}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
   cookie = (r.headers.get('set-cookie') || '').split(';')[0];
@@ -78,7 +77,7 @@ before(async () => {
 after(async () => {
   await new Promise(r => server ? server.close(r) : r());
   server?.closeAllConnections?.();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 20 }); // rmSync doesn't retry EPERM (see inbox.test.mjs)
 });
 
 test('readPolicy: a copy from the break is answered stale, and a read that asks for the rebuild waits for it', () => {
