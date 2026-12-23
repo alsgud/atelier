@@ -590,6 +590,10 @@ test('project changes are kept as pending proposals for the owner, and nothing a
   refused('lead-eps', { v: 1, kind: 'project-change', change: 'runenv', env: { '1BAD': 'x' } }, /"env" must be/);
   refused('lead-eps', { v: 1, kind: 'project-change', change: 'role-remove', role: 'voice' }, /isn't on eps's team/);
   refused('ep01', { v: 1, kind: 'project-change', change: 'setup', command: 'x' }, /only the lead/);
+  // An empty list in a drop asks for read-only, not "keep the files".
+  ok('lead-eps', { v: 1, kind: 'project-change', change: 'role-add', role: 'frontend', owns: [] });
+  assert.equal(project.pendingRunChanges('eps').find(c => c.role === 'frontend').to, 'read-only');
+  assert.equal(fs.readFileSync(project.file('eps'), 'utf8'), before);
 });
 
 test('screen requests come from a task, audit fixes, overrules and ask replies from the lead, each stamped', () => {

@@ -486,7 +486,9 @@ function readRunChange() {
   if (role) {
     if (!['add', 'remove'].includes(rest[0]) || !more[0]) throw new Error('usage: atelier project role add|remove <alias> <role> [--owns "glob,glob"] [--model id]');
     project.roleTemplate(more[0]); // throws on an unknown role, before anything is sent
-    body = rest[0] === 'add' ? filled({ change: 'role-add', role: more[0], owns: commaList('owns'), model: flagText('model') }) : { change: 'role-remove', role: more[0] };
+    // --owns "" means read-only, so an empty list is sent; only a --owns left out keeps the role's files.
+    const owns = typeof flags.owns === 'string' ? { owns: commaList('owns') } : {};
+    body = rest[0] === 'add' ? { ...filled({ change: 'role-add', role: more[0], model: flagText('model') }), ...owns } : { change: 'role-remove', role: more[0] };
   } else if (sub === 'runenv') {
     const env = {};
     for (const kv of more) { const [k, ...v] = kv.split('='); if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`not a setting: ${kv}`); env[k] = v.join('='); }

@@ -253,3 +253,25 @@ test('the owner\'s own changes apply at once', () => {
   const last = project.runChanges(ALIAS).at(-1);
   assert.deepEqual([last.by, last.seen, last.pending], ['owner', true, undefined]);
 });
+
+test('--owns "" makes a role read-only; leaving --owns out keeps its files', async () => {
+  const owns = role => load().roster.find(x => x.role === role).owns;
+  const asOwner = (...argv) => { const r = run(TERMINAL, {}, ['project', 'role', 'add', ALIAS, ...argv]); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  const had = owns('frontend');
+  assert.ok(had.length, 'the frontend starts with files');
+
+  const before = snapshot();
+  assert.match(asLead('project', 'role', 'add', ALIAS, 'frontend', '--owns', ''), /applies once they accept it/);
+  assert.equal(snapshot(), before);
+  const c = items().find(x => x.role === 'frontend');
+  assert.equal(c.to, 'read-only');
+  assert.match(c.title, /change who owns which files \(the frontend\)/);
+  assert.equal((await decide(c, 'decline')).status, 200);
+
+  asOwner('frontend', '--model', 'sonnet');
+  assert.deepEqual(owns('frontend'), had);
+  assert.match(asOwner('frontend', '--owns', ''), /frontend \[sonnet\] \(read-only\)/);
+  assert.deepEqual(owns('frontend'), []);
+  asOwner('frontend');
+  assert.deepEqual(owns('frontend'), [], 'left out, it stays read-only');
+});

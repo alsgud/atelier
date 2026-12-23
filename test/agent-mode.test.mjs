@@ -256,6 +256,7 @@ test('the rest of the drop rows: gates, criteria, checklist, screen, audit, over
     [['audit', 'alpha', 'fixed', 'F-2', '--note', 'escaped now'], { kind: 'audit-fixed', id: 'F-2', note: 'escaped now' }, /F-2 marked fixed/],
     [['overrule', 'alpha', 'two screens → one screen'], { kind: 'overrule', text: 'two screens → one screen' }, /Logged the overrule/],
     [['project', 'role', 'add', 'alpha', 'designer', '--owns', 'dashboard/**, docs/**'], { kind: 'project-change', change: 'role-add', role: 'designer', owns: ['dashboard/**', 'docs/**'] }, /applies once they accept it/],
+    [['project', 'role', 'add', 'alpha', 'designer', '--owns', ''], { kind: 'project-change', change: 'role-add', role: 'designer', owns: [] }, /applies once they accept it/],
     [['project', 'role', 'remove', 'alpha', 'frontend'], { kind: 'project-change', change: 'role-remove', role: 'frontend' }, /roster change/],
     [['project', 'setup', 'alpha', 'npm', 'ci'], { kind: 'project-change', change: 'setup', command: 'npm ci' }, /setup change/],
     [['project', 'suite', 'alpha', 'node --test test/*.test.mjs'], { kind: 'project-change', change: 'suite', command: 'node --test test/*.test.mjs' }, /suite change/],
