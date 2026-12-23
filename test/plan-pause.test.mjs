@@ -55,7 +55,8 @@ test('the weekly slack is 8 points unless pace.slack says otherwise', () => {
   config({ pace: { ...PACE, slack: 1 } });
   assert.equal(limits.waitUntil(), start + 0.54 * WEEK + 60, 'past 50 + 1: held until the even line catches up');
   config({ pace: { ...PACE, slack: 0 } });
-  assert.equal(limits.waitUntil(), usage(55).start + 0.55 * WEEK + 60);
+  const fresh = usage(55).start;
+  assert.equal(limits.waitUntil(), fresh + 0.55 * WEEK + 60);
   for (const slack of [null, -1, 'one']) {
     config({ pace: { ...PACE, slack } });
     assert.equal(limits.waitUntil(), 0, `slack ${slack} is not a number of points: 8`);
