@@ -4557,7 +4557,11 @@ addEventListener('resize', () => { if ($('toasts')?.firstChild) placeToasts(); }
 // tidied version (stutters, "um"s and "no wait, …" changes of mind taken out). Press the mic again, or Escape,
 // to stop. On a computer the whole dictation is one Ctrl+Z.
 const Mic = (() => {
-  const SR = 16000, PAUSE_MS = 900, MAX_S = 25;
+  // A piece is re-read whole for every guess, so a long one makes both the guesses and the last words slow
+  // (25 s of talk took 1.6-2.6 s to finish, 23 Dec 2026). After LONG_S a breath is enough to end it.
+  // Only a PAUSE_MS pause ends what a "no wait, …" can reach back to: a piece cut at a breath or at MAX_S is
+  // tidied again together with the one it continues (people take a breath just before changing their mind).
+  const SR = 16000, PAUSE_MS = 900, LONG_S = 8, BREATH_MS = 300, MAX_S = 15;
   let cur = null;
   const coarse = matchMedia('(pointer: coarse)');
   const target = s => (s.id && document.getElementById(s.id)) || (s.ta.isConnected ? s.ta : null);
@@ -4600,14 +4604,59 @@ const Mic = (() => {
       b.setAttribute('aria-pressed', String(st !== 'idle'));
       b.setAttribute('aria-label', st === 'idle' ? 'Speak instead of typing' : 'Stop the mic'); b.title = b.getAttribute('aria-label');
     }
+    note(s);
   }
 
-  async function send(pcm, final) {
-    const r = await fetch(`/api/stt${final ? '?final' : ''}`, { method: 'POST', credentials: 'same-origin', headers: { 'X-Atelier': '1', 'Content-Type': 'application/octet-stream' }, body: pcm.buffer });
+  // A line under the box for what the placeholder can't say (it's hidden once the box has text): the model is
+  // still loading, or something went wrong. It used to look like silence either way.
+  function note(s) {
+    const b = btnFor(target(s));
+    if (!b) return;
+    let n = b.nextElementSibling?.classList.contains('mic-note') ? b.nextElementSibling : null;
+    const loading = !s.ready && s.slow && (s.state === 'warming' || s.state === 'finishing');
+    const text = s.state === 'idle' ? '' : s.error || s.trouble || (!loading ? ''
+      : s.state === 'warming' ? 'Still loading speech on your PC. Keep talking, it’s all being recorded.'
+        : 'Still loading speech. Your words will appear when it’s ready.');
+    if (!text) return n?.remove();
+    if (!n) {
+      n = document.createElement('div');
+      n.className = 'mic-note';
+      n.setAttribute('role', 'status');
+      n.style.cssText = 'flex-basis:100%;grid-column:1/-1;margin-top:4px;font-size:13px;line-height:18px;color:var(--text-2)';
+      b.after(n);
+    }
+    if (n.textContent !== text) n.textContent = text;
+  }
+
+  async function call(query, body) {
+    let r;
+    try { r = await fetch(`/api/stt${query}`, { method: 'POST', credentials: 'same-origin', headers: { 'X-Atelier': '1', ...(body && { 'Content-Type': 'application/octet-stream' }) }, body }); }
+    catch { throw new Error('Couldn’t reach your PC. Check the connection, then press the mic again.'); }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.error) throw new Error(j.error || 'Speech to text failed.');
+    if (r.status === 401) throw new Error('You’re signed out. Reload the page and sign in.');
+    if (!r.ok || j.error) throw new Error(j.error || 'Speech to text failed. Press the mic to try again.');
     return j;
   }
+  // before: the words already heard of the sentence this final piece carries on. They travel in front of the sound
+  // (lib/stt.mjs unpacks them): "ATLB", their length in bytes, the words padded to an even length, then the audio.
+  function withWords(pcm, before) {
+    const text = new TextEncoder().encode(before), at = 8 + text.length + (text.length & 1);
+    const out = new Uint8Array(at + pcm.byteLength);
+    out.set([65, 84, 76, 66]); new DataView(out.buffer).setUint32(4, text.length, true); out.set(text, 8);
+    out.set(new Uint8Array(pcm.buffer), at);
+    return out;
+  }
+  const send = (pcm, final, before) => call(final ? '?final' : '', before ? withWords(pcm, before) : pcm.buffer);
+  // Start loading the model as soon as a box is in use, so it is ready by the time the mic is pressed. Only on a
+  // device that has dictated before: the model takes a gigabyte or more while it is loaded.
+  let warmedAt = -Infinity;
+  document.addEventListener('focusin', e => {
+    if (!e.target.matches?.('textarea[data-mic]') || performance.now() - warmedAt < 60000) return;
+    let used; try { used = localStorage.getItem('atelier.mic'); } catch { return; }
+    if (!used || !window.isSecureContext) return;
+    warmedAt = performance.now();
+    call('?warm').catch(() => {}); // the press says what's wrong, if anything is
+  });
   function down(x, rate) {
     const r = rate / SR, n = Math.floor(x.length / r), out = new Int16Array(n);
     for (let i = 0; i < n; i++) {
@@ -4639,15 +4688,25 @@ const Mic = (() => {
     const seg = s.seg;
     if (!seg || s.busy) return;
     s.busy = true; s.lastPartial = performance.now();
-    send(join(seg.chunks)).then(j => { if (!seg.final && j.text) { seg.text = j.text; if (cur === s || s.state === 'finishing') show(s); } }).catch(() => {}).finally(() => { s.busy = false; });
+    send(join(seg.chunks)).then(j => { s.trouble = ''; if (!seg.final && j.text) { seg.text = j.text; if (cur === s || s.state === 'finishing') show(s); } })
+      .catch(e => { s.trouble = e.message; }).finally(() => { s.busy = false; if (cur === s) note(s); });
   }
   function closeSeg(s) {
     const seg = s.seg;
-    s.seg = null; s.silent = 0; s.pre = [];
+    s.seg = null; s.pre = [];
     if (!seg) return;
     const audio = join(seg.chunks); seg.chunks = null;
     if (seg.voiced < 250) { s.segs.splice(s.segs.indexOf(seg), 1); return; } // a click or a cough
-    s.chain = Promise.all([s.chain, s.warm]).then(() => send(audio, true)).then(j => { seg.final = true; seg.text = j.text; show(s); }).catch(e => { seg.final = true; s.error = e.message; });
+    s.chain = Promise.all([s.chain, s.warm]).then(() => {
+      // Read here, not at the cut: the piece before may still have been with the PC then.
+      const prior = seg.cont ? s.carry : null;
+      s.carry = null; // if this piece fails, the next one mustn't replace words it doesn't hold
+      return send(audio, true, prior?.raw).then(j => {
+        if (prior) prior.seg.text = ''; // its words are now in this piece's tidied text
+        s.carry = { seg, raw: [prior?.raw, j.raw].filter(Boolean).join(' ') };
+        seg.final = true; seg.text = j.text; show(s);
+      });
+    }).catch(e => { seg.final = true; s.error = e.message; note(s); });
   }
 
   async function start(ta) {
@@ -4657,38 +4716,42 @@ const Mic = (() => {
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
     catch (e) { return toast(e.name === 'NotAllowedError' ? 'The browser blocked the mic. Allow it for this site, then press the mic again.' : 'No mic found on this device.', { error: true }); }
+    try { localStorage.setItem('atelier.mic', '1'); } catch { /* private mode */ }
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
     const s = {
       ta, id: ta.id, stream, ctx, src, proc, rate: ctx.sampleRate, base: ta.value,
       start: ta.selectionStart ?? ta.value.length, end: ta.selectionEnd ?? ta.value.length,
       placeholder: ta.placeholder, wasReadOnly: ta.readOnly,
-      segs: [], seg: null, pre: [], floor: 0.004, silent: 0, busy: false, lastPartial: 0, ready: false, chain: Promise.resolve(),
+      segs: [], seg: null, pre: [], floor: 0.004, silent: 0, paused: false, carry: null, busy: false, lastPartial: 0, ready: false, chain: Promise.resolve(),
     };
     // Dictating into a box you haven't clicked in: add to the end of what's there.
     if (document.activeElement !== ta) s.start = s.end = ta.value.length;
     s.said = () => s.segs.map(g => g.text).filter(Boolean).join(' ');
     cur = s;
     mark(s, 'warming');
-    s.warm = fetch('/api/stt?warm', { method: 'POST', credentials: 'same-origin', headers: { 'X-Atelier': '1' } })
-      .then(r => r.json()).then(j => { if (j.error) throw new Error(j.error); s.ready = true; if (cur === s) mark(s, 'listening'); });
+    s.warm = call('?warm').then(() => { s.ready = true; if (cur === s) mark(s, 'listening'); else note(s); });
     s.warm.catch(e => { if (cur === s) { toast(e.message, { error: true }); stop(true); } });
+    setTimeout(() => { s.slow = true; note(s); }, 600); // a warm model answers well before this: no flash
     proc.onaudioprocess = e => {
       const x = e.inputBuffer.getChannelData(0), pcm = down(x, s.rate), ms = x.length / s.rate * 1000;
       let sum = 0; for (let i = 0; i < x.length; i += 4) sum += x[i] * x[i];
       const rms = Math.sqrt(sum / (x.length / 4)), speech = rms > Math.max(0.01, s.floor * 3);
       if (!speech) s.floor = s.floor * 0.9 + Math.min(rms, 0.05) * 0.1;
       btnFor(target(s))?.style.setProperty('--lvl', Math.min(1, rms * 14).toFixed(2));
+      // Quiet is counted across the cut between pieces, to tell a breath from a real pause.
+      s.silent = speech ? 0 : s.silent + ms;
+      if (s.silent >= PAUSE_MS) s.paused = true;
       if (!s.seg) {
         s.pre = [...s.pre.slice(-2), pcm];
         if (!speech) return;
-        s.seg = { chunks: s.pre, text: '', final: false, voiced: ms }; s.pre = []; s.silent = 0; s.segs.push(s.seg);
+        s.seg = { chunks: s.pre, text: '', final: false, voiced: ms, cont: !s.paused }; s.pre = []; s.paused = false; s.segs.push(s.seg);
         return;
       }
       s.seg.chunks.push(pcm);
-      if (speech) { s.silent = 0; s.seg.voiced += ms; } else s.silent += ms;
+      if (speech) s.seg.voiced += ms;
       const len = s.seg.chunks.reduce((a, c) => a + c.length, 0) / SR;
-      if (s.silent >= PAUSE_MS || len >= MAX_S) closeSeg(s);
+      if (s.silent >= (len >= LONG_S ? BREATH_MS : PAUSE_MS) || len >= MAX_S) closeSeg(s);
       else if (s.ready && !s.busy && performance.now() - s.lastPartial > 600 && s.seg.voiced > 300) partial(s);
     };
     src.connect(proc); proc.connect(ctx.destination);

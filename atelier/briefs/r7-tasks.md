@@ -67,6 +67,10 @@ Files: bin/atelier.mjs, lib/agentcli.mjs, lib/agent-needs.mjs, lib/owner.mjs, li
    and start tasks with settings it read before (from zrvs's review; confirm with a test; the
    fix may be in lib/tick.mjs). agent-needs must drop its length and Python-folder stops now that zrvs has landed, and
    docs/agent-account-design.md lines 98 and 155 still put TEMP inside home: correct them.
+   From 6yv4 (M-7): the switch-over must publish the tools and add-ons too (agentcli.publishExtras or tickPublish)
+   BEFORE it asks agent-needs, or it refuses over uv and ffmpeg that were never copied: the tick copies them only once
+   the account is on. agent-needs must also stop saying frontend-design and security-guidance are missing (drop that
+   limit for agentcli.PLUGIN_NAMES).
 3. `atelier lead` trusts a saved process number alone, so after a crash or reboot it can say "already running" and start
    nothing. It must check that the process really is that project's lead before refusing.
 

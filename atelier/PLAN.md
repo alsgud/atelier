@@ -64,6 +64,10 @@ Briefs: atelier/briefs/r7-tasks.md. Three slots; the owner's UI fixes (pxjg, f8d
 - The full test run can hang to its 30 min limit (cwm8; once, 22 Dec, not reproduced, cause unproven). Suspect: tests that start the dashboard on a "free" port wait only for 'listening', so a port taken in between waits for ever: agent-root, answers, inbox, owner-path, passkeys, overview-speed. Fix: one shared helper that retries on 'error', plus a per-test time limit.
 - test/restart-leads.test.mjs "old process ended" fails now and then under load (wf8a, 23 Dec; suspect pid reuse or a slow exit).
 - test/agent-root.test.mjs "with agentRoot unset, the dashboard reads..." failed once while landing xg4m (23 Dec): the proof file's view link came back null ("http://127.0.0.1:63737null"). Cause unproven; check it isn't a real missing-link race in lib/dashboard.mjs.
+- test/pace.test.mjs failed twice in a row in s5dq's full-suite check on a busy PC (23 Dec, no failing test named) and passes alone. Each random failure costs a task a whole extra round: worth its own line on "why did the suite fail" (name the file and test in the notes the task gets).
+- test/plan-pause.test.mjs:58 fails when the clock ticks between its two sides (cause proven, 23 Dec, stopped 6jsq landing): it calls waitUntil() and then usage(55) again, whose fresh start is a second later. Fix: `const { start } = usage(55)` first, as line 54 does.
+- When the check fails after merging the latest main, mergeAndPush (lib/runner.mjs:526) points at last-check.txt but never writes that output there, so nobody can see which test failed (6jsq, 23 Dec).
+- Rounds lost to an internet or API outage count against a task's rounds (s5dq lost 2, 6jsq 2, 23 Dec): wait for the connection instead.
 - From 5dwp: dashboard wording and the "Only problems" filter for the new land-failed event; NEEDS_LEAD in lib/tick.mjs doesn't list it.
 - A blocked model is described as "out until it resets" in lib/runner.mjs:632 and lib/metrics.mjs:95: say blocked (8t8a, wording only).
 - F-39, and the out-of-date header in test/team-model.test.mjs.
