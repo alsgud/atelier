@@ -18,7 +18,8 @@
 # The bridge starts lib/agent-relay.mjs, and that starts the program: Windows refuses a command line over 1,024
 # characters for another account, and a lead's is three times that (docs/agent-account-gaps.md, gap 1).
 # The environment is exactly the header's env: the owner's own variables are cleared first, never inherited. As the
-# account, the relay then moves TEMP, TMP and UV_CACHE_DIR into the account's own profile (gap 2).
+# account, the relay then moves TEMP, TMP, UV_CACHE_DIR and SECURITY_WARNINGS_STATE_DIR into the account's own
+# profile (gap 2).
 # Bridge failures go to stderr as one plain line starting "atelier bridge:" and exit 70.
 $ErrorActionPreference = 'Stop'
 

@@ -470,3 +470,70 @@ test('a real setup needs the owner: a shell with no terminal, or an agent, is re
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+// A stand-in for a full Python install: what must be copied, and what must not (the owner's own packages, tests).
+function fakePython(dir, minor = 14, dll = 'dll one') {
+  for (const [f, t] of [['python.exe', 'python'], [`python3${minor}.dll`, dll], ['python3.dll', 'stable abi'], ['NEWS.txt', 'news'],
+    ['DLLs/_ssl.pyd', 'ssl'], ['Lib/os.py', 'os'], ['Lib/venv/__init__.py', 'venv'], ['Lib/ensurepip/_bundled/pip.whl', 'pip'],
+    ['Lib/site-packages/owners/secret.py', 'private'], ['Lib/test/test_os.py', 'test'], ['Scripts/pip.exe', 'pip'], ['Doc/x.html', 'doc']]) write(path.join(dir, f), t);
+  return dir;
+}
+
+test("the newest full Python the owner has is found, and a venv, an old one or a Store alias isn't one", () => {
+  const home = path.join(tmp, 'py1'), root = path.join(tmp, 'agent-py1');
+  const env = { Path: '' };
+  assert.equal(agentcli.ownerPython({ env, home, root }), '');
+  const uv = fakePython(path.join(home, 'AppData', 'Roaming', 'uv', 'python', 'cpython-3.12.13-windows-x86_64-none'), 12);
+  assert.equal(agentcli.ownerPython({ env, home, root }), uv);
+  fakePython(path.join(home, 'AppData', 'Local', 'Programs', 'Python', 'Python39'), 9);
+  write(path.join(home, 'venv', 'python.exe'), 'venv');
+  write(path.join(home, 'alias', 'python.exe'), '');
+  assert.equal(agentcli.ownerPython({ env: { Path: [path.join(home, 'venv'), path.join(home, 'alias')].join(path.delimiter) }, home, root }), uv);
+  const core = fakePython(path.join(home, 'AppData', 'Local', 'Python', 'pythoncore-3.14-64'));
+  assert.equal(agentcli.ownerPython({ env, home, root }), core);
+});
+
+test('publishExtras copies the interpreter and standard library only, once, and again when the owner updates it', () => {
+  const home = path.join(tmp, 'py2'), root = path.join(tmp, 'agent-py2');
+  const source = fakePython(path.join(home, 'AppData', 'Local', 'Python', 'pythoncore-3.14-64'));
+  const opts = { root, env: { Path: '' }, home };
+  assert.deepEqual(agentcli.publishExtras(opts), { published: true, errors: [] });
+  const first = bridge.pythonDir(root);
+  const files = fs.readdirSync(first, { recursive: true }).map(f => f.replace(/\\/g, '/')).filter(f => fs.statSync(path.join(first, f)).isFile()).sort();
+  assert.deepEqual(files, ['DLLs/_ssl.pyd', 'Lib/ensurepip/_bundled/pip.whl', 'Lib/os.py', 'Lib/venv/__init__.py', 'published.json', 'python.exe', 'python3.dll', 'python314.dll']);
+  assert.ok(fs.existsSync(path.join(first, 'Lib', 'site-packages')), 'empty, but there');
+  const before = snapshot(root);
+  assert.deepEqual(agentcli.publishExtras(opts), { published: false, errors: [] });
+  assert.deepEqual(snapshot(root), before);
+
+  write(path.join(source, 'python314.dll'), 'dll two, longer');
+  assert.deepEqual(agentcli.publishExtras(opts), { published: true, errors: [] });
+  const second = bridge.pythonDir(root);
+  assert.notEqual(second, first);
+  assert.ok(fs.existsSync(path.join(first, 'python.exe')), 'a hook still running from the old copy keeps it');
+  write(path.join(source, 'python314.dll'), 'the third dll, longer again');
+  agentcli.publishExtras(opts);
+  assert.equal(agentcli.prunePython({ root, keep: 2, now: Date.now() + 86_400_000 }).length, 1);
+  assert.ok(!fs.existsSync(first) && fs.existsSync(second) && fs.existsSync(bridge.pythonDir(root)));
+});
+
+test('only the account gets the Python copy, last on its Path, and uv still fetches its own', () => {
+  const home = path.join(tmp, 'py3'), root = path.join(tmp, 'agent-py3');
+  agentcli.publishExtras({ root, env: { Path: '' }, home });
+  assert.equal(bridge.agentEnv({}, { root, account: 'atelier-agent' }).UV_PYTHON_PREFERENCE, undefined, 'no copy, nothing changes');
+  agentcli.publishPython({ root, source: fakePython(path.join(home, 'py')) });
+  const python = bridge.pythonDir(root);
+  // This root is under the profile, which agentPath drops, so the order is checked with a folder outside it.
+  const outside = path.join(path.parse(os.tmpdir()).root, 'python-test');
+  assert.equal(bridge.agentPath(path.join(tmp, 'x'), { magick: '', python: outside }).split(path.delimiter).at(-1), outside);
+  assert.equal(bridge.agentEnv({}, { root, account: 'atelier-agent' }).UV_PYTHON_PREFERENCE, 'only-managed');
+  assert.equal(bridge.agentEnv({ UV_PYTHON_PREFERENCE: 'system' }, { root, account: 'atelier-agent' }).UV_PYTHON_PREFERENCE, 'system', "a project's own setting wins");
+  assert.equal(bridge.agentEnv({}, { root, account: '' }).UV_PYTHON_PREFERENCE, undefined);
+  assert.ok(python.startsWith(path.join(root, 'tools', 'python')));
+});
+
+test("the security add-on's folder is in the account's own profile, where Python can make its private folders", async () => {
+  const { accountFolders } = await import('../lib/agent-relay.mjs');
+  const profile = path.join(tmp, 'profile');
+  assert.ok(accountFolders(profile).SECURITY_WARNINGS_STATE_DIR.startsWith(path.join(profile, 'AppData', 'Local')));
+});
