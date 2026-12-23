@@ -118,8 +118,7 @@ exit (Start-SignIn)
   const lead = path.join(f.root, 'clones', 'proj', 'lead');
   assert.ok(fs.existsSync(path.join(lead, '.git')), first.all);
   assert.match(fs.readFileSync(path.join(f.root, 'home', '.gitconfig'), 'utf8'), /base\/\*/);
-  assert.ok(fs.existsSync(path.join(f.root, 'tools', 'bin', 'claude.cmd')));
-  assert.ok(!fs.existsSync(path.join(f.root, 'tools', 'bin', 'claude.exe')));
+  assert.ok(fs.existsSync(path.join(f.root, 'tools', 'bin', 'claude.exe')));
 
   const again = run();
   assert.equal(again.status, 0, again.all);
