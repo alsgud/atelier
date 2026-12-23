@@ -77,6 +77,26 @@ Files: bin/atelier.mjs, lib/agentcli.mjs, lib/agent-needs.mjs, lib/owner.mjs, li
 3. `atelier lead` trusts a saved process number alone, so after a crash or reboot it can say "already running" and start
    nothing. It must check that the process really is that project's lead before refusing.
 
+### C-38b-5 Read-only copies: AI models and Tuesday's artwork (gap 7, owner's answer A-79), after 4mf8 and 66uc
+Files: lib/agent-shares.mjs (new), lib/agentcli.mjs, lib/bridge.mjs, lib/agent-needs.mjs, lib/owner.mjs, the design doc,
+tests. The owner's answer: read-only copies of (a) only the AI models voice-assistant's tests use, up to 4 GB, and (b)
+Documents\tuesday-assets for tuesday-opt-visual. Never .tuesday, .mem0, OBSIDIAN_API_KEY or any sign-in: agents go without.
+1. Copy both under the account's tools folder, readable but not writable by the account, with no change to the rights of
+   any existing folder. Refresh when the owner's change; when nothing changed it must cost next to nothing, and a large
+   copy must never hold up the scheduler. An interrupted copy is never used as if whole. Check free disk space first.
+2. Point agent runs at them: HF_HOME and TORCH_HOME for the models (a library that must write lock files beside a model
+   is the known risk: try one real model test), and whatever tuesday-opt-visual's code uses to find its artwork. If it
+   has a fixed path inside the owner's folder, don't edit that project: write down the one-line change it needs.
+3. What is shared is a fixed list in code. No agent, project setting or drop file can add to it. Links or junctions
+   inside a shared folder that lead outside it are not followed.
+4. agent-needs stops naming these two as missing once they would be copied, and says plainly that the Obsidian key and
+   the owner's own data are left out on purpose. That is a note, not a reason to refuse the switch.
+NOTHING OF THE OWNER'S IS COPIED YET: the real copy may start only as part of the owner switching the account on. Build
+and prove it with made-up artwork files and one public model downloaded to a throwaway folder; delete both afterwards.
+Do not open or list what is inside Documents\tuesday-assets beyond its total size.
+Proof as the account: it reads a sample of each, is refused when it tries to write, change or delete one, and one real
+model test passes from the read-only copy.
+
 ## C-40 A cancelled task stays cancelled; a waiting task waits
 1. tebf ran again after a cancel. Likely: tick() reads all cards, then acts minutes later on that old list.
    resumeDeadOnce, extendOnce, the waits_on pass, the daily-budget pass and the "running" write after spawn all save a

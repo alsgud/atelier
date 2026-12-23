@@ -73,3 +73,6 @@ _2026-12-19 · A-38, owner 2026-12-20: Both, in stages_
 
 ## R-24: Build work that has started is not cancelled: the lead salvages it, re-scopes it or lands what is good. Leads stay on the smart model, but choose the cheapest model that can do each small task or sub-agent themselves. A 3-day Sonnet lead trial runs on one quiet project.
 _2026-12-21 · A-68, owner 22 Dec_
+
+## R-25: What agents may have under their own Windows account: (1) never the owner's Obsidian key; (2) never Tuesday's memories of the owner or her saved sign-in (.tuesday, .mem0): agents test with made-up samples; (3) a read-only copy of Tuesday's artwork (Documents/tuesday-assets); (4) about 2 GB for the voice project's software and up to 4 GB for only the AI models its tests use. Nothing of the owner's is copied until the owner separately approves switching the account on.
+_2026-12-23 · A-79, owner 23 Dec 2026: All four are fine: as suggestion_
