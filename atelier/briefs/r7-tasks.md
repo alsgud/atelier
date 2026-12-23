@@ -95,6 +95,9 @@ Documents\tuesday-assets for tuesday-opt-visual. Never .tuesday, .mem0, OBSIDIAN
    owner's newest Python (standard library only) in tools\python\<id>, last on the account's Path, with the add-on's
    state in the account's own profile; only the newest two copies are kept, so a `python -m venv` made on an older one
    must be made again (uv projects are unaffected). Check it against the code as landed.
+6. From 4mf8 (request jbhr): PYTHON_FIX in lib/agent-needs.mjs says to install Python for all users with its launcher. The
+   account now gets a copy of the owner's own Python, a per-user one included, so say "Install Python 3.10 or newer from
+   python.org." Correct the comments beside it that say 4mf8 is still to come, and call agentcli.ownerPython directly.
 NOTHING OF THE OWNER'S IS COPIED YET: the real copy may start only as part of the owner switching the account on. Build
 and prove it with made-up artwork files and one public model downloaded to a throwaway folder; delete both afterwards.
 Do not open or list what is inside Documents\tuesday-assets beyond its total size.
