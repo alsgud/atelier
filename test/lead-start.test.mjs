@@ -19,7 +19,7 @@ fs.mkdirSync(path.join(home, 'board'), { recursive: true });
 fs.mkdirSync(path.join(agentRoot, 'home', 'temp'), { recursive: true });
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ agentRoot }));
 const project = await import('../lib/project.mjs');
-const { isLeadProcess } = await import('../lib/reap.mjs');
+const { isLeadProcess } = await import('../lib/tick.mjs');
 const { leadSettings } = await import('../lib/agentcli.mjs');
 
 // Stand-ins for other programs: each only stays alive.

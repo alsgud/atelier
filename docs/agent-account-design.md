@@ -138,7 +138,7 @@ The runner's own files move apart from the agent's. Today one run folder mixes b
 
 Running it again repairs the rights. `atelier setup agent-account --remove` undoes it.
 
-**The switch-over.** Turning the account on first publishes the agents' copies (Atelier, Claude, the tools and add-ons), then asks `lib/agent-needs.mjs` about every open project and refuses, with its sentences, if one would break. A warning that doesn't stop anything (no Python for the security add-on) is shown in Settings before the switch. Turning it off always works.
+**The switch-over.** Turning the account on first publishes the agents' copies (Atelier, Claude, the tools and add-ons), then asks `lib/agent-needs.mjs` about every open project and refuses, with its sentences, if one would break. A warning that doesn't stop anything (no Python for the security add-on) is written to the activity log when the switch is made. Showing it in Settings before the switch (`switchWarnings` in `lib/agent-needs.mjs`) is not built yet. Turning it off always works.
 
 ## 4. Agent-owned clones, and how work moves
 

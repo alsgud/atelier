@@ -282,20 +282,6 @@ test('a project that would break refuses the switch with its sentences and chang
   dropProjects();
 });
 
-test('Settings warns before the switch when agents would have no Python for the security add-on', asOwnerOnly, () => {
-  freshAgent(); dropProjects();
-  projectFile('guarded', {});
-  const was = process.env.ProgramFiles, sys = process.env.SystemRoot;
-  process.env.ProgramFiles = path.join(root, 'no-programs');
-  process.env.SystemRoot = path.join(root, 'no-windows');
-  try {
-    assert.match(dash.agentAccountState().warnings[0], /lose their security warnings/);
-    cfg({ agentAccount: 'atelier-agent' });
-    assert.equal(dash.agentAccountState().warnings, undefined);
-  } finally { process.env.ProgramFiles = was; process.env.SystemRoot = sys; }
-  dropProjects();
-});
-
 // The scheduler and the switch: a copy from before the relay refuses every start, so nothing starts before the publish.
 const { tick } = await lib('tick.mjs');
 const cards = await lib('card.mjs');

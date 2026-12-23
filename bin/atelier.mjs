@@ -8,7 +8,7 @@ import * as cards from '../lib/card.mjs';
 import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
 import * as gitx from '../lib/git.mjs';
-import { tick } from '../lib/tick.mjs';
+import { tick, isLeadProcess } from '../lib/tick.mjs';
 import { run, alive, atelierEnv, spawnDetached, runCheck, runEnv, runnerPid, stopRunner, recordAnswer } from '../lib/runner.mjs';
 import * as budget from '../lib/budget.mjs';
 import * as toolkit from '../lib/toolkit.mjs';
@@ -33,7 +33,6 @@ import * as agentgit from '../lib/agentgit.mjs';
 import * as agentcli from '../lib/agentcli.mjs';
 import { spawnAgent } from '../lib/bridge.mjs';
 import { settled } from '../lib/lead-activity.mjs';
-import { isLeadProcess } from '../lib/reap.mjs';
 
 const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for Claude Code
 
@@ -1922,7 +1921,7 @@ function lead(alias) {
   const starting = /^starting (\d+)$/.exec(held);
   const opener = process.env.ATELIER_LEAD_OPENED === alias; // the hidden console this process's opener started
   if (starting && !opener && Date.now() - Number(starting[1]) < 30_000) return console.log(`the ${alias} lead is already starting`);
-  // The number is only believed when that process still is this project's lead (reap.isLeadProcess).
+  // The number is only believed when that process still is this project's lead (tick.isLeadProcess).
   if (!starting && Number(held) && Number(held) !== process.pid && alive(Number(held)) && isLeadProcess(alias, Number(held))) return console.log(`the ${alias} lead is already running (pid ${held})`);
   if (!asAgent && needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
     // The new console takes a few seconds to start its loop; hold the slot meanwhile so nothing else opens one.
