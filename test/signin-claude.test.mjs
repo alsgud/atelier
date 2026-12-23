@@ -43,7 +43,8 @@ test.before(() => {
 function fixture(name) {
   const dir = path.join(shared, name);
   const home = path.join(dir, 'owner'), root = path.join(dir, 'agent'), repo = path.join(dir, 'repo'), user = path.join(dir, 'user');
-  for (const d of [path.join(home, 'projects'), repo, user, ...['tools/bin', 'base', 'clones', 'home/claude', 'home/temp'].map(p => path.join(root, p))]) fs.mkdirSync(d, { recursive: true });
+  // With no AppData\Local in the stand-in, PowerShell writes its module cache into whatever folder it started in.
+  for (const d of [path.join(home, 'projects'), repo, path.join(user, 'AppData', 'Local'), path.join(user, 'AppData', 'Roaming'), ...['tools/bin', 'base', 'clones', 'home/claude', 'home/temp'].map(p => path.join(root, p))]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ agentRoot: root }));
   fs.writeFileSync(path.join(home, 'projects', 'proj.json'), JSON.stringify({ alias: 'proj', repo }));
   fs.writeFileSync(path.join(home, 'agent-account.xml'), `<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj RefId="0"><Props><S N="UserName">${os.userInfo().username}</S><SS N="Password">00</SS></Props></Obj></Objs>`);
@@ -71,11 +72,11 @@ function Open-AgentWindow([string]$Script, [string]$WorkDir, $Cred) {
 }
 exit (Start-SignIn)
 `);
-  const r = spawnSync('powershell.exe', [...PS, '-File', harness], { env: f.env, encoding: 'utf8', timeout: 150_000, windowsHide: true });
+  const r = spawnSync('powershell.exe', [...PS, '-File', harness], { cwd: f.dir, env: f.env, encoding: 'utf8', timeout: 150_000, windowsHide: true });
   return { ...r, all: `${r.stdout}${r.stderr}\n${fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''}` };
 }
 
-const dryRun = (f, ...more) => spawnSync('powershell.exe', [...PS, '-File', SCRIPT, '-DryRun', '-Atelier', PKG, '-Project', 'proj', ...more], { env: f.env, encoding: 'utf8', timeout: 150_000, windowsHide: true });
+const dryRun = (f, ...more) => spawnSync('powershell.exe', [...PS, '-File', SCRIPT, '-DryRun', '-Atelier', PKG, '-Project', 'proj', ...more], { cwd: f.dir, env: f.env, encoding: 'utf8', timeout: 150_000, windowsHide: true });
 
 function agentClaude(f) {
   const was = process.env.USERPROFILE;
@@ -131,7 +132,7 @@ test('a sign-in run with no claude anywhere it can copy says so and stops', win,
 test('the dry run says which claude the agents have, and changes nothing', win, () => {
   const f = fixture('dry');
   const check = () => {
-    // Not the stand-in user folder: Windows PowerShell makes itself an AppData in it.
+    // Not the stand-in user folder: Windows PowerShell keeps its own cache in it.
     const all = () => ['agent', 'owner', 'repo'].map(d => snapshot(path.join(f.dir, d)));
     const before = all();
     const r = dryRun(f, '-ClaudeSource', fake);
