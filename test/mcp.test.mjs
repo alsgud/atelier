@@ -251,21 +251,38 @@ test('handshake, tool list, and each tool answers in plain words with the dashbo
 // ---------- speed ----------
 // Speaks to lib/mcp.mjs directly, as docs/mcp.md says to start it.
 
-// The limit is about the server, but a busy PC can stretch any one start past it (3019 ms seen with the whole suite
-// running). So a few fresh servers are tried and one has to make it: a server that is slow itself fails every time.
-test('the first status answer after start is under 3 s, asked at once', async () => {
-  const took = [];
-  while (took.length < 5 && !took.some(ms => ms < 3000)) {
+// The limit is about the server, but a busy PC stretches every process start (3.1 to 4.2 s seen with the whole suite
+// running, 0.6 s alone). So plain `node -e 0` starts are timed while the server works (about 55 ms on a quiet PC),
+// and what load adds to one is allowed for five times over: the answer waits on the server's own start and a few git
+// reads. Added, not multiplied: a plain start stretches far more than the whole answer does (6 times against 1.5 with
+// the suite running), so multiplying would let almost anything pass. A server that is slow itself still fails, since
+// it doesn't slow node's start. A few fresh servers are tried, as load jumps.
+const QUIET_NODE_MS = 70, STARTS = 5;
+const nodeStart = () => new Promise((done, fail) => {
+  const t0 = performance.now();
+  spawn(process.execPath, ['-e', '0'], { windowsHide: true, stdio: 'ignore' }).on('error', fail).on('close', () => done(performance.now() - t0));
+});
+
+test('the first status answer after start is under 3 s, asked at once', async t => {
+  const tries = [];
+  while (tries.length < 5 && !tries.some(x => x.ok)) {
+    let answered = false;
     const t0 = performance.now();
     const c = client({ direct: true });
+    const plain = (async () => { const ms = []; do ms.push(await nodeStart()); while (!answered); return ms.sort((a, b) => a - b)[ms.length >> 1]; })();
     try {
       await handshake(c);
       const s = await c.call('status', {});
-      took.push(Math.round(performance.now() - t0));
+      const took = performance.now() - t0;
+      answered = true;
+      const node = await plain, limit = 3000 + STARTS * Math.max(0, node - QUIET_NODE_MS);
+      tries.push({ ok: took < limit, said: `${Math.round(took)} ms (limit ${Math.round(limit)}, plain node start ${Math.round(node)})` });
       assert.match(s.content[0].text, /1 task working: "Wire the bell"/);
-    } finally { assert.equal(await c.close(), 0); }
+    } finally { answered = true; assert.equal(await c.close(), 0); }
   }
-  assert.ok(took.some(ms => ms < 3000), `start, handshake and first status took ${took.join(', ')} ms`);
+  const said = `start, handshake and first status took ${tries.map(x => x.said).join('; ')}`;
+  t.diagnostic(said);
+  assert.ok(tries.some(x => x.ok), said);
 });
 
 test('the status is read right after the handshake, and not kept longer than the dashboard keeps its own', async () => {
