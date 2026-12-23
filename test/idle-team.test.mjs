@@ -66,6 +66,108 @@ test('the lead is told after a while, then the owner sees it, and the button wak
   idle.pass();
 });
 
+// A wait the owner agreed to (23 Dec: the lead was woken every 13 minutes over it). Its own project, so the
+// cards and asks of the other tests don't come into it.
+const H = 'holdtest', hdir = path.join(process.env.ATELIER_HOME, 'projects', H);
+fs.mkdirSync(hdir, { recursive: true });
+fs.writeFileSync(path.join(process.env.ATELIER_HOME, 'projects', `${H}.json`), JSON.stringify({ alias: H, roster: [], gates: {} }));
+fs.writeFileSync(path.join(hdir, 'lead.wanted'), '');
+fs.writeFileSync(path.join(hdir, 'lead.pid'), String(process.pid));
+const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
+const lines = (...items) => fs.writeFileSync(path.join(hdir, 'checklist.json'), JSON.stringify([{ n: 1, goal: 'Ship', status: 'active', items }]));
+const line = (id, status = 'open', extra = {}) => ({ id, text: id, status, ...extra });
+const BODY = 'A body long enough to pass the rule that every item explains itself to the owner in full, standing alone.';
+const askOwner = (kind = 'question') => asks.ask(H, { kind, title: 'Wait a while?', body: kind === 'update' ? '' : BODY, todo: 'Say', separate: true });
+const agreed = () => { const a = askOwner(); asks.answer(H, a.id, { text: 'Wait' }); return a.id; };
+const roundWhy = () => (idle.reasons(H) || []).some(w => w.id === 'round-1');
+
+test('a hold keeps the team quiet, also after the lead has been busy and idle again, until the date', t => {
+  lines(line('C-1'), line('C-2', 'sent-back', { judgedAt: '2026-01-01T00:00:00Z' }));
+  assert.ok(roundWhy());
+  const until = day(3);
+  idle.hold(H, { until, ask: agreed() });
+  assert.equal(idle.reasons(H), null);
+  // The lead takes a turn (which clears the idle clock), then goes idle again.
+  const record = path.join(root, 'holdlead.jsonl');
+  fs.writeFileSync(record, JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: 'news' } }) + '\n');
+  fs.writeFileSync(path.join(hdir, 'lead-transcript.txt'), record);
+  assert.equal(leadNow.forProject(H)?.busy, true, 'the stand-in lead is mid-turn');
+  idle.pass();
+  fs.rmSync(path.join(hdir, 'lead-transcript.txt'));
+  idle.pass();
+  assert.equal(idle.reasons(H), null);
+  assert.equal(fs.existsSync(path.join(hdir, 'idle.json')), false, 'no idle clock, so no nudge later');
+
+  const [y, m, d] = until.split('-').map(Number);
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(y, m - 1, d).getTime() - 1000 });
+  assert.equal(idle.reasons(H), null, 'the last second before the date');
+  t.mock.timers.setTime(new Date(y, m - 1, d).getTime());
+  assert.ok(roundWhy(), 'back at the start of the date, without anyone clearing it');
+});
+
+test('a new line or a line sent back since is reported; other reasons are never hidden', () => {
+  const back = line('C-2', 'sent-back', { judgedAt: '2026-01-01T00:00:00Z' });
+  lines(line('C-1'), back);
+  idle.hold(H, { until: day(2), ask: agreed() });
+  lines(line('C-1'));
+  assert.equal(idle.reasons(H), null, 'fewer lines than were held is still covered');
+  lines(line('C-1'), back, line('C-3'));
+  assert.ok(roundWhy(), 'a new line');
+  lines(line('C-1', 'sent-back', { judgedAt: '2026-01-02T00:00:00Z' }), back);
+  assert.ok(roundWhy(), 'sent back since');
+  lines(line('C-1'), { ...back, judgedAt: '2026-01-02T00:00:00Z' });
+  assert.ok(roundWhy(), 'sent back a second time');
+
+  lines(line('C-1'), back);
+  for (const [id, status] of [['h1', 'paused'], ['h2', 'stalled'], ['h3', 'requested']]) {
+    cards.save({ meta: { id, title: `Task ${id}`, project: H, status, created: new Date().toISOString() }, body: '' });
+    assert.deepEqual(idle.reasons(H).map(w => w.id), [id]);
+    cards.update(id, { status: 'done' });
+  }
+  fs.writeFileSync(path.join(hdir, 'checklist.json'), '[]');
+  assert.deepEqual(idle.reasons(H).map(w => w.id), ['no-round']);
+});
+
+test('release ends a hold, and a damaged file means none', () => {
+  lines(line('C-1'));
+  const ask = agreed();
+  idle.hold(H, { until: day(2), ask });
+  assert.match(idle.describe(H), new RegExp(`until the start of ${day(2)}.*${ask}.*C-1`));
+  assert.equal(idle.release(H), true);
+  assert.ok(roundWhy());
+  assert.match(idle.describe(H), /nothing is held/);
+  for (const bad of ['{ half', 'null', '{"until":"2999-01-01","round":1}']) {
+    fs.writeFileSync(path.join(hdir, 'idle-hold.json'), bad);
+    assert.ok(roundWhy(), bad);
+  }
+});
+
+test('a hold is refused in plain words', () => {
+  lines(line('C-1'));
+  fs.rmSync(path.join(hdir, 'idle-hold.json'), { force: true });
+  const ask = agreed();
+  const refused = (opts, why) => assert.throws(() => idle.hold(H, { until: day(2), ask, ...opts }), why);
+  refused({ ask: 'A-999' }, /there's no message A-999/);
+  refused({ ask: '' }, /--ask A-n/);
+  refused({ ask: askOwner('update').id }, /isn't a question or an approval/);
+  refused({ ask: asks.note(H, 'hello').id }, /isn't a question or an approval/);
+  refused({ ask: askOwner().id }, /hasn't answered/);
+  const no = askOwner('approval');
+  asks.answer(H, no.id, { verdict: 'decline', text: 'Keep going' });
+  refused({ ask: no.id }, /said no/);
+  for (const until of ['', 'friday', '2026-02-31']) refused({ until }, /--until YYYY-MM-DD/);
+  for (const n of [0, -1]) refused({ until: day(n) }, /has already started/);
+  refused({ until: day(8) }, /more than 7 days/);
+  fs.writeFileSync(path.join(hdir, 'checklist.json'), JSON.stringify([{ n: 1, status: 'review', items: [line('C-1', 'ready')] }]));
+  refused({}, /no round is active/);
+  fs.writeFileSync(path.join(hdir, 'checklist.json'), '[]');
+  refused({}, /no round is active/);
+  assert.equal(fs.existsSync(path.join(hdir, 'idle-hold.json')), false, 'a refusal writes nothing');
+  lines(line('C-1'));
+  assert.equal(idle.hold(H, { until: day(7), ask }).until, day(7), '7 days is allowed');
+  idle.release(H);
+});
+
 // Stops that fix themselves (round 6 efficiency, E3 #9): the scheduler resumes a dead runner's task once and gives
 // one more iteration to a task that ran out while its check passed and it was still committing, and neither wakes
 // the lead. The passes are called directly, so no runner is ever started.

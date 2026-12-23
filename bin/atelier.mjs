@@ -67,6 +67,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier app [install|remove]         Atelier as its own app on this PC (Start menu and desktop)
   atelier checklist <alias> [propose|ready|add|move|drop|withdraw]   the current round: what's on it and how far along
   atelier asks <alias> [--all]         the lead's threads with the owner and their answers
+  atelier idle hold|release|show <alias> [--until YYYY-MM-DD --ask A-n]   quiet the idle alarm for a wait the owner agreed to
   atelier lead <alias>                 start the project's lead session with Remote Control
   atelier guard                        (PreToolUse hook: enforces role ownership and frozen docs)
 
@@ -126,6 +127,7 @@ async function main() {
     case 'ask': return askCmd();
     case 'checklist': return checklistCmd();
     case 'asks': return asksCmd();
+    case 'idle': return idleCmd();
     case 'audit': return auditCmd();
     case 'sync': return syncCmd();
     case 'tools': return console.log(toolkit.describe());
@@ -1456,6 +1458,19 @@ function checklistCmd() {
     const t = mine.filter(m => String(m.for || '').split(',').includes(i.id));
     console.log(`  ${i.id} ${i.status.padEnd(9)} ${i.text}${t.length ? `  [tasks: ${t.map(m => `${m.id} ${m.status}`).join(', ')}]` : ''}${i.feedback ? `\n       owner: ${i.feedback}` : ''}`);
   }
+}
+
+// atelier idle hold|release|show: the lead records a wait the owner agreed to, so the idle alarm stays quiet.
+async function idleCmd() {
+  const [verb, alias] = args;
+  const usage = 'usage: atelier idle hold <project> --until YYYY-MM-DD --ask A-n   (a wait the owner agreed to: the idle alarm stays quiet until that date)\n       atelier idle release <project>\n       atelier idle show <project>';
+  if (!['hold', 'release', 'show'].includes(verb) || !alias) throw new Error(usage);
+  const idle = await import('../lib/idle.mjs');
+  if (verb === 'show') return console.log(idle.describe(alias));
+  if (verb === 'release') return console.log(idle.release(alias) ? `released: ${alias}'s idle alarm works as usual again.` : `nothing was held for ${alias}.`);
+  const str = k => typeof flags[k] === 'string' ? flags[k] : '';
+  idle.hold(alias, { until: str('until'), ask: str('ask') });
+  console.log(idle.describe(alias));
 }
 
 function asksCmd() {

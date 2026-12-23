@@ -45,6 +45,8 @@ test('reading a project with no folder creates nothing', () => {
   assert.equal(screen.granted(ALIAS, 't1'), false);
   assert.equal(idle.forOwner(ALIAS), null);
   assert.equal(idle.reasons(ALIAS), null);
+  assert.equal(idle.held(ALIAS), null);
+  idle.describe(ALIAS);
   assert.deepEqual(tree(), before);
 });
 
