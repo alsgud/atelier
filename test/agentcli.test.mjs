@@ -517,6 +517,35 @@ test('publishExtras copies the interpreter and standard library only, once, and 
   assert.ok(!fs.existsSync(first) && fs.existsSync(second) && fs.existsSync(bridge.pythonDir(root)));
 });
 
+// A pass can land while the owner's Python is being installed or updated, after the dll is in place.
+test('a Python copy taken mid-install is replaced once the install finishes, though the dll is the same', () => {
+  const home = path.join(tmp, 'py-mid'), root = path.join(tmp, 'agent-py-mid');
+  const source = fakePython(path.join(home, 'AppData', 'Local', 'Python', 'pythoncore-3.14-64'));
+  fs.rmSync(path.join(source, 'Lib', 'venv'), { recursive: true }); // not written yet
+  write(path.join(source, 'DLLs', '_ssl.pyd'), 'ss'); // half written
+  const opts = { root, env: { Path: '' }, home };
+  agentcli.publishExtras(opts);
+  const partial = bridge.pythonDir(root);
+  const left = path.join(bridge.pythonRoot(root), '.3.14-0123456789abcdef.99999.tmp'); // a pass that was killed
+  write(path.join(left, 'python.exe'), 'half');
+
+  write(path.join(source, 'Lib', 'venv', '__init__.py'), 'venv');
+  write(path.join(source, 'DLLs', '_ssl.pyd'), 'ssl');
+  assert.deepEqual(agentcli.publishExtras(opts), { published: true, errors: [] });
+  const full = bridge.pythonDir(root);
+  assert.notEqual(full, partial);
+  assert.equal(fs.readFileSync(path.join(full, 'Lib', 'venv', '__init__.py'), 'utf8'), 'venv');
+  assert.equal(fs.readFileSync(path.join(full, 'DLLs', '_ssl.pyd'), 'utf8'), 'ssl');
+  assert.ok(!fs.existsSync(left), 'the killed pass leaves nothing behind');
+
+  // Python writing its cache as the owner uses it is not an update; a new copy still brings the cache along.
+  write(path.join(source, 'Lib', '__pycache__', 'os.cpython-314.pyc'), 'cache');
+  assert.deepEqual(agentcli.publishExtras(opts), { published: false, errors: [] });
+  write(path.join(source, 'Lib', 'os.py'), 'os, updated');
+  agentcli.publishExtras(opts);
+  assert.ok(fs.existsSync(path.join(bridge.pythonDir(root), 'Lib', '__pycache__', 'os.cpython-314.pyc')));
+});
+
 test('only the account gets the Python copy, last on its Path, and uv still fetches its own', () => {
   const home = path.join(tmp, 'py3'), root = path.join(tmp, 'agent-py3');
   agentcli.publishExtras({ root, env: { Path: '' }, home });
