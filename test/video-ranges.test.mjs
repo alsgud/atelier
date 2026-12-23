@@ -9,8 +9,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
-import net from 'node:net';
 import path from 'node:path';
+import { freePair, started } from './free-pair.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ranges-'));
 process.env.ATELIER_HOME = path.join(root, 'home');
@@ -30,10 +30,6 @@ let server, view;
 // Every file the server opens to send, so a test can see it was closed again.
 const opened = [];
 const createReadStream = fs.createReadStream;
-
-const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
-const portFree = p => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
-const freePair = async () => { for (;;) { const p = await freePort(); if (p < 65535 && await portFree(p + 1)) return p; } };
 
 const put = (dir, name, bytes) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), bytes); };
 const sig = scope => dashboard.viewSig(scope);
@@ -66,7 +62,7 @@ before(async () => {
   view = `http://127.0.0.1:${port + 1}`;
   const log = console.log; console.log = () => {};
   server = dashboard.serve({ port, tailscale: false });
-  await new Promise(r => server.listening ? r() : server.once('listening', r));
+  await started(server);
   console.log = log;
 });
 

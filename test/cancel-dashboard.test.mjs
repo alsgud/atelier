@@ -7,8 +7,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
-import net from 'node:net';
 import path from 'node:path';
+import { freePair, started } from './free-pair.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-cancel-dash-'));
 process.env.ATELIER_HOME = path.join(root, 'home');
@@ -21,9 +21,6 @@ const dashboard = await import('../lib/dashboard.mjs');
 
 const WHY = 'cancelled by the lead (replanned)';
 let server, base, cookie;
-const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
-const portFree = p => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
-const freePair = async () => { for (;;) { const p = await freePort(); if (p < 65535 && await portFree(p + 1)) return p; } };
 const post = async body => {
   const r = await fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-atelier': '1', cookie }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
@@ -40,7 +37,7 @@ before(async () => {
   base = `http://127.0.0.1:${port}`;
   const log = console.log; console.log = () => {};
   server = dashboard.serve({ port, tailscale: false });
-  await new Promise(r => server.listening ? r() : server.once('listening', r));
+  await started(server);
   console.log = log;
   const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
   cookie = (r.headers.get('set-cookie') || '').split(';')[0];
