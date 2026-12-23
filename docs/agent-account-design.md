@@ -114,6 +114,7 @@ Everything the agent account touches lives under `C:\atelier-agent\` (set by `co
 | `C:\atelier-agent\` | the root | Full | Read attributes and list folder, **this folder only** (node and git examine it; trial check 6) |
 | `tools\` | a copy of Claude Code if the account can't keep its own install (section 5) | Full | Read and run |
 | `tools\atelier\<sha>\` and `tools\bin\atelier.cmd` | the agent's copy of the Atelier CLI (`bin\`, `lib\`, `roles\`, `prompts\`, `templates\`, `package.json`; no `.git`, no tests), and the shim on the agent's `Path` | Full | Read and run |
+| `tools\python\<id>\`, `tools\shares\<name>\<id>\` | a copy of the owner's Python, and the read-only copies of the test AI models and Tuesday's artwork (below) | Full | Read and run |
 | `base\<project>.git` | a bare copy of each project's base branches that the owner pushes into | Full | Read and run |
 | `clones\<project>\` | the agent's clone of each project, plus its task and lead checkouts | Full | Modify, inherited, with OWNER RIGHTS |
 | `runs\<id>\` | PROGRESS, DECISIONS, QUESTIONS, evidence, and `out\` | Full | Modify, inherited, with OWNER RIGHTS |
@@ -139,6 +140,23 @@ The runner's own files move apart from the agent's. Today one run folder mixes b
 Running it again repairs the rights. `atelier setup agent-account --remove` undoes it.
 
 **The switch-over.** Turning the account on first publishes the agents' copies (Atelier, Claude, the tools and add-ons), then asks `lib/agent-needs.mjs` about every open project and refuses, with its sentences, if one would break. A warning that doesn't stop anything (no Python for the security add-on) is written to the activity log when the switch is made. Showing it in Settings before the switch (`switchWarnings` in `lib/agent-needs.mjs`) is not built yet. Turning it off always works.
+
+**Read-only copies** (owner's answer A-79, `lib/agent-shares.mjs`). What is shared is a fixed list in code; no agent, project setting or drop file can add to it. Never `.tuesday`, `.mem0`, `OBSIDIAN_API_KEY` or any sign-in: agents go without, and the key is taken out of their environment.
+
+| Copy | What is in it | The one project pointed at it | By |
+|---|---|---|---|
+| `tools\shares\models\<id>\` | only the models voice-assistant's tests load (about 2.4 GB; refused over 4 GB). Parakeet's full-precision files are left out | voice-assistant | `HF_HOME`, `HF_HUB_OFFLINE=1`, `EMBED_CACHE_DIR` |
+| `tools\shares\artwork\<id>\tuesday-assets\` | `Documents\tuesday-assets` | tuesday-opt-visual | `TUESDAY_ASSETS`, `SHIBAHU_WORK`, `SHIBAHU_TEXTURES` |
+
+Nothing is copied until the owner switches the account on. The switch, then the scheduler (at most every ten minutes), only start a separate copying process, so gigabytes never hold the scheduler up. It checks free disk space, fills a `.tmp` folder, and names the copy in `current.json` only once it is whole. Unchanged files are hard links to the copy before. Links and junctions that lead outside a shared folder are not followed.
+
+- No `TORCH_HOME`: no voice-assistant test loads a torch hub model, and pointing it at a read-only folder would stop torch downloading.
+- Lock files were the known risk. One real model test (Smart Turn) passes from the read-only copy as the account. With `HF_HUB_OFFLINE=0` the library also tries to write a small cache file beside the model, is refused, and carries on. The other models have not been loaded as the account.
+- tuesday-opt-visual's scripts that write into `SHIBAHU_WORK` fail on the read-only copy. To run one, point `SHIBAHU_WORK` at a writable copy of that folder.
+- One path in that project is fixed to the owner's folder. The one-line change it needs, in `atelier/design/sketches/character-b/browser.mjs` line 25: `export const RAW_HAKU = (process.env.TUESDAY_ASSETS || 'C:/Users/oiyew/Documents/tuesday-assets') + '/haku/Haku v1.51/VRM/Haku_VRM.vrm';` (`setup.ps1` there has the same fixed root.)
+
+**Python for the security add-on.** The security-guidance hooks run on a copy of the owner's newest Python (standard library only) in `tools\python\<id>`, last on the account's Path, with the add-on's state in the account's own profile.
+Only the newest two copies are normally kept, so a `python -m venv` made on an older one must be made again (uv projects are unaffected).
 
 ## 4. Agent-owned clones, and how work moves
 
