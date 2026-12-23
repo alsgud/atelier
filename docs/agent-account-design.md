@@ -120,7 +120,7 @@ Everything the agent account touches lives under `C:\atelier-agent\` (set by `co
 | `runs\<id>\receipts\` | ingest receipts | Full | Read: inheritance from `runs\<id>\` is broken on this subfolder, and the owner side creates it before the agent's first run |
 | `lessons\` | per-project lessons files | Full | Modify, inherited, with OWNER RIGHTS |
 | `view\` | the read-only snapshot (section 2) | Full | Read |
-| `home\` | the agent account's scratch: `TEMP`, and `home\claude` as its `CLAUDE_CONFIG_DIR` (sign-in, plugins, transcripts), so the owner side can read the lead's transcript | Full | Modify |
+| `home\` | the agent account's home (`USERPROFILE`), with `home\claude` as its `CLAUDE_CONFIG_DIR` (sign-in, plugins, transcripts), so the owner side can read the lead's transcript | Full | Modify |
 | `~/.atelier\` (unchanged place) | board, asks, events, requests, messages, projects, config, criteria, answers, ingested, runner logs and locks, dashboard secret, passkeys | Full | **Nothing** (the profile's default rights already refuse it; trial checks 1, 5) |
 | the live Atelier checkout and every owner repo | code and `.git` | Full | **Nothing** |
 
@@ -137,6 +137,8 @@ The runner's own files move apart from the agent's. Today one run folder mixes b
 - checks them with the trial's own tests (secrets refused, node and git run in a clone, OWNER RIGHTS holds).
 
 Running it again repairs the rights. `atelier setup agent-account --remove` undoes it.
+
+**The switch-over.** Turning the account on first publishes the agents' copies (Atelier, Claude, the tools and add-ons), then asks `lib/agent-needs.mjs` about every open project and refuses, with its sentences, if one would break. A warning that doesn't stop anything (no Python for the security add-on) is written to the activity log when the switch is made. Showing it in Settings before the switch (`switchWarnings` in `lib/agent-needs.mjs`) is not built yet. Turning it off always works.
 
 ## 4. Agent-owned clones, and how work moves
 
@@ -177,7 +179,7 @@ Killing the bridge closes the job and ends the agent's whole tree, so `killTree(
 
 `spawnAgent(exe, args, opts)` in `lib/bridge.mjs` is the one entry point. When `config.agentAccount` isn't set, it is a plain `spawn`, so tests, other machines and the period before setup behave as today.
 
-**Environment.** It is built from an allowlist, not `...process.env` (today `atelierEnv` passes the owner's whole environment, `lib/runner.mjs:570`): `SystemRoot`, `TEMP` inside `home\`, the `ATELIER_*` task variables, the project's run keys, `ATELIER_AGENT=1`, and `ATELIER_HOME`/`ATELIER_VIEW` pointing at the agent side. `Path` is rebuilt, not copied: `C:\atelier-agent\tools\bin` first, then node's folder, Git's folder and the Windows system folders. Nothing from the owner's profile is on it, so `atelier` can only resolve to the agent's copy. `ATELIER_ROLE` and `ATELIER_TASK` stay hints for prompts and the guard only. Identity comes from the folder (section 2).
+**Environment.** It is built from an allowlist, not `...process.env` (today `atelierEnv` passes the owner's whole environment, `lib/runner.mjs:570`): `SystemRoot`, the `ATELIER_*` task variables, the project's run keys, `ATELIER_AGENT=1`, and `ATELIER_HOME`/`ATELIER_VIEW` pointing at the agent side. `Path` is rebuilt, not copied: `C:\atelier-agent\tools\bin` first, then node's folder, Git's folder and the Windows system folders. Nothing from the owner's profile is on it, so `atelier` can only resolve to the agent's copy. `ATELIER_ROLE` and `ATELIER_TASK` stay hints for prompts and the guard only. Identity comes from the folder (section 2). `TEMP`, `TMP` and the uv cache are not under `C:\atelier-agent`: Python can't make its private folders there, so the relay (`lib/agent-relay.mjs`) makes them in the account's own Windows profile (`AppData\Local\atelier`) and clears old temp files. `PYTEST_ADDOPTS` carries `-p no:cacheprovider`.
 
 **Who runs through it:**
 

@@ -91,6 +91,10 @@ Documents\tuesday-assets for tuesday-opt-visual. Never .tuesday, .mem0, OBSIDIAN
    inside a shared folder that lead outside it are not followed.
 4. agent-needs stops naming these two as missing once they would be copied, and says plainly that the Obsidian key and
    the owner's own data are left out on purpose. That is a note, not a reason to refuse the switch.
+5. Two lines for docs/agent-account-design.md, from 4mf8 (request 7nmx): the security-guidance hooks run on a copy of the
+   owner's newest Python (standard library only) in tools\python\<id>, last on the account's Path, with the add-on's
+   state in the account's own profile; only the newest two copies are kept, so a `python -m venv` made on an older one
+   must be made again (uv projects are unaffected). Check it against the code as landed.
 NOTHING OF THE OWNER'S IS COPIED YET: the real copy may start only as part of the owner switching the account on. Build
 and prove it with made-up artwork files and one public model downloaded to a throwaway folder; delete both afterwards.
 Do not open or list what is inside Documents\tuesday-assets beyond its total size.
