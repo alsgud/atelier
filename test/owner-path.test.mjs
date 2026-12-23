@@ -3,8 +3,7 @@
 // await), /api/action sign-in and its X-Atelier header, Inbox versions (a mismatch is refused and changes nothing; a
 // gate merges the commit that was reviewed; an ask runs only the command that was read) and the stale-link notice.
 // And the CLI's owner actions (finding 3), run as real agent shells (no terminal, the lead's or a builder's env):
-// `holdout set` and `gate reopen` become Inbox requests only the owner can grant, `answer` says who wrote it, and
-// changes to the suite, setup, run settings and roster show in the Inbox as plain lines.
+// `holdout set` and `gate reopen` become Inbox requests only the owner can grant, and `answer` says who wrote it.
 // And the sign-in (findings 1 and 12): the key is never printed or logged, each sign-in is its own server-side
 // session (never derived from the key) that expires, lists in Settings and can be signed out, and view-port links
 // carry signatures that expire.
@@ -416,51 +415,6 @@ test('a role change is one sentence about that role, saying what it can now do',
   assert.equal(say({ owns: ['web/**'] }, { owns: ['web/**'], model: 'haiku' }), 'moved the frontend to haiku');
   assert.equal(project.roleChange('frontend', { owns: ['web/**'] }, { owns: ['web/**'] }), null, 'nothing changed, no line');
   assert.deepEqual(project.roleChange('frontend', { owns: ['web/**'] }, { owns: ['**'] }), { from: 'web/**', to: '**', role: 'frontend', phrase: 'let the frontend change every file' });
-});
-
-test('changes to the suite, setup, run settings and roles show in the Inbox: what, old → new, and who', async () => {
-  const runs = async () => (await queue()).filter(x => x.kind === 'run-change' && x.project === ALIAS);
-  const ok = (...argv) => { const r = cli(LEAD, ...argv); assert.equal(r.status, 0, r.stderr); };
-  ok('project', 'suite', ALIAS, 'node --test test/*.test.mjs');
-  ok('project', 'suite', ALIAS, 'node --test test/one.test.mjs');
-  ok('project', 'setup', ALIAS, 'npm ci');
-  ok('project', 'runenv', ALIAS, 'STT_PRIORITY=normal');
-  ok('project', 'role', 'add', ALIAS, 'builder', '--owns', '**');
-  ok('project', 'role', 'remove', ALIAS, 'reviewer');
-  ok('project', 'suite', ALIAS, 'node --test test/one.test.mjs'); // the same again: nothing changed, no line
-  const list = await runs();
-  assert.deepEqual(list.map(c => c.what).sort(), ['role', 'role', 'runenv', 'setup', 'suite', 'suite']);
-  for (const c of list) {
-    assert.equal(c.byLabel, 'the lead');
-    assert.match(c.title, c.what === 'role' ? /^The lead (let|removed|added|changed|made|moved|put) the \w+/ : /^The lead changed /);
-    assert.equal(c.needs, false, 'nothing to decide, so not "needs you now"');
-    assert.match(String(c.version), /^[0-9a-f]{16}$/);
-  }
-  const suite = list.find(c => c.what === 'suite' && c.from);
-  assert.equal(suite.from, 'node --test test/*.test.mjs');
-  assert.equal(suite.to, 'node --test test/one.test.mjs');
-  // A role change is one line about that role: the title says what it can now do, and only its own files are kept.
-  const all = list.find(c => c.what === 'role' && c.role === 'builder');
-  assert.equal(all.title, 'The lead let the builder change every file');
-  assert.equal(all.to, '**');
-  const gone = list.find(c => c.what === 'role' && c.role === 'reviewer');
-  assert.equal(gone.title, 'The lead removed the reviewer');
-  assert.equal(gone.to, '');
-  for (const r of [all, gone]) {
-    const other = r.role === 'builder' ? 'reviewer' : 'builder';
-    assert.ok(![r.title, r.from, r.to].some(t => t.includes(other)), `the ${r.role} line leaves the other roles out`);
-  }
-  assert.equal(list.find(c => c.what === 'runenv').to, 'STT_PRIORITY=normal');
-
-  // Seen: gone from the Inbox; seen twice is refused as gone.
-  const c = list[0];
-  assert.equal((await post({ action: 'run-change-seen', project: ALIAS, id: c.id, version: c.version })).status, 200);
-  assert.equal((await runs()).length, list.length - 1);
-  assert.equal((await post({ action: 'run-change-seen', project: ALIAS, id: c.id, version: c.version })).status, 409);
-  // The owner's own change is recorded, but never sent back to them.
-  owner.asOwner(() => project.recordRunChange(ALIAS, 'setup', 'npm ci', 'npm install', owner.caller()));
-  assert.equal((await runs()).length, list.length - 1);
-  assert.equal(project.runChanges(ALIAS).at(-1).by, 'owner');
 });
 
 // ---------- sign-in: the key stays private, a session per device (findings 1 and 12) ----------

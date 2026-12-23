@@ -154,7 +154,7 @@ async function main() {
     case 'show': return show(need(0, 'id'));
     case 'digest': return digest();
     case 'mcp': return mcpCmd();
-    case 'tick': { const r = tick(); if (r.skipped) console.log(r.skipped); else if (!r.changes.length) console.log('no changes'); return; }
+    case 'tick': { const r = schedule(); if (r.skipped) console.log(r.skipped); else if (!r.changes.length) console.log('no changes'); return; }
     case 'run': return run(need(0, 'id'));
     case 'answer': return answer(need(0, 'id'), args.slice(1).join(' ') || flags.text);
     case 'extend': return extend(need(0, 'id'));
@@ -231,7 +231,7 @@ async function agentMain() {
   // project trust, audit confirm, screen allow...) falls through to the refusal below.
   const drops = {
     request: agentRequest, msg: agentMsg, answer: agentAnswer, overrule: agentOverrule,
-    stop: () => agentCard('stop'), cancel: () => agentCard('cancel'), close: () => agentCard('close'), resume: () => agentCard('resume'), retry: () => agentCard('resume'),
+    stop: () => agentCard('stop'), cancel: () => agentCard('cancel'), close: () => agentCard('close'), resume: () => agentCard('resume'), retry: () => agentCard('resume', { retry: true }),
     add: agentAdd, extend: agentExtend, approve: agentApprove,
     ask: a1 === 'reply' || a1 === 'withdraw' ? agentAskReply : agentAsk,
     gate: ['request', 'reopen'].includes(args[2]) && agentGate,
@@ -338,12 +338,12 @@ function agentAnswer() {
   sendDrop({ kind: 'answer', task: id, text }, () => `Answer sent to ${id}, labelled as the lead's; the agent reads it next iteration.`);
 }
 
-function agentCard(action) {
+function agentCard(action, extra = {}) {
   const id = need(0, 'id');
   const why = flagText('why');
   const note = action === 'close' ? args.slice(1).join(' ') : flagText('note');
   const done = { stop: 'Stopped', cancel: 'Cancelled', close: 'Closed', resume: 'Queued' }[action];
-  sendDrop(filled({ kind: 'card', action, task: id, why, note }), () => `${done} ${id}.`);
+  sendDrop(filled({ kind: 'card', action, task: id, why, note, ...extra }), () => `${done} ${id}.`);
 }
 
 // The lead's ask. Never --run: only the owner adds a command. Attachments must be files in the lead's own run
@@ -610,7 +610,7 @@ function add() {
   });
   events.emit(id, 'added', outside ? `${title} (outside the checklist: ${outside})` : title);
   console.log(`added ${id}: ${title} [${alias}${role ? ` · ${role}` : ''}]${initial === 'planned' ? ` — planned; start it with: atelier approve ${id}` : ''}`);
-  if (initial === 'queued' && (flags.where || d.where) === 'local') tick();
+  if (initial === 'queued' && (flags.where || d.where) === 'local') schedule();
 }
 
 function list() {
@@ -695,18 +695,17 @@ function answer(id, text) {
   // store, never in the agent-editable QUESTIONS.md (agent-account design, build step 3).
   const who = owner.caller();
   const m = cards.load(id).meta;
+  if (cards.cancelled(m)) throw new Error(cards.cancelledWords(id, ', and takes no answer'));
   recordAnswer(id, { from: who.role === 'owner' ? 'owner' : who.role === 'lead' ? 'lead' : who.role, label: who.label, text });
   // The Activity feed reads "Lead: …" as the lead's answer; anyone else but the owner is named the same way.
   const said = who.role === 'owner' || /^Lead\b/.test(text) && who.role === 'lead' ? text : `${who.role === 'lead' ? 'Lead' : who.label.replace(/^./, c => c.toUpperCase())}: ${text}`;
-  events.emit(id, 'answered', said.slice(0, 120));
+  events.emit(id, 'answered', said.slice(0, 120), byLead());
   if (m.status === 'needs-you') {
     const outOfBudget = /Used all|budget/.test(m.reason || '');
-    cards.update(id, {
-      status: 'queued', reason: '',
-      ...(outOfBudget ? { iterations: Number(m.iterations) + 5, hours: Number(m.hours) + 1 } : {}),
-    });
-    console.log(`answered and requeued ${id}${outOfBudget ? ' (+5 iterations, +1h)' : ''}`);
-    tick();
+    const saved = cards.queue(id, outOfBudget ? { iterations: Number(m.iterations) + 5, hours: Number(m.hours) + 1 } : {}, now => !cards.over(now));
+    console.log(saved?.meta.status === 'queued' ? `answered and requeued ${id}${outOfBudget ? ' (+5 iterations, +1h)' : ''}`
+      : `answer recorded; ${id} is ${saved ? saved.meta.reason : 'left as it is'}`);
+    schedule();
   } else {
     console.log(`answer recorded; ${id} is ${m.status}, the agent reads it next iteration`);
   }
@@ -714,6 +713,7 @@ function answer(id, text) {
 
 function extend(id) {
   const m = cards.load(id).meta;
+  if (cards.cancelled(m)) throw new Error(cards.cancelledWords(id));
   const iterations = Number(m.iterations) + num(flags.iterations, 5);
   const hours = Number(m.hours) + num(flags.hours, 1);
   // --budget N raises the task's spend limit by N dollars (default: one more task-sized allowance if it's at its limit).
@@ -721,28 +721,57 @@ function extend(id) {
   const newCap = flags.budget !== undefined ? cap + num(flags.budget, 0) : (m.project && spent >= cap ? cap + budget.limits(m.project).task : cap);
   if (m.project && budget.today(m.project).over) throw new Error(`${m.project} has used today's budget; only the owner can raise it (dashboard settings). The task resumes tomorrow on its own.`);
   const requeue = ['needs-you', 'stalled', 'failed'].includes(m.status) || (m.status === 'paused' && /^for the lead:/.test(m.reason || ''));
-  cards.update(id, { iterations, hours, ...(m.project ? { budget: newCap } : {}), ...(requeue ? { status: 'queued', reason: '' } : {}) });
-  events.emit(id, 'extended', `${iterations} iterations, ${hours}h${m.project ? `, $${newCap} budget` : ''}`);
-  console.log(`${id}: now ${iterations} iterations / ${hours}h${m.project ? ` / $${newCap} budget ($${spent.toFixed(2)} spent)` : ''}${requeue ? ', requeued' : ''}`);
-  if (requeue) tick();
+  const patch = { iterations, hours, ...(m.project ? { budget: newCap } : {}) };
+  const saved = requeue ? cards.queue(id, patch, now => !cards.over(now)) : cards.updateIf(id, now => !cards.cancelled(now), patch);
+  if (!saved) throw new Error(`${id} changed while this ran, so nothing was extended. Look again: atelier show ${id}`);
+  events.emit(id, 'extended', `${iterations} iterations, ${hours}h${m.project ? `, $${newCap} budget` : ''}`, byLead());
+  console.log(`${id}: now ${iterations} iterations / ${hours}h${m.project ? ` / $${newCap} budget ($${spent.toFixed(2)} spent)` : ''}${!requeue ? '' : saved.meta.status === 'queued' ? ', requeued' : `, ${saved.meta.reason}`}`);
+  if (requeue) schedule();
 }
 
 function stop(id) {
   const m = cards.load(id).meta;
+  if (cards.cancelled(m)) throw new Error(cards.cancelledWords(id, ', and there is nothing to stop'));
   stopRunner(m);
   const by = process.env.ATELIER_ROLE === 'lead' ? 'the lead' : 'owner';
   cards.update(id, { status: 'paused', reason: `stopped by ${by}`, pid: '' });
-  events.emit(id, 'paused', `stopped by ${by}`);
+  events.emit(id, 'paused', `stopped by ${by}`, byLead());
   console.log(`stopped ${id}; resume with: atelier resume ${id}`);
 }
 
 function requeue(id, verb) {
   const m = cards.load(id).meta;
+  // `retry` is the one deliberate way back from a cancel.
+  if (cards.cancelled(m) && verb !== 'retry') throw new Error(cards.cancelledWords(id));
   if (m.status === 'running' && (runnerPid(id) || alive(m.pid))) return console.log(`${id} is already running`);
-  cards.update(id, { status: 'queued', reason: '' });
-  events.emit(id, 'queued', verb);
-  console.log(`${id} queued`);
-  tick();
+  const saved = cards.queue(id, { cancel_why: '', waits_told: '' }, now => verb === 'retry' || !cards.cancelled(now));
+  if (!saved) throw new Error(cards.cancelledWords(id));
+  const waiting = saved.meta.status !== 'queued';
+  events.emit(id, waiting ? 'paused' : 'queued', waiting ? saved.meta.reason : verb, byLead());
+  console.log(waiting ? `${id} is ${saved.meta.reason}; it starts then` : `${id} queued`);
+  schedule();
+}
+
+// The log's "who" for a line a lead writes: which project's lead, so a watch can tell its own from another's.
+function byLead() {
+  const p = process.env.ATELIER_ROLE === 'lead' && process.env.ATELIER_PROJECT;
+  return p ? { by: `lead (${p})` } : {};
+}
+
+// The scheduler, run from a command. What it does is not the caller's doing: without this, its events, and those of
+// every runner it starts (which inherits this environment), were logged as the lead's.
+function schedule() {
+  const kept = {};
+  for (const k of ['ATELIER_ROLE', 'ATELIER_PROJECT', 'ATELIER_TASK']) { kept[k] = process.env[k]; delete process.env[k]; }
+  try { return events.as('atelier', () => tick()); } finally {
+    for (const [k, v] of Object.entries(kept)) if (v !== undefined) process.env[k] = v;
+  }
+}
+
+// Whether the lead's turn has ended (its Stop hook ran) since `since`.
+function turnEndedSince(since) {
+  const alias = process.env.ATELIER_ROLE === 'lead' && process.env.ATELIER_PROJECT;
+  return !!alias && readJson(path.join(leadState(alias), 'turn-ended.json'), {}).at >= since;
 }
 
 // Why work is cancelled, so the Effectiveness page can tell replanning from work that went wrong. 368 of 376 lead
@@ -761,13 +790,14 @@ function cancel(id) {
   const reason = `cancelled by ${by}${why ? ` (${why})` : ''}${note ? `: ${note}` : ''}`;
   // Before the card says cancelled, so tidying can't reach the folder first. Re-read: the runner may have just set it.
   const work = tidy.saveAtCancel(cards.load(id).meta, runDir(id));
-  if (work.saved) events.emit(id, 'saved', `uncommitted work saved on ${m.branch} at cancel`);
+  if (work.saved) events.emit(id, 'saved', `uncommitted work saved on ${m.branch} at cancel`, byLead());
   if (work.problem) {
-    events.emit(id, 'save-failed', `uncommitted work couldn't be saved at cancel: ${work.problem}`);
+    events.emit(id, 'save-failed', `uncommitted work couldn't be saved at cancel: ${work.problem}`, byLead());
     console.log(`warning: couldn't save the uncommitted work in ${cards.load(id).meta.worktree} (${work.problem}). The folder is kept while it has changes: commit them there.`);
   }
   cards.update(id, { status: 'failed', reason, pid: '', ...(why && { cancel_why: why }) });
-  events.emit(id, 'failed', reason);
+  events.emit(id, 'failed', reason, byLead());
+  stopRunner({ id }); // one the scheduler started while the work above was being saved
   console.log(`cancelled ${id}${m.branch ? `; within the hour its branch is kept as the tag archive/${id} and its worktree removed` : ''}`);
 }
 
@@ -775,7 +805,17 @@ function cancel(id) {
 // asking the owner to: latest base merged in, the check (or the project's full suite) re-run, then a
 // fast-forward of base. The GitHub sync pushes it within a couple of minutes.
 function land(id) {
+  const started = Date.now();
+  try { landNow(id, started); } catch (e) {
+    // Nothing else records a landing that failed, and a lead that has already ended its turn never sees the error.
+    if (turnEndedSince(started)) events.emit(id, 'land-failed', `landing failed after the lead's turn ended: ${e.message.split('\n')[0]}`);
+    throw e;
+  }
+}
+
+function landNow(id, started) {
   const m = cards.load(id).meta;
+  if (cards.cancelled(m)) throw new Error(cards.cancelledWords(id, ', and is not brought in'));
   if (!m.branch) throw new Error(`${id} has no branch to land`);
   if (runnerPid(id) || alive(m.pid)) throw new Error(`${id} is still running; stop it first (atelier stop ${id}) or let it finish`);
   const p = m.project ? project.tryLoad(m.project) : null;
@@ -798,9 +838,12 @@ function land(id) {
   const cmd = p?.suite || m.check;
   // The full tests take minutes after the lead's turn has ended: the board and the Office show it's being brought in.
   const was = m.reason || '';
-  cards.update(id, { landing: new Date().toISOString(), landing_pid: process.pid, reason: 'the lead is bringing it in: full tests on the latest build' });
+  // A cancel can arrive during those minutes: every write and the merge itself look at the card again first.
+  const calledOff = () => new Error(`${id} was cancelled while it was being landed, so nothing was brought in. To bring it back on purpose: atelier retry ${id}`);
+  if (!cards.updateIf(id, now => !cards.cancelled(now), { landing: new Date().toISOString(), landing_pid: process.pid, reason: 'the lead is bringing it in: full tests on the latest build' })) throw calledOff();
   let check;
   try { check = passcache.once(cmd, worktree, () => runCheck(cmd, worktree, config().checkTimeoutMin, runEnv(m))); } finally { cards.update(id, { landing: '', landing_pid: '' }); }
+  if (cards.cancelled(cards.load(id).meta)) throw calledOff();
   if (!check.ok) {
     cards.update(id, { reason: `for the lead: bringing it in failed, the full tests fail on the latest build${was ? ` (before: ${was.replace(/^for the lead: /, '')})` : ''}` });
     throw new Error(`the check fails on ${m.branch} merged with the latest base (${cmd}):\n${String(check.tail || '').split('\n').slice(-12).join('\n')}`);
@@ -813,7 +856,8 @@ function land(id) {
   else gitx.must(m.repo, 'update-ref', `refs/heads/${base}`, tip);
   const sha = tip.slice(0, 7);
   cards.update(id, { status: 'done', reason: `landed on ${base} by the lead (${sha})`, pid: '' });
-  events.emit(id, 'done', `landed on ${base} by the lead (${sha}); GitHub sync pushes it shortly`);
+  // The tests take minutes. Once the lead's turn is over this is news to it, so it isn't marked as its own.
+  events.emit(id, 'done', `landed on ${base} by the lead (${sha}); GitHub sync pushes it shortly`, turnEndedSince(started) ? {} : byLead());
   console.log(`landed ${id} on ${base} (${sha}); it reaches GitHub within a couple of minutes`);
 }
 
@@ -1130,7 +1174,7 @@ function gate() {
 
 function approve(id) {
   const m = cards.load(id).meta;
-  if (m.status === 'planned') { owner.approveTask(id); console.log(`${id} approved and queued`); return tick(); }
+  if (m.status === 'planned') { owner.approveTask(id); console.log(`${id} approved and queued`); return schedule(); }
   if (m.status !== 'requested') throw new Error(`${id} is ${m.status}; only planned or requested tasks need approval`);
   if (m.role === 'lead') throw new Error(`${id} is a request for the lead: handle it yourself, then close it with: atelier close ${id} "<what you did>"`);
   const patch = { status: 'queued', reason: '' };
@@ -1143,9 +1187,9 @@ function approve(id) {
   if (typeof flags.paid === 'string') patch.paid = flags.paid;
   if (!m.check && !patch.check) throw new Error(`${id} has no done-check yet; approve it with --check "<cmd>"`);
   cards.update(id, patch);
-  events.emit(id, 'approved', `request approved by lead: ${m.title}`);
+  events.emit(id, 'approved', `request approved by lead: ${m.title}`, byLead());
   console.log(`${id} approved and queued`);
-  tick();
+  schedule();
 }
 
 // Pushes what should be on GitHub (see lib/sync.mjs). The tick runs this every couple of minutes.
@@ -1505,7 +1549,7 @@ async function watchCmd() {
   const [alias] = args;
   project.load(alias);
   const OWNER = new Set(['gate', 'charter', 'criterion-approve', 'criterion-accept', 'criterion-reject', 'criterion-retire', 'approved', 'answered', 'finding-confirmed', 'finding-dismissed', 'ruling', 'trust', 'reporting', 'autonomy', 'demoted', 'ask-answered', 'owner-note', 'checklist-approved', 'checklist-declined', 'checklist-judged']);
-  const TEAM = new Set(['done', 'review', 'needs-you', 'stalled', 'failed', 'requested', 'audit', 'finding-to-lead', 'push-failed', 'needs-lead', 'budget-day', 'budget-warn', 'paced']);
+  const TEAM = new Set(['done', 'review', 'needs-you', 'stalled', 'failed', 'requested', 'audit', 'finding-to-lead', 'push-failed', 'land-failed', 'needs-lead', 'budget-day', 'budget-warn', 'paced']);
   const mine = id => id === alias || cards.all().some(c => c.meta.id === id && c.meta.project === alias);
   const once = !!flags.once;
   const mark = path.join(leadState(alias), 'watch.offset');
@@ -1560,8 +1604,9 @@ async function watchCmd() {
     offset = Math.max(offset, got.next);
     for (const e of got.events) {
       if (!mine(e.id)) continue;
-      // Approvals of task plans come from the owner; approvals of request cards come from the lead itself.
-      if (e.type === 'approved' && !/by owner/.test(e.msg)) continue;
+      // What this project's own lead did is no news to it. Only a line that names it is skipped: the runner, the
+      // scheduler, another project's lead or an author nobody recorded all wake it.
+      if (e.actor === 'lead' && e.by === `lead (${alias})`) continue;
       if (OWNER.has(e.type) || TEAM.has(e.type) || e.type === 'pushed') held.push(e);
     }
     const news = siftNews(held, { windowMs, pushTold: told.pushTold || 0, owner: t => OWNER.has(t),
@@ -1576,7 +1621,8 @@ async function watchCmd() {
       continue;
     }
     held = news.keep;
-    const out = news.lines.map(e => `${OWNER.has(e.type) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
+    // A ruling or answer by another lead or a specialist is team news, never the owner's word.
+    const out = news.lines.map(e => `${OWNER.has(e.type) && !['lead', 'specialist', 'auditor'].includes(e.actor) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
     // Say why old news is arriving only now, or the lead reads it as fresh. Not when an owner decision released it.
     if (told.planHeld && out.length && !news.lines.some(e => OWNER.has(e.type))) out.unshift('PLAN PACE · Atelier was holding work to stay on an even share of the week; it has caught up, so this news waited until now.');
     if (out.length) console.log(out.join('\n'));
@@ -1756,7 +1802,7 @@ function criteriaCmd() {
   // Team checks are the lead's own: it may retire one (say, superseded by a newer check) without the owner.
   if (action === 'retire' && decisions.levelOf(decisions.findCriterion(decisions.loadCriteria(alias), id)) === 'team') {
     decisions.setStatus(alias, id, 'retired', 'lead', typeof flags.note === 'string' ? flags.note : '');
-    events.emit(alias, 'criterion-retire', `${id} (team check, retired by the lead)`);
+    events.emit(alias, 'criterion-retire', `${id} (team check, retired by the lead)`, byLead());
     return console.log(`${id} retired`);
   }
   if (['approve', 'retire', 'accept', 'reject'].includes(action)) {
@@ -1772,7 +1818,7 @@ function rulingCmd() {
   const text = args.slice(2).join(' ');
   if (!text) throw new Error('missing ruling text');
   const id = decisions.addRuling(resolveRepo(alias), text, typeof flags.source === 'string' ? flags.source : '');
-  events.emit(alias, 'ruling', `${id}: ${text}`);
+  events.emit(alias, 'ruling', `${id}: ${text}`, byLead());
   console.log(`recorded ${id} in atelier/RULINGS.md. Commit it, and add a criterion if it can be checked mechanically.`);
 }
 
@@ -1811,7 +1857,7 @@ function request() {
     },
     body: `## Goal\n\n${text}\n\nRequested by ${fromId ? `task ${fromId} (${from.role || 'builder'}: ${from.title})` : 'the owner'}.\n`,
   });
-  events.emit(id, 'requested', `${flags.kind ? `[${flags.kind}] ` : ''}${from?.role || 'owner'} → ${to}: ${text.slice(0, 100)}`);
+  events.emit(id, 'requested', `${flags.kind ? `[${flags.kind}] ` : ''}${from?.role || 'owner'} → ${to}: ${text.slice(0, 100)}`, byLead());
   console.log(`filed request ${id} for ${to}. Keep working on anything that doesn't depend on it.`);
 }
 
@@ -1819,9 +1865,9 @@ function close() {
   const id = need(0, 'id');
   const note = args.slice(1).join(' ');
   cards.update(id, { status: 'done', reason: note || 'closed by lead' });
-  events.emit(id, 'done', note || 'closed by lead');
+  events.emit(id, 'done', note || 'closed by lead', byLead());
   console.log(`${id} closed`);
-  tick();
+  schedule();
 }
 
 function overrule(alias, text) {
@@ -2033,6 +2079,8 @@ async function leadStopHook(alias) {
   for await (const chunk of process.stdin) raw += chunk;
   let input = {};
   try { input = JSON.parse(raw); } catch { /* still decide */ }
+  // A landing that ends after this is news to the lead (turnEndedSince).
+  writeJson(path.join(leadState(alias), 'turn-ended.json'), { at: Date.now() });
   // As the agent these are the wrapper's to record (leadKeeper): they are owner state.
   if (input.session_id && !AGENT) budget.recordLead(alias, input.session_id, input.transcript_path);
   // The tick's wake-up reads this to tell an idle lead from a busy one (lib/tick.mjs wakeIdleLeads).

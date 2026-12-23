@@ -45,10 +45,14 @@ if (first) fs.writeFileSync(${JSON.stringify(path.join(home, 'projects', 'demo',
 // One `atelier lead`: the arguments of its first launch and of the restart.
 function launches() {
   fs.rmSync(seen, { force: true });
+  // The last launch has ended, but its pid is still noted here. In a busy suite Windows can give that pid to another
+  // process, and the command then says "already running", exits 0 and launches nothing.
+  fs.rmSync(path.join(home, 'projects', 'demo', 'lead.loop'), { force: true });
   const r = spawnSync(process.execPath, [CLI, 'lead', 'demo'], {
     env: { ...process.env, ATELIER_AGENT_CLONES: '1', ATELIER_LEAD_CLAUDE: stub }, windowsHide: true, encoding: 'utf8', timeout: 60_000,
   });
   assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(seen), `nothing was launched: ${r.stdout}`);
   const runs = fs.readFileSync(seen, 'utf8').trim().split('\n').map(l => JSON.parse(l));
   assert.equal(runs.length, 2, 'a first launch and a restart');
   assert.match(runs[1].at(-1), /^Fresh restart/);
