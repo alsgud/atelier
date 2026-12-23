@@ -189,19 +189,21 @@ const ITEM_TYPE = {
 };
 const typeOf = q => {
   if (q.kind === 'ask') return q.ask?.reply ? (q.ask.run?.state === 'done' ? 'review' : 'fyi') : { approval: 'decide', question: 'answer', feedback: 'review' }[q.ask?.kind] || 'fyi';
+  // A change still waiting on Accept or Decline is a decision; an older one already made is only news.
+  if (q.kind === 'run-change' && q.pending) return 'decide';
   return { gate: 'decide', charter: 'decide', 'charter-tampered': 'problem', criterion: 'decide', criteria: 'decide', plan: 'decide', dial: 'decide', screen: 'decide', checklist: 'decide',
     question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'agent-signin': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi', 'gate-reopen': 'decide', holdout: 'decide', 'run-change': 'fyi' }[q.kind] || 'fyi';
 };
 const shortDay = d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const roundFacts = r => `<dl class="m-facts"><div><dt>Ready for you by</dt><dd>${esc(shortDay(r.by))}</dd></div><div><dt>Costs about</dt><dd class="num">$${esc(r.cost)}${r.spent ? ` · $${esc(r.spent)} so far` : ''}</dd></div><div><dt>Whole project done by</dt><dd>${esc(shortDay(r.finish))}</dd></div></dl>`;
 // The project's current round, at the top of its page: the one list the team is working from.
-const LINE_WORD = { open: 'To build', ready: 'Ready', accepted: 'Accepted', 'sent-back': 'Sent back', moved: 'Next round' };
+const LINE_WORD = { open: 'To build', ready: 'Ready', accepted: 'Accepted', 'sent-back': 'Sent back', moved: 'Next round', dropped: 'Dropped' };
 function roundCard(p) {
   const r = p.checklist;
   if (!r) return `<section class="p-sec m-round"><h2 class="p-h">Checklist</h2><p class="p-quiet">No checklist yet. The lead proposes a small one for you to approve; new work can’t start until you have.</p></section>`;
   const state = { proposed: 'Waiting for you to approve it', active: 'Being built', review: 'Ready for your review', done: 'Finished. The lead proposes the next one.' }[r.status] || r.status;
-  const done = r.items.filter(i => i.status === 'accepted').length;
-  return `<section class="p-sec m-round"><h2 class="p-h">Checklist · round ${r.n}</h2><p class="m-goal">${esc(r.goal)}</p><p class="p-quiet" style="margin:0">${esc(state)} · ${done} of ${r.items.length} accepted</p>${roundFacts(r)}
+  const done = r.items.filter(i => i.status === 'accepted').length, of = r.items.filter(i => i.status !== 'dropped').length;
+  return `<section class="p-sec m-round"><h2 class="p-h">Checklist · round ${r.n}</h2><p class="m-goal">${esc(r.goal)}</p><p class="p-quiet" style="margin:0">${esc(state)} · ${done} of ${of} accepted</p>${roundFacts(r)}
     <ul class="m-check">${r.items.map(i => `<li class="is-${esc(i.status)}"><span class="m-state">${esc(LINE_WORD[i.status] || i.status)}</span><span>${esc(i.text)}${i.feedback ? `<small>You said: ${esc(i.feedback)}</small>` : ''}</span></li>`).join('')}</ul>
     ${r.outside?.length ? `<p class="p-quiet">Outside this checklist: ${r.outside.map(o => `${esc(o.title)} ($${esc(o.cost.toFixed(2))}), because ${esc(o.why)}`).join('; ')}</p>` : ''}</section>`;
 }
@@ -897,7 +899,25 @@ const Inbox = (() => {
             alt: { done: 'Kept. Nothing changed.', toast: 'Kept the hidden tests as they are.', log: `Kept ${a}’s hidden tests` } } };
       case 'run-change': {
         const none = '<span class="faint">nothing</span>';
-        const diff = (from, to) => `<div class="diff" role="group" aria-label="What changed"><p class="diff-old"><span class="sr-only">Before: </span>${from ? `<code>${esc(from)}</code>` : none}</p><p class="diff-new"><span class="sr-only">Now: </span>${to ? `<code>${esc(to)}</code>` : none}</p></div>`;
+        const faint = `<p class="faint" style="margin:0;font-size:var(--text-sm)">${esc(cap1(longAgo(q.at) || ''))}</p>`;
+        // A request from anyone but the owner: nothing has changed yet, so old and new are both shown in full
+        // (they are what Accept runs) and the answer is Accept or Decline (C-39b).
+        if (q.pending) {
+          const what = q.what === 'role' && q.role
+            ? (!q.from ? `the ${q.role} joins ${a}’s team` : !q.to ? `the ${q.role} leaves ${a}’s team` : `the ${q.role}’s files or model change in ${a}`)
+            : `${({ suite: 'the tests that decide when work is done change', setup: 'the command each new task runs first changes', runenv: 'the settings every task gets change' })[q.what] || 'how tasks run changes'} for ${a}`;
+          const side = (head, cls, v) => `<span class="diff-sec">${head}</span><p class="${cls}">${v ? `<code>${esc(v)}</code>` : none}</p>`;
+          const verdict = w => w === 'secondary' ? 'decline' : 'accept';
+          return { ...base, glyph: 'log', kind: q.what === 'role' ? 'Who can change what' : 'How tasks run', short: 'change', todo: 'Accept it, or decline it.',
+            body: () => `<p class="lede">If you accept, ${esc(what)}.</p>
+              <div class="diff" role="group" aria-label="What would change">${side('Now', 'diff-old', q.from)}${side('If you accept', 'diff-new', q.to)}</div>
+              ${faint}`,
+            dock: { note: 'Add a note for the lead (optional)', primary: 'Accept', secondary: 'Decline',
+              send: (w, note) => ({ action: 'run-change-decide', project: a, id: q.id, verdict: verdict(w), note }),
+              done: 'Accepted. The change is made.', toast: `Accepted the change for ${a}.`, log: `Accepted a change to how tasks run in ${a}`,
+              alt: { done: 'Declined. Nothing changed.', toast: `Declined the change for ${a}.`, log: `Declined a change to how tasks run in ${a}` } } };
+        }
+        const diff =(from, to) => `<div class="diff" role="group" aria-label="What changed"><p class="diff-old"><span class="sr-only">Before: </span>${from ? `<code>${esc(from)}</code>` : none}</p><p class="diff-new"><span class="sr-only">Now: </span>${to ? `<code>${esc(to)}</code>` : none}</p></div>`;
         // A role change names the one role in its title; its files are detail, one click away.
         if (q.what === 'role' && q.role) return { ...base, glyph: 'log', kind: 'Who can change what', short: 'change',
           body: () => `<p class="lede">${q.to ? `This decides which files the ${esc(q.role)} may change in ${A}.` : `The ${esc(q.role)} is no longer on ${A}’s team.`} Nothing to decide; undo it with the lead if it’s wrong.</p>
@@ -1019,8 +1039,9 @@ const Inbox = (() => {
       }
       case 'checklist-item': {
         const r = q.round, it = q.item, done = r.items.filter(i => i.status === 'accepted').length;
+        const lines = r.items.filter(i => i.status !== 'dropped'); // a line the owner dropped isn't counted
         return { ...base, glyph: 'proof', kind: `Checklist review · round ${r.n}`, short: 'checklist review', todo: 'Try it, then accept it or send it back.',
-          body: () => `<p class="p-quiet" style="margin:0">Line ${r.items.indexOf(r.items.find(i => i.id === it.id)) + 1} of ${r.items.length} · ${done} accepted so far · ${esc(r.goal)}</p>${(it.said || []).length ? `<blockquote class="m-you"><span class="section-label">You already said, ${esc(longAgo(it.said.at(-1).at))}</span>${it.said.map(s => md(s.text)).join('')}<p class="faint" style="margin:0;font-size:var(--text-sm)">If that still holds, accept it.</p></blockquote>` : ''}${it.how ? `<section class="m-how"><h3 class="section-label">How to try it</h3><div class="doc">${md(it.how)}</div></section>` : ''}${askMedia(it)}`,
+          body: () => `<p class="p-quiet" style="margin:0">Line ${lines.findIndex(i => i.id === it.id) + 1} of ${lines.length} ·${done} accepted so far · ${esc(r.goal)}</p>${(it.said || []).length ? `<blockquote class="m-you"><span class="section-label">You already said, ${esc(longAgo(it.said.at(-1).at))}</span>${it.said.map(s => md(s.text)).join('')}<p class="faint" style="margin:0;font-size:var(--text-sm)">If that still holds, accept it.</p></blockquote>` : ''}${it.how ? `<section class="m-how"><h3 class="section-label">How to try it</h3><div class="doc">${md(it.how)}</div></section>` : ''}${askMedia(it)}`,
           dock: { note: 'If you send it back, say what’s wrong', rejectNeedsNote: true, primaryNoNote: true, required: 'Say what’s wrong so the team can fix it.', primary: 'Accept', secondary: 'Send back',
             send: (w, note) => ({ action: 'line-judge', project: a, id: it.id, verdict: w === 'secondary' ? 'back' : 'accept', note }),
             done: 'Accepted.', toast: 'Accepted that line.', log: `Accepted: ${q.title}`,
@@ -1574,11 +1595,12 @@ function faceRisky(b, ask) {
     case 'gate-approve': case 'gate-skip': case 'charter-approve': case 'criterion': case 'criteria-approve-all': case 'plan-approve': case 'agent-account': case 'agent-signin': return true;
     case 'gate-reopen': return b.verdict !== 'keep';
     case 'ask-answer': return !!ask && !ask.reply && !!(ask.run || (b.verdict === 'approve' && ask.plans?.length));
+    case 'run-change-decide': return b.verdict === 'accept';
     default: return false;
   }
 }
 // "nothing was approved" for a yes, "nothing was sent" for a no or a reopen.
-const faceWord = b => (['gate-approve', 'charter-approve', 'criteria-approve-all', 'plan-approve'].includes(b.action) || (b.action === 'criterion' && ['accept', 'approve'].includes(b.verb)) || (b.action === 'ask-answer' && b.verdict === 'approve')) ? 'approved' : 'sent';
+const faceWord = b => (['gate-approve', 'charter-approve', 'criteria-approve-all', 'plan-approve'].includes(b.action) || (b.action === 'criterion' && ['accept', 'approve'].includes(b.verb)) || (['ask-answer', 'run-change-decide'].includes(b.action) && ['approve', 'accept'].includes(b.verdict))) ? 'approved' : 'sent';
 // A one-use challenge over the item, then Face ID: the assertion to send with the action, or null when this PC has no
 // passkey after all (the server then does it on the session and says so).
 async function faceAssert(item, body) {
@@ -1659,7 +1681,7 @@ function renderLogin() {
     <div class="field">
       <label class="field-label" for="token">Code or access token</label>
       <input class="input" id="token" name="token" type="password" autocomplete="current-password" spellcheck="false" required aria-describedby="t-help"${pk ? '' : ' autofocus'}>
-      <span class="field-help" id="t-help">It stays signed in on this device until 30 days after you last use it.</span>
+      <span class="field-help" id="t-help">It stays signed in until 30 days after you last use it, or 3 days if you only use it on the first day.</span>
     </div>
     <button class="btn ${pk ? 'btn-secondary' : 'btn-primary'} l-go" type="submit" data-code-go>${pk ? 'Sign in with code' : 'Sign in'}</button>
     <p class="l-note">Signed in here before? Sign in once more the same way: each device now has its own sign-in, which you can end from Settings.</p>
@@ -2139,7 +2161,7 @@ const Projects = (() => {
 })();
 
 // ---------- activity ----------
-const EVENT_WORD = { added: 'Task added', started: 'Started', iteration: 'Iteration', criteria: 'Criteria', suite: 'Full suite', 'review-started': 'Review started', reviewed: 'Reviewed', done: 'Finished', review: 'Ready for review', 'needs-you': 'Needs you', stalled: 'Stalled', failed: 'Failed', approved: 'Approved', answered: 'Answered', gate: 'Gate', 'gate-request': 'Gate requested', audit: 'Audit', 'audit-started': 'Audit started', 'finding-confirmed': 'You asked for a fix', 'finding-dismissed': "You said it's fine", 'finding-to-lead': 'Auditor → lead', 'finding-fixed': 'Lead fixed', 'criterion-draft': 'Criterion drafted', 'criterion-approve': 'Criterion approved', 'criterion-accept': 'Criterion accepted', 'criterion-reject': 'Criterion rejected', ruling: 'Ruling', message: 'Message', requested: 'Request', 'test-touch': 'Tests changed', 'owner-review': 'Needs your judgement', trust: 'Gating', reporting: 'Reporting', autonomy: 'Shipping', lead: 'Lead', charter: 'Charter', demoted: 'Trust tightened', ownership: 'Out-of-bounds edit reverted', paced: 'Paused for plan limits', queued: 'Queued', project: 'Project', 'budget-warn': 'Heads up', 'budget-day': 'Today’s budget is used up', budget: 'Budget', pace: 'Plan limits', overrule: 'Your call', ownerGates: 'Your approvals' };
+const EVENT_WORD = { added: 'Task added', started: 'Started', iteration: 'Iteration', criteria: 'Criteria', suite: 'Full suite', 'review-started': 'Review started', reviewed: 'Reviewed', done: 'Finished', review: 'Ready for review', 'needs-you': 'Needs you', stalled: 'Stalled', failed: 'Failed', approved: 'Approved', answered: 'Answered', gate: 'Gate', 'gate-request': 'Gate requested', audit: 'Audit', 'audit-started': 'Audit started', 'finding-confirmed': 'You asked for a fix', 'finding-dismissed': "You said it's fine", 'finding-to-lead': 'Auditor → lead', 'finding-fixed': 'Lead fixed', 'criterion-draft': 'Criterion drafted', 'criterion-approve': 'Criterion approved', 'criterion-accept': 'Criterion accepted', 'criterion-reject': 'Criterion rejected', ruling: 'Ruling', message: 'Message', requested: 'Request', 'test-touch': 'Tests changed', 'owner-review': 'Needs your judgement', trust: 'Gating', reporting: 'Reporting', autonomy: 'Shipping', lead: 'Lead', charter: 'Charter', demoted: 'Trust tightened', ownership: 'Out-of-bounds edit reverted', paced: 'Paused for plan limits', queued: 'Queued', project: 'Project', 'budget-warn': 'Heads up', 'budget-day': 'Today’s budget is used up', budget: 'Budget', pace: 'Plan limits', overrule: 'Your call', ownerGates: 'Your approvals', 'run-change': 'How tasks run', 'run-change-decided': 'Your answer' };
 
 // Every event as one plain sentence (F-15): `w` its short name, `text` the rest, `raw` the event's own words when they
 // held anything technical (command output, paths, hashes, CLI hints, codes), for a closed Details control. The event
@@ -2322,6 +2344,8 @@ function eventWords(e, alias) {
     case 'holdout-request': x = m.match(/^asked by ([^:]+):/); return S(`${cap1(x ? x[1].replace(/\s*\(.*?\)/g, '') : 'the lead')} asks you to set hidden tests`, '', m);
     case 'gate-reopen-request': x = m.match(/^(\w+)(?:, asked by ([^:]+))?:/); return S(`${cap1(x?.[2] ? x[2].replace(/\s*\(.*?\)/g, '') : 'the lead')} asks you to reopen ${x ? `the ${x[1]}` : 'a phase'}`, '', m);
     case 'run-change': return S(cap1(m.replace(/:.*$/s, '')), '', m);
+    // Written for the lead ("your change to …"); the owner reads what they did, with the rest under Details.
+    case 'run-change-decided': return S(`You ${/^Declined/.test(m) ? 'declined' : 'accepted'} a change to how tasks run`, '', m);
     case 'test-touch': return S('It changed existing tests', '', m);
     case 'evidence': return /^no proof/.test(m) ? S(`It said it was done, but its proof was ${/older/.test(m) ? 'out of date' : 'missing'}`, '', m) : S('It showed its work', '', m);
     case 'ownership': x = m.match(/(\d+) file/); return S(`Atelier undid ${x ? `${x[1]} edit${x[1] === '1' ? '' : 's'}` : 'edits'} outside its own files`, '', m);
@@ -2921,7 +2945,7 @@ const Settings = (() => {
       ['look', 'Appearance', `<fieldset class="f-sec"><legend class="sr-only">Theme</legend><div class="f-row3">${Object.entries(THEME).map(([k, v]) => radio('theme', k, v, '', themePick())).join('')}</div></fieldset>`,
         'Kept in this browser only.'],
       ['device', 'Devices', `${devsHtml()}<div class="s-pair" id="s-pair">${pairHtml()}</div>`,
-        'Each device signs in once and stays signed in until 30 days after it was last used. To add your phone, turn on Tailscale there, then get a code here.'],
+        'Each device signs in once and stays signed in until 30 days after it was last used (3 days if it is only used on its first day). To add your phone, turn on Tailscale there, then get a code here.'],
       ...(state.agentAccount ? [['agents', 'Agents’ account', acctLine(state.agentAccount)]] : []),
       ['projects', 'Each project', rows ? `<div class="p-rows">${rows}</div>` : `<p class="s-p">No projects yet. <a class="link" href="#/new">Start one</a>.</p>`,
         'Approvals, gating, money, shipping and the team are set per project.'],
