@@ -69,8 +69,11 @@ Files: bin/atelier.mjs, lib/agentcli.mjs, lib/agent-needs.mjs, lib/owner.mjs, li
    docs/agent-account-design.md lines 98 and 155 still put TEMP inside home: correct them.
    From 6yv4 (M-7): the switch-over must publish the tools and add-ons too (agentcli.publishExtras or tickPublish)
    BEFORE it asks agent-needs, or it refuses over uv and ffmpeg that were never copied: the tick copies them only once
-   the account is on. agent-needs must also stop saying frontend-design and security-guidance are missing (drop that
-   limit for agentcli.PLUGIN_NAMES).
+   the account is on. agent-needs must also stop saying frontend-design is missing (6yv4 publishes it).
+   Lead's ruling, 23 Dec (request ryur, corrects M-7): do NOT simply drop the security-guidance limit. Its hook needs a
+   Python 3 the account can find, or it quietly does nothing. agent-needs looks for that Python where the account would,
+   and says in plain words that agents would lose their security warnings when there is none. That is a warning shown
+   before the switch, not a reason to refuse it. A separate task gives the account a Python.
 3. `atelier lead` trusts a saved process number alone, so after a crash or reboot it can say "already running" and start
    nothing. It must check that the process really is that project's lead before refusing.
 
