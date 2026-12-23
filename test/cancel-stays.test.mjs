@@ -188,7 +188,7 @@ test('a new runner waits out a dead runner\'s briefly held lock instead of leavi
   fs.mkdirSync(`${lock}.clearing`);
   const child = spawn(process.execPath, ['--import', pathToFileURL(REFUSED).href, CLI, 'run', 'held'], { env: env({ ATELIER_CLAUDE: path.join(root, 'no-such-claude') }), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '', release;
-  child.stderr.on('data', d => { err += d; if (!release && err.includes('guard held')) release = setTimeout(() => fs.rmdirSync(`${lock}.clearing`), 3000); });
+  child.stderr.on('data', d => { err += d; if (!release && err.includes('guard held')) release = setTimeout(() => fs.rmSync(`${lock}.clearing`, { recursive: true, force: true }), 3000); });
   const code = await new Promise(r => child.on('close', r));
   clearTimeout(release);
   assert.ok(release, `the runner found the clearing guard held (exit ${code})\n${err}`);

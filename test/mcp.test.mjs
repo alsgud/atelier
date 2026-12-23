@@ -254,11 +254,14 @@ test('handshake, tool list, and each tool answers in plain words with the dashbo
 // The limit is about the server, but a busy PC stretches every program start (3.1 to 4.2 s seen with the whole suite
 // running, under 1 s alone). So while the server works, a yardstick with no Atelier code in it is timed: a plain node
 // start that runs three git reads, which is what the answer waits on. It takes under QUIET_MS on a quiet PC, and what
-// load adds to it beyond that is added to the 3 s three times over (the answer also loads modules and starts a
-// worker); the limit is never under 3 s. Git has to be in it: with the suite running, the server took 1.3 to 1.5
-// times this yardstick on every try, but 3 to 4 times a bare node start, which misses slow git starts. A server that
-// is slow itself still fails, since it doesn't slow the yardstick. A few fresh servers are tried, as load jumps.
-const QUIET_MS = 250, STRETCH = 3;
+// load adds to it beyond that is added to the 3 s one and a half times (in the runs measured, load added about 0.9 to
+// 1.5 times as much to the server as to the yardstick); the limit is never under 3 s. Git has to be in it: a bare node
+// start misses slow git starts. A few fresh servers are tried, as load jumps.
+// What it can miss: a slow server does not slow the yardstick, but load still raises the limit. With a multiplier of
+// 3, a server stalled 3 s passed under load four times (4.6 to 6.4 s against limits of 5.5 to 8.0 s, yardstick 1.1 to
+// 1.9 s); 1.5 puts all four over the limit. If load stretches the server only 0.9 times as much as the yardstick, a
+// 3 s stall could still pass from a yardstick of about 1.1 s upward.
+const QUIET_MS = 250, STRETCH = 1.5;
 const READS = "for (let i = 0; i < 3; i++) require('child_process').spawnSync('git', ['-C', process.argv[1], 'rev-parse', 'HEAD'], { windowsHide: true })";
 const yardstick = () => new Promise((done, fail) => {
   const t0 = performance.now();
