@@ -2893,7 +2893,8 @@ const Settings = (() => {
     const signIn = a.state !== 'expired' || s?.running ? ''
       : `<button class="btn btn-primary" type="button" data-sa="acct-signin" data-since="${esc(a.since || '')}">${I('play')}Sign the agents in again</button>`;
     const said = !s ? '' : `<p class="field-help" role="status">${s.running ? 'A sign-in window is opening on your PC as the agents’ account. Sign in there, then type /exit.' : esc(cap1(s.result || ''))}</p>`;
-    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${said}${signIn || btn ? `<div class="f-actions">${signIn}${btn}</div>` : ''}`;
+    const warned = (a.warnings || []).map(w => `<p class="field-help" role="status">${esc(w)}</p>`).join('');
+    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${warned}${said}${signIn || btn ? `<div class="f-actions">${signIn}${btn}</div>` : ''}`;
   };
 
   // ── Every project ──

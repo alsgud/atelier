@@ -13,6 +13,8 @@ const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ateli
 process.env.ATELIER_HOME = path.join(root, 'home');
 process.env.ATELIER_NO_TICK = '1';
 process.env.ATELIER_CLAUDE_PROJECTS = path.join(root, 'no-usage');
+// A tick with the account on publishes the agents' copies: without this it would copy the real claude.exe into temp.
+process.env.ATELIER_CLAUDE = path.join(root, 'no-claude.exe');
 
 const { paths, readJson, writeJson, ensureHome, runDir } = await import('../lib/home.mjs');
 const cards = await import('../lib/card.mjs');

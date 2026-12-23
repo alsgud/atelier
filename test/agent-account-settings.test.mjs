@@ -2,7 +2,9 @@
 // state the overview sends. Covers each state the line can say: not set up, set up but off, on and signed in, on and
 // never signed in, and expired (found signed out after the last sign-in, cleared by signing in again).
 // Also: the sign-in file is only stat'ed, never read, and with agentAccount unset nothing reads the agent's folders.
-// Throwaway ATELIER_HOME and agentRoot; nothing starts an agent.
+// Also the switch-over itself (C-38b-4): it publishes what agents run from, refuses with a reason while a project would
+// break, and the scheduler starts nothing as the account before that copy is there.
+// Throwaway ATELIER_HOME, agentRoot and user folder; nothing starts an agent.
 //   node --test test/agent-account-settings.test.mjs   (drafted in runs/6db5/tools; ATELIER_PKG points at the checkout)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +16,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-acct-'));
 process.env.ATELIER_HOME = path.join(root, 'home');
 process.env.ATELIER_NO_TICK = '1';
+// The switch publishes the owner's programs: a user folder and Path with none of the real ones, and a stand-in claude.
+const userDir = path.join(root, 'user'), ownerBin = path.join(userDir, '.local', 'bin');
+fs.mkdirSync(ownerBin, { recursive: true });
+process.env.ATELIER_CLAUDE = path.join(ownerBin, 'claude.exe');
+fs.writeFileSync(process.env.ATELIER_CLAUDE, 'stand-in');
+process.env.USERPROFILE = userDir;
+delete process.env.SCOOP;
+const pathKey = Object.keys(process.env).find(k => k.toUpperCase() === 'PATH');
+process.env[pathKey] = [ownerBin, ...process.env[pathKey].split(path.delimiter).filter(d => d && !['uv', 'ffmpeg', 'ffprobe'].some(n => fs.existsSync(path.join(d, `${n}.exe`))))].join(path.delimiter);
 const PKG = process.env.ATELIER_PKG || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const lib = f => import(pathToFileURL(path.join(PKG, 'lib', f)).href);
 const { paths, writeJson, ensureHome } = await lib('home.mjs');
@@ -107,6 +118,7 @@ const act = async body => {
   const r = await fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-atelier': '1', cookie }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
 };
+after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 after(async () => { await new Promise(r => server ? server.close(r) : r()); server?.closeAllConnections?.(); });
 
 test('canSwitch says whether this server can do the switch-over', () => {
@@ -230,5 +242,94 @@ test('the sign-in button: owner only, and only while expired', async () => {
   assert.equal(r.status, 409, JSON.stringify(r.body));
   assert.equal(r.body.code, 'gone');
   assert.throws(() => owner.asOwner(() => owner.signInAgents({ script: 'unused' })), /hasn’t expired/);
+  cfg({});
+});
+
+// ---------- the switch refuses with a reason (C-38b-4) ----------
+// Every owner action is refused to a process running as the agents' account, so these are the owner's to run.
+const asOwnerOnly = { skip: (process.platform !== 'win32' && 'Windows only') || (os.userInfo().username.toLowerCase() === 'atelier-agent' && 'owner actions are refused as the agent account') };
+const projectFile = (alias, extra) => (fs.mkdirSync(path.join(process.env.ATELIER_HOME, 'projects'), { recursive: true }), writeJson(path.join(process.env.ATELIER_HOME, 'projects', `${alias}.json`), { alias, roster: [{ role: 'backend', owns: [] }], gates: {}, base: 'main', ...extra }));
+const dropProjects = () => fs.rmSync(path.join(process.env.ATELIER_HOME, 'projects'), { recursive: true, force: true });
+const switchOn = () => owner.asOwner(() => owner.setAgentAccount(true));
+const current = async () => (await lib('agentcli.mjs')).current(AGENT);
+const freshAgent = () => { fs.rmSync(path.join(AGENT, 'tools'), { recursive: true, force: true }); cfg({}); fs.writeFileSync(credFile, '<saved password>'); };
+
+test('switching on publishes the agents\' copies first, so a tool never copied before does not stop it', asOwnerOnly, async () => {
+  freshAgent(); dropProjects();
+  fs.writeFileSync(path.join(ownerBin, 'uv.exe'), 'stand-in uv');
+  projectFile('voice', { setup: 'uv sync' });
+  assert.equal(switchOn(), 'on');
+  assert.ok(fs.existsSync(path.join(AGENT, 'tools', 'bin', 'uv.exe')));
+  assert.ok(fs.existsSync(path.join(AGENT, 'tools', 'atelier', await current(), 'lib', 'agent-relay.mjs')));
+  fs.rmSync(path.join(ownerBin, 'uv.exe'));
+});
+
+test('a project that would break refuses the switch with its sentences and changes nothing; closed ones do not count, and off works', asOwnerOnly, () => {
+  freshAgent(); dropProjects();
+  projectFile('fine', { suite: 'node a.mjs' });
+  projectFile('broken', { name: 'Tuesday', suite: 'no-such-program --run' });
+  projectFile('gone', { suite: 'no-such-program', closed: true });
+  writeJson(paths.config, { agentRoot: AGENT, agentAccountPending: new Date().toISOString() });
+  assert.throws(switchOn, e => /^Nothing was changed\. Tuesday can't work under the agents' own account yet\. Its full test suite runs no-such-program/.test(e.message) && !/fine|gone/.test(e.message));
+  assert.deepEqual(config().agentAccount, undefined);
+  assert.equal(config().agentAccountPending, undefined, 'a switch that was waiting is given up');
+  assert.equal(owner.asOwner(() => owner.setAgentAccount(false)), 'off');
+  projectFile('broken', { suite: 'node a.mjs' });
+  assert.equal(switchOn(), 'on');
+  // Off needs no check, whatever a project has become.
+  projectFile('broken', { suite: 'no-such-program' });
+  assert.equal(owner.asOwner(() => owner.setAgentAccount(false)), 'off');
+  dropProjects();
+});
+
+test('Settings warns before the switch when agents would have no Python for the security add-on', asOwnerOnly, () => {
+  freshAgent(); dropProjects();
+  projectFile('guarded', {});
+  const was = process.env.ProgramFiles, sys = process.env.SystemRoot;
+  process.env.ProgramFiles = path.join(root, 'no-programs');
+  process.env.SystemRoot = path.join(root, 'no-windows');
+  try {
+    assert.match(dash.agentAccountState().warnings[0], /lose their security warnings/);
+    cfg({ agentAccount: 'atelier-agent' });
+    assert.equal(dash.agentAccountState().warnings, undefined);
+  } finally { process.env.ProgramFiles = was; process.env.SystemRoot = sys; }
+  dropProjects();
+});
+
+// The scheduler and the switch: a copy from before the relay refuses every start, so nothing starts before the publish.
+const { tick } = await lib('tick.mjs');
+const cards = await lib('card.mjs');
+const queued = id => {
+  for (const c of cards.all()) fs.rmSync(cards.cardPath(c.meta.id));
+  cards.save({ meta: { id, title: id, status: 'queued', iteration: 0, iterations: 3, hours: 1 }, body: '' });
+  for (const f of ['sync.stamp', 'effectiveness.stamp']) fs.writeFileSync(path.join(paths.runs, f), String(Date.now()));
+};
+
+test('a pass that finishes a waiting switch-over publishes the agents\' copy before it starts a task', async () => {
+  freshAgent(); dropProjects();
+  writeJson(paths.config, { agentRoot: AGENT, pace: { enabled: false }, agentAccountPending: new Date().toISOString() });
+  queued('q1');
+  const { current: at } = await lib('agentcli.mjs');
+  const seen = [];
+  tick({ quiet: true, start: () => { seen.push({ account: config().agentAccount, copy: at(AGENT) }); return process.pid; } });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].account, 'atelier-agent');
+  assert.ok(seen[0].copy, 'the copy was there when the task started');
+});
+
+test('a switch that goes through after a pass published starts nothing until the next pass', async () => {
+  freshAgent(); dropProjects();
+  writeJson(paths.config, { agentRoot: AGENT, pace: { enabled: false } });
+  queued('q2');
+  const started = [];
+  const start = id => { started.push(id); return process.pid; };
+  // A runner finishing a waiting switch-over while this pass was busy: it saw the account off when it published.
+  const r = tick({ quiet: true, start, beforeStart: () => writeJson(paths.config, { agentRoot: AGENT, pace: { enabled: false }, agentAccount: 'atelier-agent' }) });
+  assert.deepEqual(started, []);
+  assert.match(r.changes.join('\n'), /tasks start at the next pass/);
+  assert.equal(cards.load('q2').meta.status, 'queued');
+  tick({ quiet: true, start });
+  assert.deepEqual(started, ['q2']);
+  assert.ok(await current(), 'published before it started');
   cfg({});
 });

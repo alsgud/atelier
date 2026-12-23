@@ -33,6 +33,7 @@ import * as agentgit from '../lib/agentgit.mjs';
 import * as agentcli from '../lib/agentcli.mjs';
 import { spawnAgent } from '../lib/bridge.mjs';
 import { settled } from '../lib/lead-activity.mjs';
+import { isLeadProcess } from '../lib/reap.mjs';
 
 const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for Claude Code
 
@@ -1921,7 +1922,8 @@ function lead(alias) {
   const starting = /^starting (\d+)$/.exec(held);
   const opener = process.env.ATELIER_LEAD_OPENED === alias; // the hidden console this process's opener started
   if (starting && !opener && Date.now() - Number(starting[1]) < 30_000) return console.log(`the ${alias} lead is already starting`);
-  if (!starting && Number(held) && Number(held) !== process.pid && alive(Number(held))) return console.log(`the ${alias} lead is already running (pid ${held})`);
+  // The number is only believed when that process still is this project's lead (reap.isLeadProcess).
+  if (!starting && Number(held) && Number(held) !== process.pid && alive(Number(held)) && isLeadProcess(alias, Number(held))) return console.log(`the ${alias} lead is already running (pid ${held})`);
   if (!asAgent && needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
     // The new console takes a few seconds to start its loop; hold the slot meanwhile so nothing else opens one.
     fs.writeFileSync(loopFile, `starting ${Date.now()}`);
@@ -1941,32 +1943,7 @@ function lead(alias) {
     if (!asAgent) return fs.writeFileSync(promptFile, text);
     ({ cwd, promptFile } = agentcli.prepareLead(alias, repoPath, { base, prompt: text }));
   };
-  // The lead may read anything, edit planning docs and housekeeping files, run atelier and read-only git,
-  // and commit. Landing task branches and pushing go through atelier (land, the GitHub sync), not raw git.
-  // dontAsk mode denies everything not on this list, so it can't write code even through the shell.
-  const shells = ['Bash', 'PowerShell'];
-  const allowShell = ['atelier *', 'git status*', 'git log*', 'git diff*', 'git show*', 'git add atelier*', 'git add .gitignore*', 'git add .gitattributes*', 'git add *.gitignore', 'git add .editorconfig', 'git commit *', 'git pull --ff-only*', 'git fetch*',
-    'git branch*', 'git rev-parse*', 'git ls-files*', 'git blame*', 'git worktree list*',
-    'ls*', 'dir*', 'cat *', 'head *', 'tail *', 'wc *', 'type *', 'rg *', 'grep *', 'where *', 'which *', 'Get-ChildItem*', 'Get-Content*', 'Select-String*', 'Test-Path*', 'Get-Item *',
-    'node --version', 'npm ls*', 'cargo --version', 'flutter --version', 'tasklist*', 'Get-Process*'];
-  const settings = {
-    hooks: {
-      ...guard.hookSettings().hooks,
-      // Fresh start or compaction: reload the decision layer and ledger, so files stay the source of truth.
-      SessionStart: [{ matcher: 'startup|compact|resume|clear', hooks: [{ type: 'command', command: `atelier lead-context ${alias}` }] }],
-      // Before the lead goes idle: record its spend, and send it back only for concrete, affordable work.
-      Stop: [{ hooks: [{ type: 'command', command: `atelier lead-stop ${alias}` }] }],
-    },
-    statusLine: { type: 'command', command: 'atelier statusline' },
-    permissions: {
-      allow: [
-        'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'Skill', 'ToolSearch',
-        'CronCreate', 'CronList', 'CronDelete', 'PushNotification', 'Monitor', 'TaskStop',
-        'Edit(atelier/**)', ...project.HOUSEKEEPING.map(g => `Edit(${g})`),
-        ...shells.flatMap(s => allowShell.map(c => `${s}(${c})`)),
-      ],
-    },
-  };
+  const settings = agentcli.leadSettings(alias);
   fs.writeFileSync(path.join(project.dir(alias), 'lead.wanted'), new Date().toISOString());
   const stopFlag = path.join(project.dir(alias), 'lead.stop');
   const restartFlag = path.join(project.dir(alias), 'lead.restart');
