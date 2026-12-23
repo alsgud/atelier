@@ -169,10 +169,9 @@ html:has(.p-tabs) { scroll-padding-top: calc(var(--size-topbar) + 44px + var(--s
 /* Load error and first run sit in the panel like any D6 page */
 .hf-main > .hf-body { flex: 1; }
 
-/* Middle 768–1279: the rail has no top bar, so the head stays sticky at the top and the queue under it */
+/* Middle 768–1279: the rail has no top bar, so the head stays sticky at the top */
 @media (min-width: 768px) and (max-width: 1279px) {
   .hf .page-head { position: sticky; top: 0; padding: var(--space-2) var(--space-6); }
-  .hf .queue { top: var(--size-topbar); max-height: calc(100vh - var(--size-topbar)); }
   .hf .focus { min-height: calc(100dvh - var(--size-topbar)); }
 }
 /* Phone: the top bar sticks, the head scrolls; live line drops (the top bar's spend is the freshness cue) */
@@ -185,9 +184,18 @@ html:has(.p-tabs) { scroll-padding-top: calc(var(--size-topbar) + 44px + var(--s
   .focus-head .eyebrow a.proj { display: inline-block; min-width: 44px; text-align: center; padding: 13px 0; margin: -13px 0; }
   .dock-row:not(:has(.btn)) .dock-hint { display: block; }
 }
+/* It should feel like an app (owner, 23 Dec): with a mouse, dragging highlights no chrome (labels, buttons, rows,
+   headings, counts, icons) and lifts no ghost of a link or picture. What the owner copies stays selectable: text
+   boxes, commands, output, code and the written body of an item or document. Phones keep their own behaviour. */
+@media (hover: hover) and (pointer: fine) {
+  body { -webkit-user-select: none; user-select: none; }
+  input, textarea, [contenteditable], pre, code, .mono, .s-code, .md, .doc, .quote, .lede, .focus-body, .facts dd, .m-you, .m-line, .m-lines, .m-check, .olist, .p-outs b, .p-rulings .t, .p-msg-h + span, .is-error { -webkit-user-select: text; user-select: text; }
+  .focus-body :is(button, summary, label, legend, figcaption, dt, .btn, .section-label, .frame, .tryframe-bar, .links) { -webkit-user-select: none; user-select: none; }
+  a, img, svg { -webkit-user-drag: none; }
+}
+
 /* Full-page shots: everything that sticks sits in flow */
-.is-shot .hf .page-head, .is-shot .hf .queue, .is-shot .focus .dock { position: relative; top: auto; bottom: auto; }
-.is-shot .hf .queue { max-height: none; }
+.is-shot .hf .page-head, .is-shot .focus .dock { position: relative; top: auto; bottom: auto; }
 
 /* ── (1) Flow choreography (unchanged; dashboard: the mockup's file had a stray HTML comment here that swallowed
    the first rule, the press transition, so the mockup never ran it; it runs here as the design intends) ── */
@@ -274,6 +282,9 @@ html[data-vt="decide"]::view-transition-old(ih), html[data-vt="decide"]::view-tr
 ::view-transition-group(*.row) { animation-duration: var(--spring-snappy-dur); animation-timing-function: var(--spring-snappy); animation-delay: var(--dur-fast); }
 ::view-transition-old(*.row):only-child { animation: flow-shrink var(--dur-fast) var(--ease-exit) both; }
 ::view-transition-new(*.row):only-child { animation: flow-grow var(--spring-snappy-dur) var(--spring-snappy) 200ms both; }
+/* Opening a row moves no rows, but the page may be far down a long queue and jumps to the top (one scroll, 23 Dec):
+   without this every row would fly from its old place on screen. */
+html[data-vt="open"]::view-transition-group(*.row) { animation: none; }
 
 /* Inbox zero: the last title lands in the ledger, then the calm line rises a long way, slowly. */
 ::view-transition-new(empty) { animation: flow-rise-far var(--spring-glide-dur) var(--spring-glide) 200ms both; }
