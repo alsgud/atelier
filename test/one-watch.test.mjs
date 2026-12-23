@@ -16,7 +16,8 @@ const children = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const isAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const lockFile = () => path.join(home, 'projects', ALIAS, 'watch.lock');
-async function until(what, cond, ms = 20_000) {
+// The limit only stops a hang: a busy PC can take over 20 s to start a copy and finish its PowerShell sweep.
+async function until(what, cond, ms = 60_000) {
   const t0 = Date.now();
   while (!cond()) {
     assert.ok(Date.now() - t0 < ms, `timed out waiting for: ${what}`);
@@ -100,7 +101,9 @@ test('a newer copy whose sweep is slow still ends up the one watch', { skip: pro
   const t0 = Date.now();
   while (fs.readFileSync(lockFile(), 'utf8') !== String(newer.pid) && Date.now() - t0 < 5000) await sleep(5);
   fs.writeFileSync(lockFile(), String(older.pid));
-  await until('one of the two to exit', () => older.done || newer.done);
+  // The newer copy takes the lock back only once its own sweep is over, so that, with the older one gone, is the
+  // handover finished (a fixed wait was too short on a busy PC). Then give it time to go wrong after all.
+  await until('the handover', () => newer.done || (older.done && fs.readFileSync(lockFile(), 'utf8') === String(newer.pid)));
   await sleep(4500);
   assert.equal(newer.done, false, 'the newer copy is still the watch');
   assert.equal(older.done, true, 'the older copy was ended');
