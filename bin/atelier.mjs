@@ -869,7 +869,7 @@ function landNow(id, started) {
   const calledOff = () => new Error(`${id} was cancelled while it was being landed, so nothing was brought in. To bring it back on purpose: atelier retry ${id}`);
   if (!cards.updateIf(id, now => !cards.cancelled(now), { landing: new Date().toISOString(), landing_pid: process.pid, reason: 'the lead is bringing it in: full tests on the latest build' })) throw calledOff();
   let check;
-  try { check = passcache.once(cmd, worktree, () => runCheck(cmd, worktree, config().checkTimeoutMin, runEnv(m))); } finally { cards.update(id, { landing: '', landing_pid: '' }); }
+  try { check = passcache.once(cmd, worktree, () => runCheck(cmd, worktree, config().checkTimeoutMin, m)); } finally { cards.update(id, { landing: '', landing_pid: '' }); }
   if (cards.cancelled(cards.load(id).meta)) throw calledOff();
   if (!check.ok) {
     cards.update(id, { reason: `for the lead: bringing it in failed, the full tests fail on the latest build${was ? ` (before: ${was.replace(/^for the lead: /, '')})` : ''}` });

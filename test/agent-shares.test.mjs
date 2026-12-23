@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-shares-'));
 process.env.ATELIER_HOME = path.join(tmp, 'state');
@@ -195,4 +197,46 @@ test('only the project that uses a copy is pointed at it, only as the agent acco
   const asOwner = env('voice-assistant', '');
   assert.equal(asOwner.HF_HOME, 'C:/somewhere/else');
   assert.equal(asOwner.OBSIDIAN_API_KEY, 'made-up', 'runs as the owner are as they were');
+});
+
+// Through the real callers, not agentEnv with ATELIER_PROJECT passed by hand: that test stayed green while every
+// check ran without the copies (n4ag review). Only the start of the bridge is stood in for, to read what it is sent.
+test('the done-check, criteria and holdout runs are pointed at the project\'s copies, as the account only', windows, async t => {
+  const { runCheck } = await import('../lib/runner.mjs');
+  const decisions = await import('../lib/decisions.mjs');
+  const project = await import('../lib/project.mjs');
+  const { paths, writeJson } = await import('../lib/home.mjs');
+  const o = owner();
+  publishShares(o);
+  const sent = [];
+  const spawnSync = childProcess.spawnSync;
+  t.mock.method(childProcess, 'spawnSync', (exe, args, opts) => {
+    if (!/powershell/i.test(exe)) return spawnSync(exe, args, opts);
+    sent.push(JSON.parse(opts.input.split('\n')[0]).env);
+    return { status: 0, stdout: '', stderr: '' };
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); writeJson(paths.config, {}); });
+
+  for (const alias of ['voice-assistant', 'tuesday-opt-visual']) project.save({ alias, runEnv: { MADE_UP_SETTING: alias } });
+  writeJson(paths.config, { agentAccount: 'atelier-agent-test-nobody', agentRoot: o.root });
+  const wt = path.join(o.root, 'wt');
+  fs.mkdirSync(wt);
+  decisions.saveCriteria('voice-assistant', { criteria: [{ id: 'AC-1', kind: 'test', verify: 'made-up', status: 'approved' }] });
+  write(path.join(decisions.holdoutDir('voice-assistant'), 'holdout.json'), JSON.stringify({ command: 'made-up' }));
+
+  runCheck('made-up', wt, 1, { project: 'voice-assistant' });
+  runCheck('made-up', wt, 1, { project: 'tuesday-opt-visual' });
+  decisions.verify('voice-assistant', wt, ['AC-1'], { timeoutMin: 1 });
+  assert.equal(sent.length, 4, 'done-check twice, a criterion and the holdout');
+  const [voice, visual, criterion, holdout] = sent;
+  for (const env of [voice, criterion, holdout]) {
+    assert.equal(env.HF_HOME, path.join(sharedDir(o.root, 'models'), 'hf'));
+    assert.equal(env.EMBED_CACHE_DIR, path.join(sharedDir(o.root, 'models'), 'fastembed'));
+    assert.equal(env.MADE_UP_SETTING, 'voice-assistant');
+  }
+  assert.equal(visual.TUESDAY_ASSETS, where(o.root));
+  assert.equal(visual.HF_HOME, undefined);
+  // Atelier's own suite and lib/guard.mjs read these, so a check still carries neither.
+  for (const env of sent) assert.deepEqual([env.ATELIER_PROJECT, env.ATELIER_AGENT], [undefined, undefined]);
 });
