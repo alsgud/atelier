@@ -532,8 +532,13 @@ test('only the account gets the Python copy, last on its Path, and uv still fetc
   assert.ok(python.startsWith(path.join(root, 'tools', 'python')));
 });
 
-test("the security add-on's folder is in the account's own profile, where Python can make its private folders", async () => {
-  const { accountFolders } = await import('../lib/agent-relay.mjs');
-  const profile = path.join(tmp, 'profile');
-  assert.ok(accountFolders(profile).SECURITY_WARNINGS_STATE_DIR.startsWith(path.join(profile, 'AppData', 'Local')));
+test("the security add-on's folder is in the account's own profile, where Python can make its private folders", () => {
+  const root = path.join(tmp, 'agent-state');
+  const state = (account, vars = {}) => bridge.agentEnv(vars, { root, account }).SECURITY_WARNINGS_STATE_DIR;
+  // The one profile folder sure to exist here is our own, so it stands in for the account's.
+  const mine = path.basename(os.homedir());
+  assert.equal(state(mine), path.join(os.homedir(), 'AppData', 'Local', 'atelier', 'security'));
+  assert.equal(state(mine, { SECURITY_WARNINGS_STATE_DIR: 'D:\\elsewhere' }), 'D:\\elsewhere', "a project's own setting wins");
+  assert.equal(state('no-such-account-4mf8'), undefined, 'no profile folder, nothing set');
+  assert.equal(state(''), undefined);
 });
