@@ -72,6 +72,7 @@ Briefs: atelier/briefs/r7-tasks.md. Three slots; the owner's UI fixes (pxjg, f8d
 - Rounds lost to an internet or API outage count against a task's rounds (s5dq lost 2, 6jsq 2, 23 Dec): wait for the connection instead.
 - From 5dwp: dashboard wording and the "Only problems" filter for the new land-failed event; NEEDS_LEAD in lib/tick.mjs doesn't list it.
 - A blocked model is described as "out until it resets" in lib/runner.mjs:632 and lib/metrics.mjs:95: say blocked (8t8a, wording only).
+- Contracts, when that gate is next reopened (tnep, ruled fine 23 Dec): list GET /api/agent-account in contracts/dashboard-api.md. Signed in, read only: agentAccountState() with state, running, canSwitch, switching?, warnings?; read only by Settings, Agents' account.
 - F-39, and the out-of-date header in test/team-model.test.mjs.
 - From 4k2x (request 42km, 23 Dec): `checklist drop` for a lead running as the agent account (lib/ingest.mjs action list, checklistChange, tests test/ingest + test/agent-mode, docs/agent-account-design.md): do it with round 7 line 1. The dashboard shows the raw word "dropped" and counts dropped lines in "N of M accepted" (LINE_WORD in dashboard/app.js). Moved lines carried into a round that is then withdrawn or declined keep carriedTo and are never carried again (lib/checklist.mjs).
 

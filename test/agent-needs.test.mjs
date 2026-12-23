@@ -14,6 +14,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-needs-'));
 process.env.ATELIER_HOME = path.join(tmp, 'state');
 process.env.ATELIER_NO_TICK = '1';
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
+// Hide the real PC's Python: agentcli.ownerPython finds it through these folders and PATH, and then the "no Python" warning rightly never shows.
+for (const k of ['LOCALAPPDATA', 'APPDATA', 'ProgramFiles']) process.env[k] = path.join(tmp, 'none', k);
+process.env.PATH = process.env.PATH.split(path.delimiter).filter(d => { try { return !fs.readdirSync(d).some(n => /^python3\d\d\.dll$/i.test(n)); } catch { return true; } }).join(path.delimiter);
 
 const { agentNeeds, whyNot, programsIn, switchWarnings } = await import('../lib/agent-needs.mjs');
 
