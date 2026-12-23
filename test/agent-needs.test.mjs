@@ -159,8 +159,10 @@ test('code that opens the owner\'s folders or starts their tools is a limit; tes
     'tests/test_a.py': 'X = Path.home() / "Downloads"\n',
   });
   const { limits } = agentNeeds('code', opts);
-  assert.deepEqual(ids(limits).filter(i => /^(folder|program):/.test(i)).sort(), ['folder:.tuesday', 'folder:Documents\\assets', 'program:ffmpeg']);
-  assert.match(text(limits, 'folder:.tuesday'), /src\/a\.py/);
+  assert.deepEqual(ids(limits).filter(i => /^(folder|program):/.test(i)).sort(), ['folder:Documents\\assets', 'program:ffmpeg']);
+  // The owner's own data is left out on purpose: said as that, not as something missing.
+  assert.match(text(limits, 'left-out'), /^On purpose, its agents go without your own data \(\.tuesday\)\.$/);
+  assert.match(text(limits, 'folder:Documents\\assets'), /src\/b\.mjs/);
 });
 
 test('keys are named for the owner to decide about, never shown, and settings that point into the user folder are said', () => {
@@ -169,6 +171,25 @@ test('keys are named for the owner to decide about, never shown, and settings th
   const r = agentNeeds('keys', opts);
   assert.match(text(r.asks, 'keys'), /1 key of yours \(NOTES_API_KEY\)/);
   assert.match(text(r.limits, 'setting:DB_PATH'), /points inside your user folder/);
+  assert.ok(!JSON.stringify(r).includes('hunter2-value'));
+});
+
+test('what the switch-over copies is not called missing, and the Obsidian key is left out on purpose, never a stop', () => {
+  write(path.join(home, '.cache', 'huggingface', 'hub', 'models--pipecat-ai--smart-turn-v3', 'refs', 'main'));
+  write(path.join(home, 'Documents', 'tuesday-assets', 'a.png'));
+  const code = { 'a.py': 'M = Path.home() / ".cache" / "huggingface"\nfrom huggingface_hub import hf_hub_download\nA = Path.home() / "Documents" / "tuesday-assets"\n' };
+  project('voice-assistant', {}, code);
+  project('tuesday-opt-visual', {}, code);
+  project('other', {}, code);
+  const limits = alias => ids(agentNeeds(alias, opts).limits).filter(i => i === 'models' || i.startsWith('folder:')).sort();
+  assert.deepEqual(limits('other'), ['folder:.cache', 'folder:Documents\\tuesday-assets', 'models']);
+  assert.deepEqual(limits('voice-assistant'), ['folder:Documents\\tuesday-assets']);
+  assert.deepEqual(limits('tuesday-opt-visual'), ['folder:.cache', 'models']);
+  json(state('projects', 'voice-assistant', 'env.json'), { env: { OBSIDIAN_API_KEY: 'hunter2-value' } });
+  const r = agentNeeds('voice-assistant', opts);
+  assert.match(text(r.limits, 'left-out'), /On purpose, its agents go without your Obsidian key\./);
+  assert.ok(!ids(r.asks).includes('keys'));
+  assert.deepEqual(r.stops, []);
   assert.ok(!JSON.stringify(r).includes('hunter2-value'));
 });
 

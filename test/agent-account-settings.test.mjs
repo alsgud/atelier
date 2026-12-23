@@ -288,6 +288,27 @@ test('a project that would break refuses the switch with its sentences and chang
   dropProjects();
 });
 
+test('only a switch that goes through starts the read-only copy of the owner\'s artwork', asOwnerOnly, async () => {
+  freshAgent(); dropProjects();
+  fs.mkdirSync(path.join(userDir, 'Documents', 'tuesday-assets'), { recursive: true });
+  fs.writeFileSync(path.join(userDir, 'Documents', 'tuesday-assets', 'made-up.png'), 'made up');
+  const { sharedDir, sharesDir, copying, stateFile } = await lib('agent-shares.mjs');
+  projectFile('broken', { suite: 'no-such-program' });
+  assert.throws(switchOn, /Nothing was changed/);
+  assert.ok(!fs.existsSync(sharesDir(AGENT)), 'a refused switch copies nothing');
+  projectFile('broken', { suite: 'node a.mjs' });
+  assert.equal(switchOn(), 'on');
+  const until = Date.now() + 60_000;
+  while (!fs.existsSync(stateFile(AGENT)) || copying(AGENT)) {
+    assert.ok(Date.now() < until, 'no copy after a minute');
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.equal(fs.readFileSync(path.join(sharedDir(AGENT, 'artwork'), 'tuesday-assets', 'made-up.png'), 'utf8'), 'made up');
+  owner.asOwner(() => owner.setAgentAccount(false));
+  fs.rmSync(path.join(userDir, 'Documents'), { recursive: true });
+  dropProjects();
+});
+
 // The scheduler and the switch: a copy from before the relay refuses every start, so nothing starts before the publish.
 const { tick } = await lib('tick.mjs');
 const cards = await lib('card.mjs');
