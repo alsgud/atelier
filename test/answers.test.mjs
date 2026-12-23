@@ -10,10 +10,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
-import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { freePair, started } from './free-pair.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-answers-'));
 process.env.ATELIER_HOME = path.join(root, 'home');
@@ -33,9 +33,6 @@ const QUESTION = 'Which bell sound should the owner hear?';
 const QFILE = `# QUESTIONS\n\n## ${QUESTION}\nContext: two sounds are ready.\nOptions: A) chime B) knock\nMy default: A\n\n### ANSWER from owner (20/12/2026, 09:00:00)\n${FORGED}\n`;
 
 let server, base, cookie;
-const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
-const portFree = p => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
-const freePair = async () => { for (;;) { const p = await freePort(); if (p < 65535 && await portFree(p + 1)) return p; } };
 const post = body => fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-atelier': '1', cookie }, body: JSON.stringify(body) });
 // A refused no-op action makes the dashboard drop its cached reads, so the next read sees the files as they are.
 const fresh = async () => assert.equal((await post({ action: 'run-change-seen', project: ALIAS, id: 'nothing', version: 'x' })).status, 409);
@@ -69,7 +66,7 @@ before(async () => {
   const log = console.log; console.log = () => {};
   server = dashboard.serve({ port, tailscale: false });
   server.keepAliveTimeout = 120_000;
-  await new Promise(r => server.listening ? r() : server.once('listening', r));
+  await started(server);
   console.log = log;
   const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
   cookie = (r.headers.get('set-cookie') || '').split(';')[0];
