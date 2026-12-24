@@ -4,6 +4,7 @@
 // Also: the sign-in file is only stat'ed, never read, and with agentAccount unset nothing reads the agent's folders.
 // Also the switch-over itself (C-38b-4): it publishes what agents run from, refuses with a reason while a project would
 // break, and the scheduler starts nothing as the account before that copy is there.
+// And, while it waits (task bdas): the running tasks it names, and cancelling it from Settings.
 // Throwaway ATELIER_HOME, agentRoot and user folder; nothing starts an agent.
 //   node --test test/agent-account-settings.test.mjs   (drafted in runs/6db5/tools; ATELIER_PKG points at the checkout)
 import { test, before, after } from 'node:test';
@@ -11,6 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-acct-'));
@@ -345,4 +347,114 @@ test('a switch that goes through after a pass published starts nothing until the
   assert.deepEqual(started, ['q2']);
   assert.ok(await current(), 'published before it started');
   cfg({});
+});
+
+// ---------- while the switch waits (task bdas) ----------
+const running = list => {
+  for (const c of cards.all()) fs.rmSync(cards.cardPath(c.meta.id));
+  list.forEach(([title, project], i) => cards.save({ meta: { id: `r${i}`, title, project, status: 'running', iteration: 1, iterations: 3, hours: 1 }, body: '' }));
+};
+const pending = () => { const since = new Date().toISOString(); cfg({ agentAccountPending: since }); return since; };
+
+test('the running tasks a switch waits for are named with their project, the first three', () => {
+  running([]);
+  cfg({});
+  fs.writeFileSync(credFile, '<saved password>');
+  assert.equal('tasks' in dash.agentAccountState({ warnings: false }), false, 'nothing running, nothing named');
+  running([['Draw <b>it</b>', 'shop'], ['Two', 'voice'], ['Three', 'shop'], ['Four', 'shop'], ['Five', 'shop']]);
+  for (const set of [() => cfg({}), pending]) {
+    set();
+    const s = dash.agentAccountState({ warnings: false });
+    assert.equal(s.running, 5);
+    assert.equal(s.tasks.length, 3);
+    for (const t of s.tasks) assert.deepEqual(Object.keys(t), ['title', 'project']);
+    assert.ok(s.tasks.every(t => ['Draw <b>it</b>', 'Two', 'Three', 'Four', 'Five'].includes(t.title)));
+  }
+  cfg({ agentAccount: 'atelier-agent-test-nobody' });
+  assert.equal('tasks' in dash.agentAccountState(), false, 'once switched there is nothing to wait for');
+  running([]);
+  cfg({});
+});
+
+test('cancelling needs a session and the version of a waiting switch; anything else leaves it waiting', async () => {
+  const since = pending();
+  await ready();
+  const body = JSON.stringify({ action: 'agent-account', on: false, version: 'false' });
+  const post = headers => fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body });
+  assert.equal((await post({ 'x-atelier': '1' })).status, 401, 'no session');
+  assert.notEqual((await post({ cookie })).status, 200, 'no X-Atelier header');
+  // 'true' is what the off button sends once agents are on their own account: stale while a switch only waits.
+  const stale = await act({ action: 'agent-account', on: false, version: 'true' });
+  assert.equal(stale.status, 409, JSON.stringify(stale.body));
+  assert.equal(config().agentAccountPending, since);
+  cfg({});
+});
+
+test('cancelling a waiting switch clears it, so new tasks stop being held', asOwnerOnly, async () => {
+  pending();
+  const inbox = await lib('inbox.mjs');
+  assert.match(inbox.agentHold(), /switching agents/);
+  const r = await act({ action: 'agent-account', on: false, version: 'false' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.result, 'off');
+  assert.equal(config().agentAccountPending, undefined);
+  assert.equal(config().agentAccount, undefined);
+  assert.equal(inbox.agentHold(), '');
+  cfg({});
+});
+
+// The section's own code from dashboard/app.js, with the page around it stood in.
+const SRC = fs.readFileSync(path.join(PKG, 'dashboard', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+const piece = (head, close) => {
+  const start = SRC.indexOf(head), end = SRC.indexOf(close, start);
+  assert.ok(start >= 0 && end > start, `${head.trim()} is in app.js`);
+  return SRC.slice(start, end + close.length);
+};
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function page() {
+  const sent = [], toasts = [], handlers = {};
+  const listen = (type, fn) => { handlers[type] = fn; };
+  const ctx = {
+    esc, I: () => '', cap1: s => s, longAgo: () => 'now', addEventListener: listen,
+    document: { addEventListener: listen, querySelector: () => null },
+    post: async body => { sent.push(JSON.parse(JSON.stringify(body))); return 'off'; },
+    toast: t => toasts.push(t), refresh: async () => {}, faceRisky: () => false, faceOn: () => true,
+    q: () => new URLSearchParams(), here: () => true, A: () => '',
+  };
+  vm.createContext(ctx);
+  vm.runInContext(`${piece('async function act(body', '\n}\n')}
+${piece('  let acctWarn = []', '\n  // ── Every project ──')}
+${piece("  document.addEventListener('click', async e => {\n    const nav = e.target.closest('.sets .s-nav", '\n  });\n')}
+this.line = acctLine;`, ctx);
+  const button = { dataset: { sa: 'acct-cancel' }, innerHTML: '', isConnected: true, setAttribute() {}, removeAttribute() {} };
+  const click = () => handlers.click({ target: { closest: s => (s === '.sets [data-sa]' ? button : null) } });
+  return { sent, toasts, click, html: a => ctx.line({ state: 'ready', canSwitch: true, running: 0, ...a }) };
+}
+const RUNNING = { running: 5, tasks: [{ title: 'Draw <img src=x> "it"', project: 'shop' }, { title: 'Long '.repeat(40), project: 'voice<lab' }, { title: 'Third', project: '' }] };
+
+test('ready with tasks running: the wait and the tasks are said by the Switch button, escaped', () => {
+  const html = page().html(RUNNING);
+  assert.match(html, /new tasks in every project wait until these finish, which can take an hour or more\./);
+  assert.match(html, /Draw &lt;img src=x&gt; &quot;it&quot; · shop<br>/);
+  assert.match(html, /· voice&lt;lab<br>Third<br>and 2 more<\/p>/);
+  assert.doesNotMatch(html, /<img/);
+  assert.ok(!html.includes('Long '.repeat(30)), 'a long title is cut short');
+  assert.ok(html.indexOf('acct-tasks') < html.indexOf('data-sa="acct-on"'));
+  assert.doesNotMatch(page().html(), /acct-tasks|an hour or more/);
+});
+
+test('waiting: says nothing new starts, names the tasks, and offers to cancel rather than switch', () => {
+  const html = page().html({ ...RUNNING, switching: 'x' });
+  assert.match(html, /No new task starts in any project until these finish\./);
+  assert.match(html, /and 2 more/);
+  assert.match(html, /<button class="btn btn-secondary" type="button" data-sa="acct-cancel">Cancel the switch<\/button>/);
+  assert.doesNotMatch(html, /acct-on|<img/);
+  assert.doesNotMatch(page().html({ switching: 'x', canSwitch: false }), /acct-cancel/);
+});
+
+test('Cancel the switch sends the version a waiting switch has, with no confirm, and says what follows', async () => {
+  const p = page();
+  await p.click();
+  assert.deepEqual(p.sent, [{ action: 'agent-account', on: false, version: 'false' }]);
+  assert.deepEqual(p.toasts, ['Agents still run as you, and waiting tasks can start']);
 });

@@ -2920,25 +2920,36 @@ const Settings = (() => {
     return `<div class="acct-why" role="alert"><p class="field-error">${I('alert')}<span>${esc(first)}</span></p>${rest.map(s => `<p class="field-help">${/ can't work under the agents' own account yet\.$/.test(s) ? `<b>${esc(s)}</b>` : esc(s)}</p>`).join('')}</div>`;
   };
 
+  // What a switch-over waits for: up to three running tasks by name, then how many more. Titles are written by agents,
+  // so they are escaped, and cut short because a lead's title can be a whole brief.
+  const waitList = a => {
+    const shown = a.tasks || [], more = a.running - shown.length;
+    const name = t => (t.title.length > 90 ? `${t.title.slice(0, 89).trimEnd()}…` : t.title);
+    const lines = shown.map(t => `${esc(name(t))}${t.project ? ` · ${esc(t.project)}` : ''}`);
+    return !shown.length ? '' : `<p class="field-help acct-tasks">${[...lines, ...(more > 0 ? [`and ${more} more`] : [])].join('<br>')}</p>`;
+  };
+
   // The agents' own Windows account and its Claude sign-in (overview.agentAccount; agent-account design, step 9):
   // one line, its dot coloured by meaning (green signed in, red needs you, none while it simply isn't in use yet),
   // and one quiet line of what to do. An older server sends nothing, and the section stays out.
   const acctLine = a => {
-    const tasks = n => `${n} task${n === 1 ? ' is' : 's are'} running now`;
     const S = {
       none: ['', 'Agents run as you.', 'Their own Windows account keeps your secrets and approvals out of their reach. It’s a one-time setup on your PC.'],
-      ready: ['', 'Agents still run as you. Their own account is set up.', `Switching over waits for running tasks to finish${a.running ? ` (${tasks(a.running)})` : ''}.`],
+      ready: ['', 'Agents still run as you. Their own account is set up.', a.running ? 'If you switch now, new tasks in every project wait until these finish, which can take an hour or more.' : 'Switching over waits for running tasks to finish.'],
       'signed-in': ['done', 'Agents run as their own account, signed in to your Claude plan.', a.signedAt ? `Sign-in last renewed ${esc(longAgo(a.signedAt))}.` : ''],
       'signed-out': ['needs', 'The agents’ account isn’t signed in to Claude yet.', 'Agents can’t run until it is. Sign in once on your PC, in the window opened as the agents’ account.'],
       expired: ['needs', 'The agents’ Claude sign-in has expired.', `Agents can’t run until you sign in again on your PC, in the window opened as the agents’ account.${a.since ? ` It stopped working ${esc(longAgo(a.since))}.` : ''}`],
     }[a.state];
     if (!S) return '';
     let [dot, line, help] = S;
-    // Asked for, and waiting on running tasks: say so, and don't offer the switch a second time.
+    // Asked for, and waiting on running tasks: say what it waits for, and offer to cancel instead of switching again.
     const switching = a.state === 'ready' && a.switching;
-    if (switching) [line, help] = ['Switching agents to their own account.', `New tasks wait until the running ones finish${a.running ? ` (${tasks(a.running)})` : ''}.`];
+    if (switching) [line, help] = ['Switching agents to their own account.', a.running ? 'No new task starts in any project until these finish.' : 'No task is running now, so the switch finishes shortly. No new task starts until it does.'];
     // The switch-over, once the server can do it (a.canSwitch): one step on, one step back (confirmed) when on.
-    const btn = !a.canSwitch || switching ? '' : a.state === 'ready'
+    // Cancelling needs no confirm: nothing has changed yet.
+    const btn = !a.canSwitch ? '' : switching
+      ? `<button class="btn btn-secondary" type="button" data-sa="acct-cancel">${I('x')}Cancel the switch</button>`
+      : a.state === 'ready'
       ? `<button class="btn btn-primary" type="button" data-sa="acct-on">${I('play')}Switch agents to their own account</button>`
       : a.state === 'none' ? '' : `<button class="btn btn-secondary" type="button" data-sa="acct-off">${I('refresh')}Run agents as you again…</button>`;
     // Signing in again after an expiry: the button, then what its run is doing or said (a.signin).
@@ -2950,7 +2961,7 @@ const Settings = (() => {
     const off = (a.state === 'ready' || a.state === 'none') && !switching;
     const why = off && acctWhy ? whyHtml() : '';
     const lost = off && a.state === 'ready' ? acctWarn.map(w => `<p class="field-help">${esc(w)}</p>`).join('') : '';
-    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${said}${signIn || btn ? `<div class="f-actions">${signIn}${btn}</div>` : ''}${why}${lost}`;
+    return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${a.state === 'ready' ? waitList(a) : ''}${said}${signIn || btn ? `<div class="f-actions">${signIn}${btn}</div>` : ''}${why}${lost}`;
   };
 
   // ── Every project ──
@@ -3235,6 +3246,8 @@ const Settings = (() => {
       show();
       if (acctWhy) { document.querySelector('.sets [data-sa="acct-on"]')?.focus({ preventScroll: true }); loadWarnings(true); refresh().catch(() => {}); }
     }
+    // While a switch waits, agents are still not on their own account, so that is the version (false) this sends.
+    if (b.dataset.sa === 'acct-cancel') go({ action: 'agent-account', on: false, version: 'false' }, 'Agents still run as you, and waiting tasks can start', 'Cancelling…');
     if (b.dataset.sa === 'acct-off' && confirm('Run agents as you again? They can reach your files and secrets again, as before the switch. You can switch back here.')) go({ action: 'agent-account', on: false, version: 'true' }, 'Agents run as you again', 'Switching back…');
     if (b.dataset.sa === 'restart') go({ action: 'lead-restart', project: a }, `Restarting the lead for ${a} with a fresh start`, 'Restarting…');
     if (b.dataset.sa === 'close' && confirm(`Close ${a}? Its lead stops, nothing more is pushed, and it leaves your Inbox. You can reopen it here.`)) go({ action: 'project-close', project: a }, `Closed ${a}`, 'Closing…');
