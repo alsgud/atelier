@@ -76,3 +76,6 @@ _2026-12-21 · A-68, owner 22 Dec_
 
 ## R-25: What agents may have under their own Windows account: (1) never the owner's Obsidian key; (2) never Tuesday's memories of the owner or her saved sign-in (.tuesday, .mem0): agents test with made-up samples; (3) a read-only copy of Tuesday's artwork (Documents/tuesday-assets); (4) about 2 GB for the voice project's software and up to 4 GB for only the AI models its tests use. Nothing of the owner's is copied until the owner separately approves switching the account on.
 _2026-12-23 · A-79, owner 23 Dec 2026: All four are fine: as suggestion_
+
+## R-26: The whole PC stays at 9 agents at once while full speed is on, even when memory runs low. The lead doesn't propose lowering it again unless the owner raises it or work is actually being lost.
+_2026-12-24 · A-90, owner 25 Dec 2026: no try toi stay on 9_
