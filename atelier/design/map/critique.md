@@ -54,6 +54,8 @@ An independent review found the first two. The rest came from pressing every con
 | After a window got lower, the map kept an empty stretch to scroll | medium | Old lines no longer count towards its height |
 | A short message at the bottom took clicks meant for the parts under it, for 4 seconds | medium | It lets them through |
 | With reduced motion, lines missed their rooms after a resize | medium | The plan's gaps change at once |
+| After coming out of a part, lines were drawn too large: they were measured while the map still zoomed back. Seen only in the recording | medium | Measured at the map's own size |
+| "Place not confirmed" stood next to a link's words, as if the link were in doubt | medium | Gone while a link's words show |
 | In a replay, a part reached by keyboard could stay behind the time bar | medium | The plan scrolls it clear |
 | White dots on every paused part shouted as loud as the working ones | medium | Grey and fainter; lilac and red stay strong |
 

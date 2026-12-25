@@ -86,7 +86,7 @@ details { color: var(--text-2); font-size: var(--text-sm); } summary { min-heigh
 /* text standing in the brightest part of a lit window's glow is full strength */
 .room[data-k="lit"] :is(.is, .more), .job .note { color: var(--text); }
 /* a room made short by the replay bar drops its count before it cuts it */
-@media (min-width: 1200px) and (min-height: 760px) { @container (max-height: 135px) { .is ~ .more { display: none; } .room[data-guess] .more { display: block; } .room[data-guess] .is { display: none; } } } /* a doubt about its place matters more than what the part is */
+@media (min-width: 1200px) and (min-height: 760px) { @container (max-height: 135px) { .is ~ .more { display: none; } .room[data-guess]:not(.near) .more { display: block; } .room[data-guess] .is { display: none; } } } /* a doubt about its place matters more than what the part is */
 @media (min-width: 768px) and (max-width: 1199px), (min-width: 768px) and (max-height: 759px) { [data-guess] .more span { display: none; } } /* no room for both: the count is inside */
 .ties + .note { margin-top: var(--space-2); }
 .trouble { padding: var(--space-4); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1.5px var(--needs); } .trouble h3 { color: var(--needs); }

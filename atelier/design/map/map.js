@@ -167,7 +167,8 @@ function lanes(runs, gap) {
   const most = Math.max(0, ...order.map((r) => r.n)); for (const r of order) r.l.lane = (r.n - most / 2) * Math.min(10, (gap - 20) / (most || 1));
 }
 function route(list, trunk) {
-  const o = plan.getBoundingClientRect(), box = Object.fromEntries($$('.room').map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.p, { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top + plan.scrollTop, b: r.bottom - o.top + plan.scrollTop, c: P[e.dataset.p].at[0], low: P[e.dataset.p].at[1] >= 7 }]; }));
+  const o = plan.getBoundingClientRect(), z = o.width / plan.offsetWidth || 1; // the plan may still be zooming back when you come out of a part: measure it at its own size
+  const box = Object.fromEntries($$('.room').map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.p, { l: (r.left - o.left) / z, r: (r.right - o.left) / z, t: (r.top - o.top) / z + plan.scrollTop, b: (r.bottom - o.top) / z + plan.scrollTop, c: P[e.dataset.p].at[0], low: P[e.dataset.p].at[1] >= 7 }]; }));
   const top = Object.values(box).filter((b) => !b.low), col = (c) => top.filter((b) => b.c === c), left = (c) => Math.min(...Object.values(box).filter((b) => b.c === c).map((b) => b.l)), right = (c) => Math.max(...Object.values(box).filter((b) => b.c === c).map((b) => b.r));
   const gut = (c) => (c < 1 ? left(1) - 12 : c > 3 ? right(4) + 12 : (right(c) + left(c + 1)) / 2), floor = Math.max(...top.map((b) => b.b)) + 10;
   const mid = (b) => (b.t + b.b) / 2, port = {}, at = (id, side, key, l) => { (port[id + side] ??= []).push({ key, l }); };
