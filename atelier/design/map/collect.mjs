@@ -44,7 +44,8 @@ const python = (from, src) => {
 const script = (from, src) => [...src.matchAll(/(?:from\s+|import\s*\(\s*|^\s*import\s+)['"](\.{1,2}\/[^'"]+)['"]/gm)].map((m) => new URL(m[1], 'file:///' + from).pathname.slice(1)).filter((p) => known.has(p));
 const links = {};
 for (const f of code) { const a = partOf(f.path); if (!a) continue; for (const t of new Set((N.js ? script : python)(f.path, f.text))) { const b = partOf(t); if (b && b !== a) links[`${a}>${b}`] = (links[`${a}>${b}`] || 0) + 1; } }
-const linkList = Object.entries(links).filter(([k]) => !k.split('>').some((p) => N.tooling.includes(p))).map(([k, n]) => ({ a: k.split('>')[0], b: k.split('>')[1], n, say: N.says[k] || '' })).sort((x, y) => y.n - x.n);
+const seen = {}; for (const f of all) { const p = partOf(f.path); if (p && /\.(py|[cm]?js|ts|ps1|sh)$/.test(f.path)) (seen[p] ??= [0, 0])[isCode(f.path) ? 0 : 1]++; } // read for links, and not read: the page may only say "no links" about what was read
+const linkList = Object.entries(links).map(([k, n]) => ({ a: k.split('>')[0], b: k.split('>')[1], n, say: N.says[k] || '' })).sort((x, y) => y.n - x.n);
 for (const [a, b, say] of N.declared || []) linkList.push({ a, b, n: 0, say, unsure: true });
 
 /* ── Work: each card's life from the event log, and the files it really changed ── */
@@ -101,7 +102,7 @@ const looked = Math.max(0, ...(existsSync(asksFile) ? JSON.parse(readFileSync(as
 
 const out = {
   name: N.name, now, looked, ref: N.ref, sha: text('rev-parse', '--short', N.ref).trim(), areas: N.areas,
-  parts: N.parts.map((p) => ({ id: p.id, name: p.name, area: p.area, at: p.at, is: p.is, stack: p.stack, folders: p.paths, files: files[p.id] || 0, changed: ms(text('log', '-1', '--no-merges', '--format=%cI', N.ref, '--', ...p.paths.map((g) => `:(glob)${g.endsWith('/') ? g + '**' : /\.\w+$/.test(g) ? g : g + '*'}`)).trim()) || 0,
+  parts: N.parts.map((p) => ({ id: p.id, name: p.name, area: p.area, at: p.at, is: p.is, stack: p.stack, folders: p.paths, files: files[p.id] || 0, read: seen[p.id]?.[0] || 0, unread: seen[p.id]?.[1] || 0, changed: ms(text('log', '-1', '--no-merges', '--format=%cI', N.ref, '--', ...p.paths.map((g) => `:(glob)${g.endsWith('/') ? g + '**' : /\.\w+$/.test(g) ? g : g + '*'}`)).trim()) || 0,
     pieces: p.pieces.map(([name]) => name), docs: p.docs.filter(([, f]) => known.has(f)), decided: p.rulings.filter((r) => rulings[r]).map((r) => ({ id: r, ...rulings[r] })) })),
   tooling: N.tooling, links: linkList, unplaced: Object.entries(unplaced), wants: Object.fromEntries(Object.entries(wants).filter(([k]) => works.some((x) => x.w.why.includes(k)))), works: works.map((x) => x.w), pictures: N.pictures || {},
 };

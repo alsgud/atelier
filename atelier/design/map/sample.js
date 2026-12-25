@@ -2,7 +2,7 @@
    "Greengate" is big: a farm shop that packs and delivers vegetable boxes. "Birdsong" is small. */
 const MAPS = (() => {
   const H = 36e5, now = Date.now(), t = (h) => now - h * H;
-  const part = (id, name, area, at, is, stack, pieces, o = {}) => ({ id, name, area, at, is, stack, folders: [`src/${id}/`], files: 8 + name.length * 2, changed: t(o.quiet ?? 40), pieces, docs: (o.docs || []).map((d) => [d, `docs/${id}.md`]), decided: (o.decided || []).map((words, i) => ({ id: `R-${i + 1}`, words, t: t(90 + i * 200) })) });
+  const part = (id, name, area, at, is, stack, pieces, o = {}) => ({ id, name, area, at, is, stack, folders: [`src/${id}/`], files: 8 + name.length * 2, read: o.unread || !stack ? 0 : 8, unread: o.unread || 0, changed: t(o.quiet ?? 40), pieces, docs: (o.docs || []).map((d) => [d, `docs/${id}.md`]), decided: (o.decided || []).map((words, i) => ({ id: `R-${i + 1}`, words, t: t(90 + i * 200) })) });
   // states: [hours ago, state, why]; may: where its list allows it to work; at: [hours ago, where it saved work]
   const work = (id, role, short, states, may, at = [], why = '') => ({ id, role, title: short, short, why, states: states.map(([h, k, w = '']) => [t(h), k, w]), may, at: at.map(([h, on]) => [t(h), on]), last: at.length ? `Save: ${short.toLowerCase()}` : '' });
   const link = (a, b, n, say = '') => ({ a, b, n, say }), guess = (a, b, say) => ({ a, b, n: 0, say, unsure: true });
@@ -25,7 +25,8 @@ const MAPS = (() => {
       part('notes', 'Research and plans', 'back', [4, 7, 1], 'What was looked into and decided', '', ['Research', 'Plans']),
     ],
     tooling: ['run', 'checks', 'notes'],
-    links: [link('front', 'basket', 22, 'puts the box you chose into it'), link('basket', 'money', 17, 'asks it to take the payment'), link('basket', 'fill', 14, 'gives it the week’s orders'), link('fill', 'fields', 13, 'asks what is ripe'), link('fill', 'stock', 11, 'takes from the store first'), link('basket', 'fields', 9, 'checks what can be promised'), link('route', 'basket', 8, 'reads who gets a box today'), link('fill', 'print', 6, 'sends each box’s contents'), link('help', 'basket', 6, 'swaps an item in an order'), link('route', 'letters', 5, 'says when a van leaves'), link('money', 'letters', 5, 'has receipts sent'), link('front', 'letters', 2), link('stock', 'fields', 2, 'tells it what came in'), guess('route', 'maps', 'may ask it for closed roads')],
+    links: [link('front', 'basket', 22, 'puts the box you chose into it'), link('basket', 'money', 17, 'asks it to take the payment'), link('basket', 'fill', 14, 'gives it the week’s orders'), link('fill', 'fields', 13, 'asks what is ripe'), link('fill', 'stock', 11, 'takes from the store first'), link('basket', 'fields', 9, 'checks what can be promised'), link('route', 'basket', 8, 'reads who gets a box today'), link('fill', 'print', 6, 'sends each box’s contents'), link('help', 'basket', 6, 'swaps an item in an order'), link('route', 'letters', 5, 'says when a van leaves'), link('money', 'letters', 5, 'has receipts sent'), link('front', 'letters', 2), link('stock', 'fields', 2, 'tells it what came in'), link('checks', 'basket', 21), link('basket', 'run', 12), link('checks', 'fill', 9), link('money', 'run', 6), link('checks', 'run', 4),
+      link('maps', 'route', 2), guess('route', 'maps', 'may ask it for closed roads')], // an import that says nothing about the guess: it must stay a guess
     unplaced: [], pictures: {},
     wants: { 'C-1': 'I can swap one vegetable without calling anyone', 'C-2': 'Nobody gets something they are allergic to', 'C-3': 'The van never waits for a box' },
     works: [
@@ -37,7 +38,8 @@ const MAPS = (() => {
       work('ff66', 'designer', 'A calmer home page', [[2.5, 'waiting', 'queued']], [['front', ['Home page']]]),
       work('gg77', 'researcher', 'Which weather guess is best?', [[23, 'waiting', 'queued'], [14, 'working'], [10, 'done']], [['notes', ['Research']]], [[11, [['notes', ['Research']]]]]),
       work('hh88', 'builder', 'Counting faster on Mondays', [[12, 'waiting', 'another']], [['stock', ['Counting in']]]),
-      work('ii99', 'builder', 'Backups you can open', [[60, 'working'], [50, 'done']], [['run', ['Backups']]]),
+      work('jj10', 'builder', 'Labels that survive the cold room', [[3, 'waiting', 'queued'], [0.5, 'working']], [['print', ['Box labels']]]), // nothing saved yet
+      work('ii99','builder', 'Backups you can open', [[60, 'working'], [50, 'done']], [['run', ['Backups']]]),
     ],
   };
   const small = {
@@ -47,7 +49,7 @@ const MAPS = (() => {
       part('ear', 'Listening', 'know', [2, 1, 6], 'Cleans up the sound and finds the song in it', 'Python', ['Wind and noise', 'Finding the song'], {}),
       part('name', 'Naming the bird', 'know', [3, 1, 6], 'Matches the song to a bird', 'a small model on the phone', ['The model', 'Look-alikes'], { quiet: 90 }),
       part('list', 'Bird facts', 'know', [4, 1, 6], 'Pictures and facts for each bird', 'a file of facts', ['Pictures', 'Facts'], { quiet: 400 }),
-      part('checks', 'Tests', 'back', [1, 7, 1], 'Plays 200 recordings and counts the misses', 'pytest', ['Recordings']),
+      part('checks', 'Tests', 'back', [1, 7, 1], 'Plays 200 recordings and counts the misses', 'pytest', ['Recordings'], { unread: 12 }),
     ],
     tooling: ['checks'], unplaced: [['src/night', 2]], wants: {}, pictures: {},
     links: [link('app', 'ear', 6, 'sends what the phone hears'), link('ear', 'name', 5, 'passes on the clean song'), link('name', 'list', 4, 'looks up the bird’s page'), link('app', 'list', 3, 'shows its pictures')],

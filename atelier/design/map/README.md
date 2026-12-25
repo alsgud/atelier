@@ -13,7 +13,9 @@ One screen that shows a big project's parts as rooms in a plan, how they connect
 - **A room says one thing:** its name and one line. Lit lilac: an agent is here. Red frame: stuck. Green tick: finished since you last looked. Dim name: quiet.
 - **Lines are quiet until you ask.** Point at a room (or reach it with the arrows): its lines come forward, and every connected room says what passes between them. All of a room's lines share one trunk that branches, so they never cross, however many there are.
 - **Going in** looks like the board's rooms: who is on it and for which of your wishes, what waits, what finished, what is inside, connections, pictures if there are any, your decisions, papers. "Talk about this" is in sight at every size.
-- **Dotted means not confirmed,** for a line and for an agent's place.
+- **Dotted means not confirmed,** for a line and for a task's place, also when it is waiting. Lilac dots: an agent is working. Grey: waiting. Red: stuck.
+- **Two parts can be linked in several ways, but the map says one thing about them, and that one thing decides.** If it is a guess, the link stays a guess, even when an unrelated import joins the same two parts.
+- **Parts behind the scenes get no lines,** because nearly everything uses them. Choose a part and they say "Linked in the code, in 32 places. No line drawn"; inside a part they are listed. The page never says "no links" when some were left out.
 
 ## Layouts tried
 `wireframes.html`, PC and phone each, before any styling.
@@ -64,7 +66,11 @@ Going in: the plan zooms at the room, 420 ms on the board's curve; walking to th
 | Several agents | **2 agents** *first line*, and one more thing |
 | The same agent's other part | **Builder** Also here, from *part* |
 | Listed, nothing saved there | **Builder** May work here too, from *part* |
-| Nothing saved, several parts possible | Starting. Place not confirmed |
+| No saved work found, whether working, waiting or stuck | Place not confirmed. Inside: No saved work found yet, so its place is not confirmed |
+| Some of a part's agents have saved, some not | 1 of 2 not confirmed here |
+| In the top line, a part that is only a guess | 3 working: *part* and maybe *part* |
+| A guess, where the code does link the two parts | Not confirmed: the code links them in 2 places, but doesn't show this |
+| A part without links | Nothing in the code links it to another part. / No links found, but 103 of its code files weren't read for links. / It holds no code, so there are no links to show. |
 | Finished, being checked | **Being checked** *line* |
 | Queued, or waiting for a task | **Next** *line* |
 | Held by the lead, or at its limit | **Paused** *line* |
@@ -77,7 +83,7 @@ Going in: the plan zooms at the room, 420 ms on the board's curve; walking to th
 |---|---|---|
 | Parts, areas, places, names, "what it is", stack | A names file: which folders belong to which part | **An AI drafts it once, the lead or owner corrects it.** Here written by hand after reading the project's docs and code |
 | Which files a part has, last change | Git, on the team's branch | Automatic |
-| Lines and their strength | Import lines between parts' files | Automatic. Shared files (settings and such) and tests are left out |
+| Lines and their strength | Import lines between parts' files | Automatic. Shared files (settings and such) and the code in test folders are not read; each part carries how many of its files were not |
 | What passes along a line | A sentence in the names file | **Lead.** Without one: "Linked in the code, in 4 places" |
 | Links code can't show (over the network) | The names file, marked not confirmed | **Lead** |
 | Working, waiting, stuck, being checked, finished | Atelier's event log | Automatic |
@@ -92,6 +98,7 @@ Going in: the plan zooms at the room, 420 ms on the board's curve; walking to th
 - **Place lags.** It moves when work is saved, so it can be some minutes behind.
 - A commit is matched to the task running at that time whose file list covers at least half of it. Two tasks with overlapping lists at the same moment can be mixed up.
 - Commits with only tests or docs don't move an agent, unless its card is about those.
+- A finished task whose saved work could not be matched stands where its card put it, and that is not marked.
 - Import counts say "uses", never "sends data".
 - Half of the voice project's links have a written sentence, checked by sampling against the code. The rest say only that they are linked.
 - Research and docs tasks sit in "Research and plans", whatever they are about.
@@ -102,7 +109,9 @@ Going in: the plan zooms at the room, 420 ms on the board's curve; walking to th
 ```
 name, now, looked            looked: when the owner last had this project open. Atelier doesn't record it yet
 areas    [id, name]
-parts    id, name, area, at [column, row, height], is, stack, folders, files, changed, pieces, docs [name, file], decided [id, words, t]
+parts    id, name, area, at [column, row, height], is, stack, folders, files, read, unread, changed, pieces, docs [name, file], decided [id, words, t]
+         read, unread: code files read and not read for links
+tooling  [part id]           parts behind the scenes: their links are sent, but drawn without a line
 links    a, b, n, say?, unsure?
 unplaced [folder, files]     code in no part: "1 not placed yet", never a guess, and nothing placed moves
 wants    { C-id: the owner's words }
@@ -129,7 +138,7 @@ On this PC, headless Chrome with the graphics card, real data (3 MB, almost all 
 A range is over several full runs on a PC that was busy with other agents. R-4 asks for about 100 ms to first paint: the PC is at that line, a slow phone is not when it opens the page cold. In the dashboard, draw the map from what is already loaded. The first replay in a just started browser pauses for 0.2 to 0.3 s at its start (the page's own work there is 20 ms, the rest looks like graphics warming up); later replays don't. The first page in a just started browser paints after 0.5 to 0.8 s.
 
 ## Tested, and not
-Real touch, mouse, wheel and keys in a sandboxed frame at 358×590 and 1000×648; no room moves in any replay moment; contrast, sizes, names and focus: see `critique.md`. **Not tested:** a real iPhone (Safari's own back swipe, the home bar), a real screen reader, a project with more than 14 parts.
+Real touch, mouse, wheel and keys in a sandboxed frame at 358×590 and 1000×648, and on their own at 390 and 1440: every button on every part of both projects, the time slider, resizing, turning the phone; no room moves in any replay moment; contrast, sizes, names and focus: see `critique.md`. **Not tested:** a real iPhone (Safari's own back swipe, the home bar), a real screen reader, a project with more than 14 parts.
 
 **Stand-ins:** Talk shows that the part comes along, the conversation itself is `../talk`; papers say they would open in Docs; "Ask the lead to map it" sends nothing.
 

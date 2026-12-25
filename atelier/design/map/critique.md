@@ -41,6 +41,22 @@ Lines counted by a script: at rest and with every part chosen, both real project
 
 After: no crossings at rest, no near-doubled lines, none over a room, at all three widths.
 
+## Round 4 (26 Dec 2026)
+
+An independent review found the first two. The rest came from pressing every control with real input at 1000×648, 358×590, 1440 and 390, then resizing and turning the page.
+
+| Found | Weight | Done |
+|---|---|---|
+| A guessed link was drawn as fact: an unrelated import between the same two parts cleared its doubt | high | What the link says decides, not what else joins the parts |
+| Inside two parts it said "Nothing in the code links it to another part", which was false: links to parts behind the scenes had been dropped | high | They are kept, listed inside, and named on the map with "No line drawn" |
+| Work without a saved change looked certain when only one part was possible, or when it was waiting | high | Dotted frame and "Place not confirmed", on the map and inside |
+| A part chosen by keyboard, then a window made narrow: the map stayed dimmed | medium | Choosing ends where there are no lines, and comes back when the window is wide again |
+| After a window got lower, the map kept an empty stretch to scroll | medium | Old lines no longer count towards its height |
+| A short message at the bottom took clicks meant for the parts under it, for 4 seconds | medium | It lets them through |
+| With reduced motion, lines missed their rooms after a resize | medium | The plan's gaps change at once |
+| In a replay, a part reached by keyboard could stay behind the time bar | medium | The plan scrolls it clear |
+| White dots on every paused part shouted as loud as the working ones | medium | Grey and fainter; lilac and red stay strong |
+
 ### Accessibility, measured
 Dark and light at 390, 768 and 1440, in six views (map, part, stuck part, Talk, replay, small project).
 

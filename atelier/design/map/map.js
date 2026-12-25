@@ -103,14 +103,14 @@ function open(i) {
 const lineOf = (p) => {
   const x = inPart(p.id), recent = x.done.filter((w) => stateAt(w)[0] > recentFrom());
   const n = [x.waiting.length && tasks(x.waiting.length), x.stuck.length && x.on.length && `<em>${x.stuck.length} stuck</em>`, recent.length && (x.on.length || x.stuck.length || x.waiting.length) && `${recent.length} finished`].filter(Boolean);
-  const more = n.length ? n.join(' · ') : '';
-  /* nothing saved yet and several parts on its card: which one it is in is a guess, drawn dotted like an unconfirmed line */
-  const guess = x.on.length && x.on.every((w) => !whereAt(w).sure && whereAt(w).also.length);
-  if (x.on.length) { const w = x.on[0], r = is(w, 'review'); return { k: 'lit', guess, html: `${x.on.map((v) => win(is(v, 'review') ? 'lit still' : 'lit')).slice(0, 3).join('')}<b>${x.on.length > 1 ? `${x.on.length} agents` : r ? 'Being checked' : role(w)}</b> ${esc(name(w))}${x.on.length > 1 ? `${/[?!.]$/.test(name(w)) ? ' And' : ', and'} ${x.on.length === 2 ? 'one more thing' : `${x.on.length - 1} more things`}` : ''}`, more: guess ? 'Starting. Place not confirmed' : more }; }
-  if (x.stuck.length) return { k: 'stuck', html: `<b>Stuck</b> ${esc(name(x.stuck[0]))}`, more };
-  if (x.also.length) { const w = x.also[0], a = whereAt(w); return { k: 'also', html: `${win('dim')}<b>${role(w)}</b> ${a.sure ? 'Also here' : 'May work here too'}, from ${esc(P[a.main].name)}`, more }; }
+  /* nothing saved yet: its card says where it may work, not where it is, so its place is drawn dotted like an unconfirmed line */
+  const loose = (w) => !whereAt(w).sure, NOT = 'Place not confirmed', more = (w, l = n) => (w && loose(w) ? NOT + (l.length ? `<span> · ${l.join(' · ')}</span>` : '') : l.join(' · '));
+  const unsaved = x.on.filter(loose).length, guess = unsaved === x.on.length;
+  if (x.on.length) { const w = x.on[0], r = is(w, 'review'); return { k: 'lit', guess, html: `${x.on.map((v) => win(is(v, 'review') ? 'lit still' : 'lit')).slice(0, 3).join('')}<b>${x.on.length > 1 ? `${x.on.length} agents` : r ? 'Being checked' : role(w)}</b> ${esc(name(w))}${x.on.length > 1 ? `${/[?!.]$/.test(name(w)) ? ' And' : ', and'} ${x.on.length === 2 ? 'one more thing' : `${x.on.length - 1} more things`}` : ''}`, more: unsaved && !guess ? [`${unsaved} of ${x.on.length} not confirmed here`, ...n].join(' · ') : more(w) }; }
+  if (x.stuck.length) return { k: 'stuck', guess: loose(x.stuck[0]), html: `<b>Stuck</b> ${esc(name(x.stuck[0]))}`, more: more(x.stuck[0]) };
+  if (x.also.length) { const w = x.also[0], a = whereAt(w); return { k: 'also', guess: !a.sure, more: more(), html: `${win('dim')}<b>${role(w)}</b> ${a.sure ? 'Also here' : 'May work here too'}, from ${esc(P[a.main].name)}` }; }
   if (recent.length) return { k: 'done', html: `${ic('tick')}<b>Finished</b> ${esc(name(recent[0]))}`, more: x.waiting.length ? tasks(x.waiting.length) : '' };
-  if (x.waiting.length) return { k: 'wait', html: `${win()}<b>${['queued', 'another'].includes(stateAt(x.waiting[0])[2]) ? 'Next' : 'Paused'}</b> ${esc(name(x.waiting[0]))}`, more: x.waiting.length > 1 ? tasks(x.waiting.length - 1, 'more ') : '' };
+  if (x.waiting.length) return { k: 'wait', guess: loose(x.waiting[0]), html: `${win()}<b>${['queued', 'another'].includes(stateAt(x.waiting[0])[2]) ? 'Next' : 'Paused'}</b> ${esc(name(x.waiting[0]))}`, more: more(x.waiting[0], x.waiting.length > 1 ? [tasks(x.waiting.length - 1, 'more ')] : []) };
   const last = Math.max(p.changed <= S.t ? p.changed : 0, ...x.done.map((w) => stateAt(w)[0])); return { k: 'quiet', html: last ? `Quiet ${since(last)}` : 'Quiet', more: '' };
 };
 let prev = null; // which room each working agent stood in at the last painting, so it can be seen walking over
@@ -133,7 +133,7 @@ function walkOver(r, to) { // the agent's window glides from its old room to the
 }
 function glance() {
   const on = D.works.filter(busy), stuck = D.works.filter((w) => is(w, 'stuck')), done = D.works.filter((w) => is(w, 'done') && stateAt(w)[0] > D.looked), g = $('.glance');
-  const where = [...new Set(on.map((w) => P[whereAt(w).main]?.name))];
+  const spot = (sure) => on.filter((w) => whereAt(w).sure === sure).map((w) => P[whereAt(w).main]?.name), known = spot(true), where = [...new Set([...known, ...spot(false).filter((x) => !known.includes(x)).map((x) => `maybe ${x}`)])];
   g.innerHTML = `<span class="g-work">${win(on.length ? 'lit' : '')}<span>${on.length ? `${on.length} working<span class="where">: ${esc(and(where))}</span>` : 'Nobody is working'}</span></span>${stuck.length && D.parts.length ? `<button class="g-look"><i></i>${stuck.length} stuck</button>` : ''}${done.length && !S.replay ? `<span class="g-new" title="Since you last answered something, at ${clock(D.looked)}">${done.length} finished since ${clock(D.looked)}</span>` : ''}`;
   const b = $('.g-look', g); if (b) b.onclick = () => { const p = whereAt(stuck[0]).main; if (room && room !== p) walkTo(p); else if (!room) enter(p); };
 }
@@ -143,11 +143,18 @@ function toast(text) { const t = $('.toast'); t.innerHTML = `<span>${esc(text)}<
 /* ── Lines: they run only in the gaps between rooms, so they never cross a word ─────────────
    At rest: the strongest links between neighbours. When a room is chosen: all of its links, with what passes. They all
    belong to that room, so they share one trunk that branches, like a transit line, instead of running side by side. */
-const pairs = () => { const m = {}; for (const l of D.links) { const k = [l.a, l.b].sort().join('|'); (m[k] ??= { a: l.a, b: l.b, n: 0, unsure: true, l: [] }).l.push(l); m[k].n += l.n; if (!l.unsure) m[k].unsure = false; } return Object.values(m).sort((x, y) => y.n - x.n); };
+const pairs = () => {
+  const m = {}; for (const l of D.links) { const k = [l.a, l.b].sort().join('|'); (m[k] ??= { a: l.a, b: l.b, n: 0, l: [] }).l.push(l); m[k].n += l.n; }
+  /* two parts can be linked in several ways, but the map says one thing about them. That one thing decides: an unrelated import never confirms a guess. */
+  for (const l of Object.values(m)) { l.told = l.l.filter((x) => x.say).sort((x, y) => y.n - x.n)[0]; l.unsure = l.told ? !!l.told.unsure : l.l.every((x) => x.unsure); }
+  return Object.values(m).sort((x, y) => y.n - x.n);
+};
+/* Nearly everything uses the parts behind the scenes, so those links get no line. They are told in words instead, never kept silent. */
+const lineless = (l) => !l.unsure && (D.tooling.includes(l.a) || D.tooling.includes(l.b));
 const REST = 12;
 function atRest() { // both ends side by side or one above the other; anything longer waits until you choose a room
   const near = ({ a, b }) => { const [c, y, n] = P[a].at, [d, z, m] = P[b].at; return c === d ? y + n === z || z + m === y : Math.abs(c - d) === 1 && (y < 7) === (z < 7); };
-  const all = pairs().filter(near), keep = [], y = (p) => P[p].at[1] + P[p].at[2] / 2, ends = (l) => (P[l.a].at[0] < P[l.b].at[0] ? [l.a, l.b] : [l.b, l.a]);
+  const all = pairs().filter((l) => near(l) && !lineless(l)), keep = [], y = (p) => P[p].at[1] + P[p].at[2] / 2, ends = (l) => (P[l.a].at[0] < P[l.b].at[0] ? [l.a, l.b] : [l.b, l.a]);
   const cross = (l, m) => { const [a, b] = ends(l), [c, d] = ends(m); return P[a].at[0] === P[c].at[0] && P[b].at[0] === P[d].at[0] && P[a].at[0] !== P[b].at[0] && (y(a) - y(c)) * (y(b) - y(d)) < 0; };
   for (const l of all) if (!l.unsure && keep.length < REST && !keep.some((m) => cross(l, m))) keep.push(l); // the strongest come first; one that would cross them waits until you choose its room
   return [...keep, ...all.filter((l) => l.unsure)];
@@ -199,36 +206,37 @@ const path = (pts) => { // straight runs with soft corners
   return d + `L${p.at(-1).map((v) => v.toFixed(1))}`;
 };
 const strokes = (l) => l.map((x) => `<path d="${path(x.pts)}"${x.unsure ? ' class="unsure"' : ''} data-l="${x.a}|${x.b}"/>`).join('');
-function draw() { if (!D.parts.length) return; const s = $('.lines'); if (phone()) { s.style.display = 'none'; return; } s.style.display = ''; s.setAttribute('width', plan.clientWidth); s.setAttribute('height', plan.scrollHeight); $('.rest', s).innerHTML = strokes(route(atRest())); if (choose.on) choose(choose.on, true); }
+function draw() { if (!D.parts.length) return; const s = $('.lines'); if (phone()) { s.style.display = 'none'; if (choose.on) choose(choose.on, true); return; } s.style.display = 'none'; $('.tied', s).innerHTML = ''; /* old lines reach outside a plan that shrank, and would keep it scrollable */ const h = plan.scrollHeight, rest = strokes(route(atRest())); s.setAttribute('width', plan.clientWidth); s.setAttribute('height', h); $('.rest', s).innerHTML = rest; s.style.display = ''; if (choose.on) choose(choose.on, true); }
 const both = (p) => pairs().filter((l) => l.a === p || l.b === p);
-const says = (l, from) => l.l.filter((x) => x.a === from && x.say)[0];
-/* What passes, as a sentence that makes sense in the other room: "Asks it for her next reply" or "Her voice asks it…". */
-const tieWords = (l, p) => { const o = l.a === p ? l.b : l.a, mine = says(l, p), theirs = says(l, o), best = [mine, theirs].filter(Boolean).sort((x, y) => y.n - x.n)[0]; if (!best) return `Linked in the code, in ${l.n} place${l.n > 1 ? 's' : ''}`; return best === theirs ? up(theirs.say) : `${P[p].name} ${mine.say}`; };
+const places = (n) => `${n} place${n > 1 ? 's' : ''}`;
+/* What passes, as a sentence that makes sense in the other room: "Takes from the store first" or "Orders asks it to…". */
+const tieWords = (l, p) => (!l.told ? `Linked in the code, in ${places(l.n)}` : l.told.a === p ? `${P[p].name} ${l.told.say}` : up(l.told.say));
+const doubt = (l) => (!l.unsure ? '' : l.n ? `. Not confirmed: the code links them in ${places(l.n)}, but doesn’t show this` : '. Not confirmed: the code doesn’t show it');
 function choose(p, again) {
-  if (choose.on === p && !again) return; choose.on = p; if (phone()) return; plan.classList.toggle('chosen', !!p);
-  const tied = p ? both(p).filter((l) => !D.tooling.includes(l.a) && !D.tooling.includes(l.b) || l.unsure) : [], near = new Set(tied.flatMap((l) => [l.a, l.b]));
-  $$('.room').forEach((e) => { const id = e.dataset.p, l = tied.find((x) => (x.a === p ? x.b : x.a) === id); e.classList.toggle('me', id === p); e.classList.toggle('near', !!l); $('.tie', e).innerHTML = l ? `${esc(tieWords(l, p))}${l.unsure ? ' <i>Not confirmed</i>' : ''}` : ''; });
-  $('.tied').innerHTML = p && near.size ? strokes(route(tied, true)) : '';
+  if (choose.on === p && !again) return; choose.on = p; if (phone()) p = null; plan.classList.toggle('chosen', !!p); // the phone has no lines, so nothing may stay dimmed when a window is made narrow
+  const tied = p ? both(p) : [], drawn = tied.filter((l) => !lineless(l));
+  $$('.room').forEach((e) => { const id = e.dataset.p, l = tied.find((x) => (x.a === p ? x.b : x.a) === id); e.classList.toggle('me', id === p); e.classList.toggle('near', !!l); $('.tie', e).innerHTML = l ? `${esc(tieWords(l, p))}${l.unsure ? ' <i>Not confirmed</i>' : lineless(l) ? ' <i>No line drawn</i>' : ''}` : ''; });
+  $('.tied').innerHTML = drawn.length ? strokes(route(drawn, true)) : '';
 }
 
 /* ── Inside a part ───────────────────────────────────────────────── */
 const plain = (s) => { const t = s.replace(/\([^)]*\)/g, '').replace(/\b[A-Z]{1,2}-\d+\b/g, '').replace(/\s+/g, ' ').replace(/ ([.,:;])/g, '$1').trim(), f = /^(.{24,150}?[.;])(\s|$)/.exec(t); return f ? f[1].replace(/;$/, '.') : t.length > 150 ? t.slice(0, 146).replace(/\s\S*$/, '') + '…' : t; };
 function fill(id) {
   const p = P[id], el = rooms[id], x = inPart(id), mine = [...x.on, ...x.also], i = D.parts.findIndex((q) => q.id === id), b = D.parts[i - 1], n = D.parts[i + 1];
-  const lit = new Set(mine.flatMap((w) => whereAt(w).pieces[id] || [])), wait = x.waiting, links = both(id), want = (w) => (w.why.split(/[ ,]+/).map((k) => D.wants[k]).find(Boolean));
+  const lit = new Set(mine.flatMap((w) => whereAt(w).pieces[id] || [])), wait = x.waiting, links = both(id), tool = D.tooling.includes(id), told = links.filter((l) => tool || !lineless(l)), aside = links.filter((l) => !told.includes(l)), maybe = told.filter((l) => l.unsure), firm = told.filter((l) => !l.unsure), room6 = 6 - maybe.length, /* a guess is always shown as one, never folded into the last line */ other = (l) => P[l.a === id ? l.b : l.a].name, want = (w) => (w.why.split(/[ ,]+/).map((k) => D.wants[k]).find(Boolean));
   const sure = (w) => whereAt(w).sure, last = x.done[0], pics = D.pictures[id] || [];
-  const row = (w) => { const s = stateAt(w); return `<li><b>${esc(name(w))}</b><span>${WAIT[s[2]] || WAIT.lead}, since ${S.t - s[0] < 12 * HOUR || ago(s[0]) === 'today' ? clock(s[0]) : ago(s[0])}</span></li>`; };
+  const row = (w) => { const s = stateAt(w); return `<li><b>${esc(name(w))}</b><span>${WAIT[s[2]] || WAIT.lead}, since ${S.t - s[0] < 12 * HOUR || ago(s[0]) === 'today' ? clock(s[0]) : ago(s[0])}${sure(w) ? '' : '. No saved work found yet, so its place is not confirmed'}</span></li>`; };
   const html = `<div class="in"><header class="in-head"><div><p class="lead-line">${esc(p.is)}</p>${p.stack ? `<p class="stack">Built with ${esc(p.stack)}</p>` : ''}</div><div class="acts"><nav>${b ? `<button class="btn quiet icon" data-to="${b.id}" aria-label="Previous part: ${esc(b.name)}">${ic('back')}</button>` : ''}${n ? `<button class="btn quiet icon" data-to="${n.id}" aria-label="Next part: ${esc(n.name)}">${ic('next')}</button>` : ''}</nav><button class="btn ink talkto">${ic('talk')}Talk about this</button></div></header>
   <div class="c1">${x.stuck.length ? `<section class="trouble"><h3>Stuck</h3><ul class="rows">${x.stuck.map(row).join('')}</ul></section>` : ''}<section><h3>Being worked on</h3>${mine.map((w) => { const a = whereAt(w), others = [a.main, ...a.also].filter((q) => q !== id).map((q) => P[q].name), q = want(w), r = is(w, 'review'), st = w.states.findLast((s) => s[0] <= S.t && s[1] === 'working');
-    return `<div class="job${x.on.includes(w) ? '' : ' dim'}">${win(r ? 'lit still' : x.on.includes(w) ? 'lit' : 'dim')}<div><p class="whoby">${role(w)}<span>${r ? 'finished, being checked' : `since ${clock(st?.[0] ?? S.t)}`}</span></p><p class="does">${esc(name(w))}</p>${a.pieces[id]?.length ? `<p class="note">${a.sure ? 'Changing' : 'May change'}: ${esc(and(a.pieces[id].map((z) => z.charAt(0).toLowerCase() + z.slice(1))))}</p>` : ''}${others.length ? `<p class="note">${a.sure ? 'Also in' : 'May also work in'} ${esc(and(others))}</p>` : ''}${!a.sure && others.length ? '<p class="note">Nothing saved yet, so its place is not confirmed</p>' : ''}${q ? `<p class="note">For your wish: “${esc(q)}”</p>` : ''}</div></div>`; }).join('') || `<div class="empty">${win()}<p>Nobody is here right now.${last ? ` Last finished ${ago(stateAt(last)[0])}: ${esc(name(last))}.` : ''}</p></div>`}</section>
+    return `<div class="job${x.on.includes(w) ? '' : ' dim'}${a.sure ? '' : ' unsaved'}">${win(r ? 'lit still' : x.on.includes(w) ? 'lit' : 'dim')}<div><p class="whoby">${role(w)}<span>${r ? 'finished, being checked' : `since ${clock(st?.[0] ?? S.t)}`}</span></p><p class="does">${esc(name(w))}</p>${a.pieces[id]?.length ? `<p class="note">${a.sure ? 'Changing' : 'May change'}: ${esc(and(a.pieces[id].map((z) => z.charAt(0).toLowerCase() + z.slice(1))))}</p>` : ''}${others.length ? `<p class="note">${a.sure ? 'Also in' : 'May also work in'} ${esc(and(others))}</p>` : ''}${!a.sure ? '<p class="note">No saved work found yet, so its place is not confirmed</p>' : ''}${q ? `<p class="note">For your wish: “${esc(q)}”</p>` : ''}</div></div>`; }).join('') || `<div class="empty">${win()}<p>Nobody is here right now.${last ? ` Last finished ${ago(stateAt(last)[0])}: ${esc(name(last))}.` : ''}</p></div>`}</section>
   ${wait.length ? `<section><h3>Waiting</h3><ul class="rows">${wait.slice(0, 5).map(row).join('')}</ul>${wait.length > 5 ? `<p class="note">And ${wait.length - 5} more</p>` : ''}</section>` : ''}
   <section><h3>Lately finished</h3>${x.done.length ? `<ul class="rows ticked">${x.done.slice(0, 5).map((w) => `<li>${ic('tick')}<div><b>${esc(name(w))}</b><span>${ago(stateAt(w)[0])}${!S.replay && stateAt(w)[0] > D.looked ? ', new to you' : ''}</span></div></li>`).join('')}</ul>` : '<p class="note">Nothing in the last three weeks.</p>'}</section></div>
   <div class="c2">${pics.length ? `<section><h3>Pictures</h3><div class="pics">${pics.map(([src, cap]) => `<figure><img src="${src}" alt="${esc(cap)}" draggable="false"><figcaption>${esc(cap)}</figcaption></figure>`).join('')}</div></section>` : ''}
   <section><h3>What’s inside</h3><ul class="pieces">${p.pieces.map((q) => `<li${lit.has(q) ? ' class="on"' : ''}>${lit.has(q) ? win(mine.some((w) => sure(w) && whereAt(w).pieces[id]?.includes(q)) ? 'lit' : 'dim') : '<i></i>'}<span>${esc(q)}</span></li>`).join('')}</ul></section></div>
-  <div class="c3"><section><h3>Connects to</h3>${links.length ? `<ul class="ties">${links.slice(0, 6).map((l) => { const o = l.a === id ? l.b : l.a; return `<li><button data-to="${o}"${l.unsure ? ' class="unsure"' : ''}><b>${esc(P[o].name)}</b><span>${esc(tieWords(l, id))}${l.unsure ? '. Not confirmed: the code doesn’t show it' : ''}</span></button></li>`; }).join('')}</ul>${links.length > 6 ? `<p class="note">And lightly to ${esc(and(links.slice(6).map((l) => P[l.a === id ? l.b : l.a].name)))}</p>` : ''}` : '<p class="note">Nothing in the code links it to another part.</p>'}</section>
+  <div class="c3"><section><h3>Connects to</h3>${told.length ? `<ul class="ties">${[...firm.slice(0, room6), ...maybe].map((l) => `<li><button data-to="${l.a === id ? l.b : l.a}"${l.unsure ? ' class="unsure"' : ''}><b>${esc(other(l))}</b><span>${esc(tieWords(l, id) + doubt(l))}</span></button></li>`).join('')}</ul>${firm.length > room6 ? `<p class="note">With fewer links: ${esc(and(firm.slice(room6).map((l) => `${other(l)} (${l.n})`)))}</p>` : ''}` : ''}${aside.length ? `<p class="note">Behind the scenes, without a line on the map: ${esc(and(aside.map((l) => `${other(l)} (${places(l.n)})`)))}</p>` : ''}${links.length ? '' : `<p class="note">${p.unread ? `No links found, but ${p.unread} of its code files weren’t read for links.` : p.read ? 'Nothing in the code links it to another part.' : 'It holds no code, so there are no links to show.'}</p>`}</section>
   ${p.decided.length ? `<section><h3>What you decided</h3><ul class="said">${p.decided.map((r) => `<li><p>${esc(plain(r.words))}</p><span>${r.t ? ago(r.t) : ''}</span></li>`).join('')}</ul></section>` : ''}
   ${p.docs.length ? `<section><h3>Papers</h3><ul class="papers">${p.docs.map(([t]) => `<li><button data-doc="${esc(t)}">${ic('paper')}${esc(t)}</button></li>`).join('')}</ul></section>` : ''}
-  <details><summary>Technical details</summary><p>${p.files} files in ${esc(p.folders.join(', '))}</p>${mine.map((w) => `<p>${esc(w.id)}${w.last ? `: ${esc(w.last)}` : ''}</p>`).join('')}<p>Links: ${esc(links.map((l) => `${l.a === id ? l.b : l.a} ${l.n}`).join(', ') || 'none')}</p></details></div></div>`;
+  <details><summary>Technical details</summary><p>${p.files} files in ${esc(p.folders.join(', '))}</p>${mine.map((w) => `<p>${esc(w.id)}${w.last ? `: ${esc(w.last)}` : ''}</p>`).join('')}<p>Links: ${esc(links.map((l) => `${l.a === id ? l.b : l.a} ${l.n}`).join(', ') || 'none')}${p.unread ? `. Not read for links: ${p.unread} code files` : ''}</p></details></div></div>`;
   if (el.dataset.h === html) return; const open_ = $('details', el)?.open, y = el.scrollTop; el.dataset.h = html; el.innerHTML = html; if (open_) $('details', el).open = true; el.scrollTop = y;
   $$('[data-to]', el).forEach((e) => { e.onclick = () => walkTo(e.dataset.to); }); $$('[data-doc]', el).forEach((e) => { e.onclick = () => toast(`“${e.dataset.doc}” opens in the project’s Docs. This sample has no Docs page.`); });
   $('.talkto', el).onclick = () => talk(id);
