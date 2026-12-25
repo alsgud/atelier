@@ -22,6 +22,11 @@ One continuous conversation per project, on PC and phone, that feels like talkin
 - **The lead answers with `atelier say <project> "<text>" [--attach "a.png=caption | ..."] [--about A-12]`.** It never makes an Inbox item. Decisions still go through `atelier ask`, and the conversation shows such an item as a card that opens it.
 - **Unread:** the overview carries a count per project of lead messages the owner hasn't seen, for a quiet mark. It never counts as "needs you".
 
+### Added to the contract, 26 Dec (request b4q4 from the designer; the lead said yes to all three)
+1. **No message is ever posted twice.** The chat POST accepts an optional `clientId` made by the page (checked: short, plain characters). A repeat of the same `clientId` in the same project returns the message already stored: no second copy, no second wake. GET returns `clientId` on the owner's messages.
+2. **`lead.since`** on GET `/api/chat`: when the lead's latest step began (`since` in `lib/lead-activity.mjs`), or null when unknown. It is the time of the latest step, not of the whole turn, so word it that way on screen.
+3. **The decision card matches the Inbox.** A message with `about.kind: 'ask'` also returns `about.title`, `about.state` (`waiting` | `answered` | `withdrawn`) and `about.answer`, read from the item each time and never copied into the store. Only items of the same project; an unknown one returns no title and the page shows a plain link. An answered item can change without a new message, so the page refreshes the cards it shows: GET also returns `asks: { [id]: { title, state, answer } }` for the asks among the project's latest messages, whatever `after` is.
+
 ## Task 1: the server side (backend)
 - Build the store, endpoints, `say` command and unread count above.
 - A chat message wakes the lead as fast as an owner note does, with its **whole text**, the paths of any files it can open, and the exact command to answer with. Several messages sent quickly arrive together.
@@ -42,6 +47,7 @@ One continuous conversation per project, on PC and phone, that feels like talkin
 - No product code. Hand-off in atelier/design/talk/README.md, with captioned screenshots and a short recording. The owner sees it as soon as it is ready, while the build goes on.
 
 ## Task 3: the screens (frontend), after tasks 1 and 2
+- **The owner tried the design (26 Dec): "I like the chat interface."** Build it as drawn. "Make sure we don't lose some of the interface that we do have right now, such as tasks, outcomes, docs, settings, and overview": every project page and tab stays as it is and stays easy to reach; the conversation is added beside them. Tidying those pages is separate work.
 - Build the design on the endpoints above, in `dashboard/`. It replaces the "Write to a lead" dialog and the compose box in Messages; earlier threads stay readable.
 - While the conversation is open it asks for news every 2 seconds, also while the owner types, without moving the text box, losing the draft or jumping the scroll. It goes quiet when the page is hidden.
 - Fast on a long conversation (R-4). Keyboard, screen reader and 44 px taps.
