@@ -36,9 +36,10 @@ const LONG = `First line, with "quotes" and an é.\n${'The part a cut would lose
 fs.mkdirSync(REPO, { recursive: true });
 fs.mkdirSync(path.join(HOME, 'board'), { recursive: true });
 fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ agentRoot: AGENT_ROOT, defaults: { base: 'main' } }));
-const ALIASES = ['store', 'web', 'twice', 'cards', 'wake', 'batch', 'again', 'priv', 'other', 'rot', 'acct', 'wrap', 'big', 'fresh', 'long'];
+const ALIASES = ['store', 'web', 'twice', 'cards', 'wake', 'batch', 'again', 'priv', 'other', 'rot', 'acct', 'wrap', 'big', 'fresh', 'long', 'pics', 'theirs'];
 fs.writeFileSync(path.join(HOME, 'repos.json'), JSON.stringify(Object.fromEntries(ALIASES.map(a => [a, REPO]))));
 const chat = await import('../lib/chat.mjs');
+const home = await import('../lib/home.mjs');
 const owner = await import('../lib/owner.mjs');
 const project = await import('../lib/project.mjs');
 const cards = await import('../lib/card.mjs');
@@ -198,6 +199,39 @@ test('a lead message is unread until the conversation is opened, never an Inbox 
   assert.equal((await get('/api/chat?project=nope')).status, 404);
   assert.equal((await get('/api/chat?project=..%2Fweb')).status, 404);
   assert.equal((await get('/api/chat?project=web&after=x')).status, 400);
+});
+
+test('a picture a message is about comes with its view address, and only this project’s', async () => {
+  const png = path.join(root, 'bar.png');
+  fs.writeFileSync(png, PNG);
+  const item = alias => asks.ask(alias, { kind: 'question', title: 'Which bar?', todo: 'Pick one', body: 'Two bars are ready. Pick one and the team builds it this week; nothing waits on it.', attach: [`${png}=The top bar`] }).id;
+  const proof = id => {
+    const dir = path.join(home.agentRunFolder(id), 'evidence');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'shot one.png'), PNG);
+    fs.writeFileSync(path.join(dir, 'run.log'), 'not a picture');
+  };
+  task('pppp', 'pics'); task('qqqq', 'theirs'); proof('pppp'); proof('qqqq');
+  const mine = item('pics'), theirs = [item('theirs'), item('theirs')].at(-1); // theirs[-1] is a number pics hasn't got
+  fs.writeFileSync(path.join(HOME, 'projects', 'pics', 'checklist.json'), JSON.stringify([{ id: 'R-1', status: 'open', items: [{ id: 'C-1', files: ['line.png'] }] }]));
+  fs.mkdirSync(path.join(HOME, 'projects', 'pics', 'checklist', 'C-1'), { recursive: true });
+  fs.writeFileSync(path.join(HOME, 'projects', 'pics', 'checklist', 'C-1', 'line.png'), PNG);
+  const own = (await post('/api/chat-file?project=pics&name=own.png', PNG)).body.name;
+  assert.equal((await act({ action: 'chat', project: 'pics', text: 'mine', files: [{ name: own }] })).status, 200);
+
+  const good = [`${mine}/bar.png`, 'pppp/shot one.png', 'C-1/line.png', own, 'own.png'];
+  const bad = ['qqqq/shot one.png', `${theirs}/bar.png`, 'C-2/line.png', 'pppp/run.log', 'pppp/gone.png', 'gone.png', '../shot one.png', 'pppp/..\\evidence\\shot one.png', 'a/b/c.png'];
+  for (const id of [...good, ...bad]) chat.say('pics', { text: id, about: { kind: 'picture', id } });
+  const { body } = await get('/api/chat?project=pics');
+  const url = id => body.messages.find(m => m.about?.id === id).about.url;
+  for (const id of good) {
+    const shown = await fetch(viewBase + url(id));
+    assert.deepEqual([shown.status, shown.headers.get('content-type')], [200, 'image/png'], id);
+    assert.deepEqual(Buffer.from(await shown.arrayBuffer()), PNG, id);
+    assert.equal((await fetch(base + url(id), { headers: { cookie } })).status, 404, `${id}: never from the dashboard itself`);
+  }
+  for (const id of bad) assert.equal(url(id), null, id);
+  assert.doesNotMatch(fs.readFileSync(path.join(HOME, 'projects', 'pics', 'chat.jsonl'), 'utf8'), /"url"/, 'signed addresses are never kept');
 });
 
 test('the same message sent twice is stored once, wakes once, and comes back with the page’s name for it', async () => {

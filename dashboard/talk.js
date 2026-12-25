@@ -91,13 +91,13 @@ const Talk = (() => {
   const src = (port, url) => port && url ? `${location.protocol}//${location.hostname}:${vport(port)}${url}` : '';
   // Puts what the server sent into the conversation. Returns how many new messages came from the lead.
   function take(c, j, { older = false, whole = false } = {}) {
-    const got = (j.messages || []).map(m => ({ ...m, files: (m.files || []).map(f => ({ ...f, src: src(j.viewPort, f.url) })) }));
+    const got = (j.messages || []).map(m => ({ ...m, files: (m.files || []).map(f => ({ ...f, src: src(j.viewPort, f.url) })), ...(m.about?.url && { about: { ...m.about, src: src(j.viewPort, m.about.url) } }) }));
     const have = new Map(c.list.map(m => [m.id, m]));
     // The newest page again after a long time away, with messages missing between: start from it, and scroll back for the rest.
     if (whole && c.list.length && got.length && num(got[0].id) > num(c.list.at(-1).id) + 1) { c.list = []; have.clear(); }
     let news = 0;
     for (const m of got) {
-      if (have.has(m.id)) { Object.assign(have.get(m.id), { files: m.files }); continue; }
+      if (have.has(m.id)) { Object.assign(have.get(m.id), { files: m.files, about: m.about }); continue; }
       c.list.push(m);
       if (m.from === 'lead' && !older) news++;
     }
@@ -283,7 +283,8 @@ const Talk = (() => {
   // ---------- what a message is about ----------
   const DOCS = { 'charter.md': ['Charter', 'charter'], 'rulings.md': ['Rulings', 'rulings'], 'brief.md': ['Brief', 'brief'], 'spec.md': ['Spec', 'spec'], 'design.md': ['Design', 'design'], contracts: ['Contracts', 'contracts'], 'plan.md': ['Lead’s plan', 'plan'], 'ledger.md': ['Lead’s ledger', 'ledger'] };
   const docOf = id => DOCS[String(id).replace(/^atelier[/\\]/, '').toLowerCase()];
-  // A picture's address: from this page's own memory, the conversation's files, or an item waiting in the Inbox.
+  // A picture's address: from this page's own memory, the conversation's files, what the server said a message is
+  // about (which is what survives a reload), or an item waiting in the Inbox.
   function findPicture(a, id) {
     const at = things.get(`${a}/${id}`);
     if (at) return at;
@@ -291,6 +292,8 @@ const Talk = (() => {
     // The lead may name the file as it knows it (shot.png); it was stored as shot-3f9a1c2b.png.
     const f = files.findLast(x => x.name === id) || (!id.includes('/') && files.findLast(x => plainName(x.name) === id));
     if (f) return { src: local.get(f.name) || f.src, title: f.caption || pretty(f.name) };
+    const on = (convs.get(a)?.list || []).findLast(m => m.about?.id === id && m.about.src)?.about;
+    if (on) return { src: on.src, title: pretty(id) };
     const [ask, name] = id.split('/');
     const q = name && (state?.queue || []).find(x => x.project === a && x.ask?.id === ask)?.ask;
     const g = q && (q.files || []).find(x => x.name === name);
@@ -626,7 +629,7 @@ const Talk = (() => {
     const box = el('view'), key = `${a}/${id}`, on = box.querySelector(':scope > .vw');
     if (on?.dataset.see === key && (refreshing || !on.hasAttribute('data-none'))) return;
     let t = findPicture(a, id);
-    if (!t?.src && known(a) && !id.includes('/')) { // opened from a link or after a reload: the conversation knows its files
+    if (!t?.src && known(a)) { // opened from a link or after a reload: the conversation knows its files and what it is about
       try { take(conv(a), await read(a, `&before=${NEWEST_UNREAD}`), { older: true }); } catch { /* said below */ }
       if (location.hash !== seeHash(a, id)) return;
       t = findPicture(a, id);
