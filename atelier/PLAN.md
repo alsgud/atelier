@@ -55,6 +55,12 @@ Briefs: atelier/briefs/r7-tasks.md. Three slots; the owner's UI fixes (pxjg, f8d
 - C-40 cancel and waiting (backend, sonnet, $6) after C-42 (bin/atelier.mjs).
 - C-39a accept/decline server (backend, sonnet, $7) after C-40 and C-41 → C-39b screen (frontend, sonnet, $5) after C-39a and s5dq (app.js).
 
+### Round 8 (proposed 2026-12-26): see and try the project board, design only
+Owner's idea: atelier/briefs/idea-project-board.md. Research: atelier/research/project-board.md (n6s5; finished before the owner's "explore freely, quality first, pinching is fine", so its scope is corrected in the lead's note; not re-run, because its measured findings don't depend on it).
+- One designer task, all three versions ($32, ~9 it, playwright), brief atelier/briefs/r8-board-directions.md. One task, not three: they share the same pictures, data and look, and the PC is short of memory.
+- C-38 is carried in and still waits for the owner's switch.
+- Round 9, after the pick: build it (small copies of pictures and the board data on the server, the board itself, then notes on pictures). The charter needs one line for it (notes and areas reach the teams): ask with the design pick, not before.
+
 ### Next round candidates (left over from round 6; the lines above cover some)
 - Test and screenshot runs never sign in to the real dashboard, and never-reused sign-ins expire fast (owner, 22 Dec: "why are there tens of saved devices"; 34 of 38 were used once).
 - Tasks that start, stick or come back when they shouldn't: a cancelled task ran again after a resume (tebf); `--after` tasks start while a dependency is paused or queued (g6ex); a dead runner's briefly held lock strands its task (jxby; check what 9n37 already covers).

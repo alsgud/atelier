@@ -1,5 +1,12 @@
 # One live visual board per project (research, 26 Dec 2026)
 
+> **Lead's note, 26 Dec 2026: read this first.** This report was finished before the owner's later message reached it: "I'm happy with the pinching. I'll leave the ideas open to you ... make the highest quality thing possible first. And then we'll review and iterate from there." So:
+> - Pinching **is** allowed on the board. Where the report rules it out, that no longer holds.
+> - "Rough but complete" is replaced by highest quality first.
+> - Fixed frames is one candidate, not the decision. The owner tries three working versions and picks: fixed frames, a pinchable board where things keep their places, and one closer to Obsidian's network and a collage.
+>
+> The measured findings still stand: things must stay where you last saw them, small copies of pictures, how a note on a picture is sent, and only the owner closes a note.
+
 ## In plain words
 
 Build a board of **fixed picture frames** you step into by tapping, not an endless canvas and not an Obsidian-style web of dots.
