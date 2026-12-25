@@ -33,7 +33,8 @@ const ROLES = {
 
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(d => (d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]));
 const read = f => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
-const docs = () => walk(KIT).filter(f => f.endsWith('.md') && path.basename(f) !== 'SOURCE.md');
+// The two files written for people, not loaded by any agent.
+const docs = () => walk(KIT).filter(f => f.endsWith('.md') && !['SOURCE.md', 'WHAT-WAS-TAKEN.md'].includes(path.basename(f)));
 const kitSkills = role => toolkit.kitFor(role).filter(n => toolkit.TOOLS[n].kit?.startsWith('lib/agent-skills/'));
 
 test("each role's kit has exactly its listed skills, and each loads as its own plugin folder", () => {
@@ -47,7 +48,7 @@ test("each role's kit has exactly its listed skills, and each loads as its own p
 });
 
 test('the kit holds the seven skills, each a valid skill file in a named plugin, and no code', () => {
-  assert.deepEqual(fs.readdirSync(KIT).sort(), ['LICENSE', 'SOURCE.md', ...SKILLS].sort());
+  assert.deepEqual(fs.readdirSync(KIT).sort(), ['LICENSE', 'SOURCE.md', 'WHAT-WAS-TAKEN.md', ...SKILLS].sort());
   const plugins = new Set();
   for (const n of SKILLS) {
     const dir = path.join(KIT, n);
