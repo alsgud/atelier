@@ -85,3 +85,12 @@
 /* How long one Face ID lasts: the picker sized to its words on a wide screen (its chevron stays inside), full width on the phone. */
 .s-grace .act-select, .s-model .act-select { justify-self: start; }
 @media (max-width: 767px) { .s-grace .act-select, .s-model .act-select { justify-self: stretch; } }
+/* Agents at once: the two shared numbers stack; each project is one row, its name left and its number right. */
+.s-atonce .act-select { justify-self: start; }
+.s-slots { display: grid; }
+.s-slots .s-atonce { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-2) 0; border-top: var(--border-width) solid var(--border); }
+.s-slots .field-label { overflow-wrap: anywhere; }
+.s-slots .field-help { grid-column: 1 / -1; margin: 0; }
+.s-atonce > .field-help { margin: 0; }
+/* The phone's full-width select (activity.css) would push the name off its row. */
+@media (max-width: 767px) { .s-slots .act-select, .s-slots .act-select select { width: auto; } .s-slots .act-select select { min-width: 180px; } }

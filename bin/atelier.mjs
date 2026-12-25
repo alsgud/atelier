@@ -1067,12 +1067,7 @@ function projectCmd() {
       // How many of this project's tasks may run at once. The owner's call: more slots spend the plan faster.
       const p = project.load(alias);
       if (!more[0]) return console.log(`${alias}: up to ${project.slots(p)} tasks at once${p.parallel ? '' : ' (the shared default)'}; ${config().maxParallel} across all projects`);
-      owner.assertOwner('set how many tasks a project runs at once');
-      if (more[0] === 'off') delete p.parallel;
-      else { const n = Number(more[0]); if (!(n >= 1 && n <= 12)) throw new Error('parallel must be 1 to 12, or off'); p.parallel = n; }
-      project.save(p);
-      events.emit(alias, 'parallel', `up to ${project.slots(p)} tasks at once`);
-      return console.log(`${alias}: up to ${project.slots(p)} tasks at once`);
+      return console.log(`${alias}: up to ${owner.setProjectAgents(alias, more[0])} tasks at once`);
     }
     case 'base': {
       owner.assertOwner('set the project base branch');

@@ -33,7 +33,8 @@ function ok(result) {
   return result.stdout;
 }
 
-const full = { ...before, maxParallel: 6, perProject: 3, pace: { slack: 1, enabled: false }, blockedModels: [] };
+// How many work at once is the owner's (task 377t): without --pc, on leaves both numbers alone.
+const full = { ...before, pace: { slack: 1, enabled: false }, blockedModels: [] };
 
 test('on turns full speed on and leaves every other key alone', () => {
   const h = home();
@@ -80,7 +81,7 @@ test('off with nothing saved changes nothing', () => {
 test('--dry-run writes nothing, on or off', () => {
   const h = home();
   let was = h.snapshot();
-  assert.match(ok(h.run('on', '--dry-run')), /would be: 3 per project, 6 on the whole PC/);
+  assert.match(ok(h.run('on', '--dry-run', '--pc', '6')), /would be: 1 per project, 6 on the whole PC/);
   assert.deepEqual(h.snapshot(), was);
   ok(h.run('on'));
   was = h.snapshot();

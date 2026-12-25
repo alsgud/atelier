@@ -2363,6 +2363,7 @@ function eventWords(e, alias) {
       const from = cap1(role(x[2])), to = role(x[3]), text = x[4].replace(/^[a-z0-9]{4}:\s*/, '');
       return agentSay(`${from} asked ${to}:`, x[1] === 'spec-conflict' ? `${from} asked ${to} to settle a conflict in the written plan` : /\btests?\b|\btest_/i.test(text) ? `${from} asked ${to} about a test` : `${from} asked ${to} for help`, text);
     }
+    case 'parallel': return m ? S(cap1(m)) : auto('Agents at once:');
     case 'push-failed': return S('Couldn’t reach GitHub, will retry', '', m);
     case 'pushed': x = m.match(/^(\d+) commit/); return S(x ? `Sent ${x[1]} change${x[1] === '1' ? '' : 's'} to GitHub` : 'Sent to GitHub', '', m);
     case 'queued': return S('What it was waiting for is done, so it is queued', '', m);
@@ -2848,6 +2849,19 @@ document.addEventListener('click', async e => {
   finally { b.disabled = false; }
 });
 
+// How many agents work at once (Settings › Agents at once): the same single control on both Settings pages. value is a
+// number, or 'off' for a project on the shared number; shared is that number, only where going back to it is possible.
+// pc is given where the PC's number can cut this one short, which is said quietly and never refused.
+function atOnceField({ name, label, value, shared = null, pc = null }) {
+  const list = Array.from({ length: 12 }, (_, i) => i + 1);
+  if (value !== 'off' && !list.includes(value)) list.push(value); // set by hand in the file: shown as it is
+  const opt = (v, text) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(text)}</option>`;
+  const n = value === 'off' ? shared : value, id = `s-${name.replace(/[^\w-]/g, '-')}`, over = pc !== null && n > pc;
+  return `<div class="field s-atonce"><label class="field-label" for="${esc(id)}">${esc(label)}</label>
+    <span class="act-select"><select class="input" id="${esc(id)}" name="${esc(name)}" data-was="${esc(value)}"${over ? ` aria-describedby="${esc(id)}-h"` : ''}>${shared === null ? '' : opt('off', `Shared number (${shared})`)}${list.map(v => opt(v, shared === null ? String(v) : `Its own: ${v}`)).join('')}</select>${I('chevron-down')}</span>
+    ${over ? `<p class="field-help" id="${esc(id)}-h">Above the PC’s ${esc(pc)}, so no more than ${esc(pc)} run.</p>` : ''}</div>`;
+}
+
 const Settings = (() => {
   let mounted = '', parts = new Map(), io = null, pin = '', pinAt = 0;
   const TRUST = { strict: 'Strict', standard: 'Standard', loose: 'Loose' };
@@ -2964,6 +2978,14 @@ const Settings = (() => {
     return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${a.state === 'ready' ? waitList(a) : ''}${said}${signIn || btn ? `<div class="f-actions">${signIn}${btn}</div>` : ''}${why}${lost}`;
   };
 
+  // The two shared numbers, then one row per open project.
+  const atOnceAll = ({ pc, each }) => {
+    const open = (state.projects || []).filter(p => !p.error && !p.closed);
+    return `${atOnceField({ name: 'atonce-pc', label: 'Most at once on this PC', value: pc })}
+      ${atOnceField({ name: 'atonce-each', label: 'Each project, unless you set its own', value: each, pc })}
+      ${open.length ? `<div class="s-slots">${open.map(p => atOnceField({ name: `atonce:${p.alias}`, label: p.alias, value: p.parallel || 'off', shared: each, pc })).join('')}</div>` : ''}`;
+  };
+
   // ── Every project ──
   function global() {
     const C = counts(), plan = C?.plan || {}, pace = state.pace || {}, t = state.atelierToday || {};
@@ -2986,7 +3008,8 @@ const Settings = (() => {
         <label class="f-switch"><span>Spread work evenly over the week<small>Holds work when today has used more than its share.</small></span><input type="checkbox" name="spread"${pace.spread ? ' checked' : ''} data-say="Spread work evenly"></label>
         </div>`,
         'Shared by every project, and by your own chats and Claude Code sessions. Atelier paces itself so the plan lasts.'],
-      ['look', 'Appearance', `<fieldset class="f-sec"><legend class="sr-only">Theme</legend><div class="f-row3">${Object.entries(THEME).map(([k, v]) => radio('theme', k, v, '', themePick())).join('')}</div></fieldset>`,
+      ...(state.agentsAtOnce ? [['atonce', 'Agents at once', atOnceAll(state.agentsAtOnce), 'The PC number always wins: a project set to 5 runs fewer when the PC is full. Lowering a number never stops running tasks.']] : []),
+      ['look','Appearance', `<fieldset class="f-sec"><legend class="sr-only">Theme</legend><div class="f-row3">${Object.entries(THEME).map(([k, v]) => radio('theme', k, v, '', themePick())).join('')}</div></fieldset>`,
         'Kept in this browser only.'],
       ['device', 'Devices', `${devsHtml()}<div class="s-pair" id="s-pair">${pairHtml()}</div>`,
         'Each device signs in once and stays signed in until 30 days after it was last used (3 days if it is only used on its first day). To add your phone, turn on Tailscale there, then get a code here.'],
@@ -3024,7 +3047,9 @@ const Settings = (() => {
     return [
       ['lead', 'Lead', `<div class="s-lead"><span class="p-lead${lead ? '' : ' is-off'}">${Office.dotOf(lead ? 'active' : '', lead ? 'Lead on' : 'Lead off')}<span>${lead ? 'Lead on' : 'Lead off'}</span></span><span class="s-app">${lead ? `In the Claude app: “${A} lead”` : 'Start it, then talk to it in the Claude app'}</span></div>
         <div class="f-actions">${lead ? `<button class="btn btn-secondary" type="button" data-sa="restart">${I('refresh')}Restart fresh</button><button class="btn btn-secondary" type="button" data-sa="stop">${I('x')}Stop the lead…</button>` : `<button class="btn btn-primary" type="button" data-sa="start">${I('play')}Start the lead</button>`}</div>${leadPick(p)}`],
-      ['gates', 'Approvals', `<div class="f-checks">${GATES.map(([k, t]) => `<label class="f-check"><input type="checkbox" name="gate" value="${k}"${(p.ownerGates || []).includes(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`,
+      ...(state.agentsAtOnce ? [['atonce', 'Agents at once', atOnceField({ name: `atonce:${a}`, label: 'Tasks this project runs at once', value: p.parallel || 'off', shared: state.agentsAtOnce.each, pc: state.agentsAtOnce.pc }),
+        `The PC number (${esc(state.agentsAtOnce.pc)}) always wins: this project runs fewer when the PC is full. Lowering it never stops running tasks. The shared numbers are in <a class="link" href="#/settings">Settings for every project</a>.`]] : []),
+      ['gates', 'Approvals',`<div class="f-checks">${GATES.map(([k, t]) => `<label class="f-check"><input type="checkbox" name="gate" value="${k}"${(p.ownerGates || []).includes(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`,
         'The phases you approve yourself. The lead approves the rest and logs it; the auditor still checks after every phase. Your charter is always yours.'],
       ['trust', 'Gating', `${trustNote}<div class="choices">
         ${radio('trust', 'strict', 'Strict', 'You OK every phase, and every task’s plan before it starts.', p.trust, tag('trust', 'strict'))}
@@ -3156,6 +3181,18 @@ const Settings = (() => {
         graceMin = m;
         toast(m ? `Saved. One Face ID now covers ${graceSpan(m)} on this device.` : 'Saved. Face ID is now asked for every approval.');
       }
+      return;
+    }
+    // Agents at once: a row on the every-project page names its project, so this comes before "one project only".
+    if (t.name.startsWith('atonce')) {
+      const own = t.name.startsWith('atonce:') ? t.name.slice('atonce:'.length) : '', key = t.name === 'atonce-pc' ? 'pc' : 'each';
+      const read = x => (x === 'off' ? 'off' : Number(x)), v = read(t.value), was = read(t.dataset.was);
+      const body = x => (own ? { action: 'agents', project: own, slots: x } : { action: 'agents', [key]: x });
+      const pick = x => { const s = document.querySelector(`.sets select[name="${CSS.escape(t.name)}"]`); if (s) { s.value = String(x); s.dataset.was = String(x); } };
+      // No Undo back to a number set by hand outside 1 to 12: the server only takes those.
+      const back = was === 'off' || (Number.isInteger(was) && was >= 1 && was <= 12) ? () => { pick(was); save(t, body(was), () => pick(v)); } : null;
+      const said = own ? `Saved for ${own}. Agents at once: ${v === 'off' ? 'the shared number' : v}` : `Saved. ${key === 'pc' ? 'Most at once on this PC' : 'Each project, unless you set its own'}: ${v}`;
+      if (await save(t, body(v), () => pick(was))) { t.dataset.was = String(v); toastUndo(said, back); }
       return;
     }
     if (!p) return;
