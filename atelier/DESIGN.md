@@ -1389,6 +1389,16 @@ The owner picked O1 Panorama (R-21): the phone stays as it is, but on PC "it loo
 | Captions spread over the taller fixed row (role at top, state word floating low) | Caption content top-aligned |
 | Kept on purpose: at 1440 replay's room (6 + 6, 832 px) ends before its full-width news lines | The lines need the width for long task titles; stretching bays would give two people sizes on one screen |
 
+## Project board (r7wr)
+
+One live, visual board per project. Three working versions wait for the owner's pick: **A Rooms** (fixed frames you step into), **B One surface** (one collage you pan and pinch), **C Constellation** (linked pictures, closest to Obsidian). Recommended: A. Strengths, weaknesses, speed, the five-second check and what the product would need: `design/board/README.md`. Critique log: `design/board/critique.md`. The code is there without pictures; the pages with the owner's pictures live only in the task's evidence folder.
+
+Rules that hold whichever is picked:
+- **Nothing moves by itself.** Places are fixed; a newcomer takes the oldest one's place and that one folds into "older".
+- **Lilac light** falls from a picture somebody is working on; **a red outline** marks one that waits for the owner. No other colour on the board. All values are K1 tokens.
+- **A note on a spot** goes sent, being worked on, changed, closed; it comes back as before and after of the same spot, and only the owner closes it.
+- **The board handles its own pinch**, also inside a frame, and the page around it never zooms.
+
 ## Open questions
 
 - **D6: Office desk data**: latest step, progress unit, last activity, "quiet longer than usual" and a just-finished flag per agent (see Screens (D6) › Endpoint needs). Read data only; the lead confirms the server can send it.
