@@ -32,7 +32,7 @@ Looked at 390, 768 and 1440 in dark, at 390 and 1440 in light, and at 720 × 450
 | Everything equally loud when seen whole; readers could "barely" say what is going on | B | high | Only the design now and the work now at full strength, the rest dimmed until you come closer. Still "barely" for the readers |
 | Your words turned into empty boxes with a quote mark; readers took them for broken | B, phone | high | The words stay, quieter |
 | "Have a look" was only small red words | all | medium | A red outline on the picture too |
-| The first walk into a room stuttered for 300 ms | A | medium | The browser prepares its first zoom while idle. Longest frame now 13 ms |
+| The first walk into a room stuttered for 300 ms | A | medium | The browser prepares its first zoom while idle. Longest frame now 13 to 21 ms |
 | Zoom buttons lay on pictures | B, C on PC | medium | Moved up into the bar |
 | The caption was written over your ring | B | medium | The words go to the top when a ring is low |
 | Before and after were different heights when one caption was longer | phone | medium | Both keep one height |
@@ -43,6 +43,7 @@ Looked at 390, 768 and 1440 in dark, at 390 and 1440 in light, and at 720 × 450
 | Lilac light with hard edges looked like a drawing fault | all | low | Soft light |
 | "Room for the next area" looked unfinished; rings with no words looked like stuck cursors | B | low | Box removed; rings show when closer |
 | The keyboard ring showed after a tap | phone | low | Only for the keyboard |
+| While "flip" was held, the old picture stood over the caption "After" | all, notes | low | The caption says "Before" while you hold |
 
 Left as it is: the beads in C need explaining once; quotes are cut short at small sizes and shown whole when opened; on B seen whole, small pictures are under 24 px, so on phone and tablet the first tap comes closer instead of opening.
 
