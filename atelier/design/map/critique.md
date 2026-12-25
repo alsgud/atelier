@@ -35,7 +35,7 @@ Lines counted by a script: at rest and with every part chosen, both real project
 
 | Found | Weight | Done |
 |---|---|---|
-| Choosing a busy part brought back the web: 21 crossings for "Her page", 95 over both projects at 1440 | high | A chosen part's lines share one trunk that branches. All of them end at that part, so sharing hides nothing |
+| Choosing a busy part brought back the web: 21 crossings for one part, 95 over both projects at 1440 | high | A chosen part's lines share one trunk that branches. All of them end at that part, so sharing hides nothing |
 | Two lines at rest crossed for no reason | medium | Lines sharing a gap stand in the order that crosses least |
 | Lines to the far side ran right above the bottom rooms, through the area's name | low | They run just under the upper rooms |
 
