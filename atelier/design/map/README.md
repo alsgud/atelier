@@ -55,7 +55,7 @@ More than about 16 parts needs a decision: group first, as `project-map-data.md`
 Touch handling is the board's (`../board/core.js`), kept inside `map.js`. The page around the frame never zooms or scrolls. **Nothing may use a form submit:** the Inbox's sandboxed frame blocks it.
 
 ## Motion
-Going in: the plan zooms at the room, 320 to 480 ms on the board's curve. In a replay an agent's window glides from room to room, the time runs 320 ms to the next moment and rests 950 ms on it; 26 hours of about 54 moments take about 70 seconds. Reduced motion: no zoom, no glide.
+Going in: the plan zooms at the room, 420 ms on the board's curve; walking to the next part takes 480 ms. In a replay an agent's window glides from room to room, the time runs 320 ms to the next moment and rests 950 ms on it; 26 hours of about 54 moments take about 70 seconds. Reduced motion: no zoom, no glide.
 
 ## Words
 | Case | Words |
@@ -126,7 +126,7 @@ On this PC, headless Chrome with the graphics card, real data (3 MB, almost all 
 | Frames while walking, 95 of 100 | 4.3 ms | 4.3 ms |
 | Frames during replay, 95 of 100 | 4.3 ms | 12.4 ms |
 
-The first replay in a just started browser once paused for 0.3 s while graphics warmed up; not in the two runs after it. The first page in a just started browser paints after about 0.6 s (PC).
+These are the slower of two full runs; the other was 72 ms and 312 ms for first paint. The first replay in a just started browser pauses for 0.2 to 0.3 s at its start (the page's own work there is 20 ms, the rest looks like graphics warming up); later replays don't. The first page in a just started browser paints after 0.5 to 0.8 s.
 
 ## Tested, and not
 Real touch, mouse, wheel and keys in a sandboxed frame at 358×590 and 1000×648; no room moves in any replay moment; contrast, sizes, names and focus: see `critique.md`. **Not tested:** a real iPhone (Safari's own back swipe, the home bar), a real screen reader, a project with more than 14 parts.
