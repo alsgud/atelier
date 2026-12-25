@@ -79,3 +79,6 @@ _2026-12-23 · A-79, owner 23 Dec 2026: All four are fine: as suggestion_
 
 ## R-26: The whole PC stays at 9 agents at once while full speed is on, even when memory runs low. The lead doesn't propose lowering it again unless the owner raises it or work is actually being lost.
 _2026-12-24 · A-90, owner 25 Dec 2026: no try toi stay on 9_
+
+## R-27: The project board follows version A (Rooms), with a changed front. Seen whole, the project is sectioned off into areas like A, but each area is told in words only, in the clean text style of C: no picture thumbnails, because similar pictures don't tell the areas apart. Going into an area looks like A, with its pictures. C's web of small drawings is rejected as messy and short on context.
+_2026-12-25 · C-46, owner 26 Dec 2026: sectioned off like A, but in the style of C with just text, and then when you go into it, it's kind of like looking at A_
