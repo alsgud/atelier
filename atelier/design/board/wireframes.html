@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project board: wireframes of the three versions</title>
+<style>
+body{margin:0;padding:32px;background:#fff;color:#222;font:14px/20px system-ui,sans-serif}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:40px 0 4px}p{margin:0 0 14px;max-width:80ch;color:#555}
+.row{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+figure{margin:0}figcaption{font-size:12px;color:#555;margin-top:6px;max-width:560px}
+svg{display:block;border:1.5px solid #888;border-radius:6px;background:#fafafa;max-width:100%;height:auto}
+rect{fill:#e6e6e6;stroke:#999}.p{fill:#d2d2d2}.lit{fill:#d2d2d2;stroke:#333;stroke-width:3}.q{fill:#fff;stroke:#bbb}
+.f{fill:none;stroke:#bbb;stroke-dasharray:4 4}line,path{stroke:#999;fill:none}text{font:10px system-ui;fill:#333}circle{fill:#d2d2d2;stroke:#999}
+circle.lit{stroke:#333;stroke-width:3}circle.s{fill:#aaa;stroke:none}.b{font-weight:700;font-size:12px}
+</style>
+<h1>Wireframes: structure only</h1>
+<p>Grey is a picture, a thick outline is someone working on it now, white is your own words, dashed is a place kept free for what comes next. All three share the glance line at the top, the picture view and the replay bar.</p>
+<main id="m"></main>
+<script>{
+const R=(x,y,w,h,c='p',t='')=>`<rect class="${c}" x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>${t?`<text x="${x+5}" y="${y+14}">${t}</text>`:''}`;
+const T=(x,y,t,c='')=>`<text class="${c}" x="${x}" y="${y}">${t}</text>`;
+const C=(x,y,r,c='')=>`<circle class="${c}" cx="${x}" cy="${y}" r="${r}"/>`;
+const P=(d)=>`<path d="${d}"/>`;
+const S=(w,h,b,cap)=>`<figure><svg viewBox="0 0 ${w} ${h}" width="${w}">${b}</svg><figcaption>${cap}</figcaption></figure>`;
+const names=['Face','Hair','Clothes','Light','Feelings','Movement','On your screen'];
+const top=(w)=>T(10,18,'Tuesday visual','b')+T(w>300?120:10,w>300?18:32,'2 working, 1 change to look at')+R(w-62,6,54,20,'q','Replay');
+// A
+let pc=top(560),ph=top(190);
+names.forEach((n,i)=>{const x=10+(i%4)*137,y=36+(i>>2)*150;pc+=R(x,y,130,112,i<2?'lit':'p')+T(x,y+126,n,'b')+T(x,y+139,'one plain line');
+ const a=8+(i%2)*90,b=44+(i>>1)*76;ph+=R(a,b,84,54,i<2?'lit':'p')+T(a,b+66,n)});
+pc+=R(421,186,130,112,'q','You decided lately');ph+=R(98,272,84,54,'q','You decided');
+const roomPc=T(10,18,'‹ Tuesday visual / Hair','b')+R(170,34,220,230,'p','Now: the current design')+R(10,34,150,120,'lit','Being worked on')+T(10,170,'Designer: latest step')+R(400,34,72,60,'p','Reference')+R(478,34,72,60)+R(400,104,150,44,'q','You said…')+R(400,154,150,44,'q','You said…')+R(400,204,150,44,'f')+T(10,290,'Other directions','b')+[0,1,2,3].map(i=>R(10+i*76,300,70,56)).join('')+R(314,300,70,56,'f')+T(400,330,'6 older pictures ›');
+const roomPh=T(8,18,'‹ Hair','b')+R(8,28,174,150,'p','Now')+R(8,186,84,64,'lit','Working')+T(98,204,'Designer:')+T(98,218,'latest step')+R(8,258,174,30,'q','You said…')+[0,1,2].map(i=>R(8+i*59,296,55,46)).join('')+T(8,358,'6 older ›');
+// B
+let bp='',bh='';
+const isl=(x,y,s,lit,n)=>R(x,y,62*s,70*s,lit?'lit':'p')+R(x+65*s,y,34*s,34*s)+R(x+65*s,y+37*s,34*s,33*s)+R(x,y+73*s,30*s,24*s)+R(x+33*s,y+73*s,30*s,24*s)+R(x+66*s,y+73*s,33*s,24*s,'f')+T(x,y-4,n,'b');
+names.forEach((n,i)=>{bp+=isl(14+(i%4)*138,50+(i>>2)*140,1.2,i<2,n);bh+=isl(8+(i%2)*92,52+(i>>1)*82,.8,i<2,n)});
+const near=T(10,18,'zoomed in: same places, more words','b')+R(30,40,250,280,'p','Hair, now')+T(30,336,'Settles in one smooth fall · yesterday')+R(290,40,150,130,'lit','Being worked on')+T(290,186,'Designer: latest step')+R(290,200,150,70,'q','“The slight teleportation…”')+R(450,40,100,120)+R(450,170,100,100)+R(290,280,120,60,'f','kept free');
+// C
+let cp='',ch='';
+const arm=(cx,cy,a,kx,ky,s,lit,n)=>{let o='',lx=cx,ly=cy;[46,74,104,142].forEach((r,k)=>{const b=a+Math.sin(k*1.7+a)*.16,x=cx+Math.cos(b)*r*kx,y=cy+Math.sin(b)*r*ky;o=P(`M${lx} ${ly}L${x} ${y}`)+o+C(x,y,[3,6,9,17][k]*s,k==0?'s':k==3&&lit?'lit':'');lx=x;ly=y});return o+T(lx-12,ly+17*s+12,n)};
+names.forEach((n,i)=>{const a=-Math.PI/2+i*2*Math.PI/7;cp+=arm(280,186,a,1.55,1,1,i<2,n);ch+=arm(95,195,a,.52,1.12,.8,i<2,n)});
+cp=top(560)+cp+C(280,186,26);ch=top(190)+ch+C(95,195,18);
+const sel=T(10,18,'one picture chosen: its story lights up','b')+P('M60 190L130 150L215 175L300 140')+C(60,190,14)+R(108,132,44,34,'q','You said')+C(215,175,22)+C(300,140,34,'lit')+C(230,60,4,'s')+C(90,60,4,'s')+C(150,290,4,'s')+R(380,30,170,320,'q')+R(390,40,150,130,'p','the picture')+T(390,190,'What it is, when','b')+T(390,210,'Came from ›')+T(390,226,'Led to ›')+R(390,300,150,24,'p','Mark a spot');
+const pic=T(8,18,'‹ Back','b')+R(8,28,174,190,'p')+C(110,130,16,'lit')+T(8,236,'What it is, when')+R(8,246,174,60,'q','Your note about this spot')+R(110,314,72,24,'p','Send');
+const ba=T(8,18,'‹ Back','b')+R(8,28,84,120,'p','Before')+R(98,28,84,120,'p','After')+C(52,90,14,'lit')+C(142,90,14,'lit')+T(8,170,'“not very voluminous”')+R(8,190,174,28,'p','That’s it, close my note')+R(8,226,174,28,'q','Not yet');
+document.getElementById('m').innerHTML=`
+<h2>A. Rooms</h2><p>You step through doors. Project, room, picture: everything has one set place, and swiping sideways walks to the next room.</p><div class="row">${S(560,340,pc,'PC: seven rooms and your latest words, all in one look')}${S(560,370,roomPc,'PC: inside one room')}${S(190,370,ph,'Phone')}${S(190,370,roomPh,'Phone, inside')}</div>
+<h2>B. One surface</h2><p>You fly over a single wall. Far away it is names and big pictures; closer, words appear beside the same pictures.</p><div class="row">${S(560,340,top(560)+bp,'PC: the whole wall')}${S(560,370,near,'PC: closer in')}${S(190,390,top(190)+bh,'Phone: the same wall, two across')}</div>
+<h2>C. Constellation</h2><p>You follow threads. The whole Tuesday is in the middle, each area grows outwards from first try to today, so the bright rim is always now. Old steps shrink to stars but keep their place.</p><div class="row">${S(560,370,cp,'PC: all threads')}${S(560,370,sel,'PC: one picture and what it belongs to')}${S(190,390,ch,'Phone: the same threads, stretched tall')}</div>
+<h2>Shared: the picture and your note</h2><p>Tap the picture where you mean, say it, send. It comes back as before and after of the same spot, and only you close it.</p><div class="row">${S(190,350,pic,'Marking a spot')}${S(190,270,ba,'What comes back')}</div>`;
+}</script>
+</html>
