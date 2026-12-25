@@ -175,6 +175,13 @@ test('news held for the plan survives a new watch, and is printed when the hold 
   held();
   const first = await watch();
   event('failed', 'a task failed');
+  // Wait until the first watch has really recorded the hold (planHeld in watch-told.json), up to 60 s on a busy PC,
+  // before the does-not-exit check. Killing it while it is still in its sweep lost the hold, so the next watch
+  // started past the news. Returns as soon as the hold is there.
+  const toldFile = path.join(home, 'projects', ALIAS, 'watch-told.json');
+  const planHeld = () => { try { return JSON.parse(fs.readFileSync(toldFile, 'utf8')).planHeld === true; } catch { return false; } };
+  for (let i = 0; i < 600 && !planHeld(); i++) await sleep(100);
+  assert.equal(planHeld(), true, 'the first watch recorded the plan hold');
   assert.equal(await exits(first, 8000), false);
   first.kill();
   await first.exited;
