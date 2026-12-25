@@ -99,7 +99,7 @@ test('a newer copy whose sweep is slow still ends up the one watch', { skip: pro
   const newer = await watch({ ATELIER_WATCH_SWEEP_DELAY_MS: '4000' });
   // The older copy writes the lock last, as when two start together.
   const t0 = Date.now();
-  while (fs.readFileSync(lockFile(), 'utf8') !== String(newer.pid) && Date.now() - t0 < 5000) await sleep(5);
+  while (fs.readFileSync(lockFile(), 'utf8') !== String(newer.pid) && Date.now() - t0 < 60_000) await sleep(5);
   fs.writeFileSync(lockFile(), String(older.pid));
   // The newer copy takes the lock back only once its own sweep is over, so that, with the older one gone, is the
   // handover finished (a fixed wait was too short on a busy PC). Then give it time to go wrong after all.
@@ -152,14 +152,15 @@ test('a copy from before the lock is ended by the next watch', { skip: process.p
   // Same command line as a real old copy, but it never looks at any lock.
   const dir = path.join(root, 'old');
   fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, 'atelier.mjs'), 'setTimeout(() => {}, 120000);\n');
+  // They live far longer than the waits below, so an old copy that ends was ended, not simply done; `after` ends the rest.
+  fs.writeFileSync(path.join(dir, 'atelier.mjs'), 'setTimeout(() => {}, 600000);\n');
   const old = track(spawn(process.execPath, [path.join(dir, 'atelier.mjs'), 'watch', ALIAS], { windowsHide: true, stdio: 'ignore' }));
   // Similar names and a mere mention stay up.
   const other = track(spawn(process.execPath, [path.join(dir, 'atelier.mjs'), 'watch', `${ALIAS}-2`], { windowsHide: true, stdio: 'ignore' }));
-  const mention = track(spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)', `atelier.mjs watch ${ALIAS}`], { windowsHide: true, stdio: 'ignore' }));
+  const mention = track(spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)', `atelier.mjs watch ${ALIAS}`], { windowsHide: true, stdio: 'ignore' }));
   await sleep(500);
   const w = await watch();
-  await until('the old copy to be ended', () => old.done, 30_000);
+  await until('the old copy to be ended', () => old.done);
   assert.equal(isAlive(w.pid), true);
   assert.equal(other.done, false);
   assert.equal(mention.done, false);

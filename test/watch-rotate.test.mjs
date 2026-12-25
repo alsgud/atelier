@@ -25,7 +25,13 @@ const env = { ...process.env };
 let events;
 const children = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const within = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error(`still waiting after ${ms} ms`); })]);
+// The timer is cleared once `p` settles, or a long limit would keep the test process up after its last test.
+const within = (p, ms) => {
+  let t;
+  return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(`still waiting after ${ms} ms`)), ms); })]).finally(() => clearTimeout(t));
+};
+// A fresh watch has taken over 15 s to start, read and exit on a busy PC (2.5 to 4.4 s alone). This only stops a hang.
+const SOON = 60_000;
 const archives = () => fs.readdirSync(home).filter(f => /^events-\d+\.jsonl$/.test(f));
 const logSize = () => fs.statSync(path.join(home, 'events.jsonl')).size;
 
@@ -65,10 +71,10 @@ async function justRead(w) {
   const lock = path.join(home, 'projects', ALIAS, 'watch.lock'), mark = path.join(home, 'projects', ALIAS, 'watch.offset');
   const read = () => { try { return Number(fs.readFileSync(mark, 'utf8')); } catch { return -1; } };
   const until = async ok => { while (!ok()) { assert.equal(w.exitCode, null, `watch ended early: ${w.out}`); await sleep(5); } };
-  await within(until(() => fs.existsSync(lock)), 15_000);
+  await within(until(() => fs.existsSync(lock)), SOON);
   events.emit(ALIAS, 'note', 'the watch is polling');
   const end = events.end();
-  await within(until(() => read() === end), 15_000);
+  await within(until(() => read() === end), SOON);
 }
 
 test('a polling watch hears an owner decision on each side of a rotation', async () => {
@@ -80,7 +86,7 @@ test('a polling watch hears an owner decision on each side of a rotation', async
   while (archives().length === before) events.emit(ALIAS, 'note', 'more filler'); // rolls the log over
   events.emit(ALIAS, 'ask-answered', 'A-1 answered (after the roll)', { actor: 'owner' });
   assert.ok(logSize() < LIMIT, 'the fresh log is short');
-  await within(w.exited, 15_000);
+  await within(w.exited, SOON);
   assert.match(w.out, /OWNER DECIDED · gate · .*before the roll/);
   assert.match(w.out, /OWNER DECIDED · ask-answered · .*after the roll/);
 });
@@ -97,7 +103,7 @@ test('a watch started later from a kept mark hears both sides of a rotation', as
   events.emit(ALIAS, 'ruling', 'R-9 recorded (after the second roll)', { actor: 'owner' });
   assert.ok(mark > logSize(), 'the kept mark is past the end of the fresh log');
   const w = once();
-  await within(w.exited, 15_000);
+  await within(w.exited, SOON);
   assert.match(w.out, /OWNER DECIDED · charter · .*before the second roll/);
   assert.match(w.out, /OWNER DECIDED · ruling · .*after the second roll/);
   assert.doesNotMatch(w.out, /before the roll|after the roll\b/, 'nothing from the first watch is replayed');

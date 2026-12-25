@@ -19,13 +19,17 @@ const HOLD = 8000;
 // A watch prints nothing until its startup sweep of older copies has finished, and that PowerShell listing takes
 // several seconds on a busy PC (C-42's check failed on it). So a wake that shouldn't be held gets a generous
 // deadline, and where the hold could pass inside that, the watch is given a hold far longer than the deadline.
-const SOON = 30_000;
+const SOON = 60_000;
 const LONG_MS = 600_000;
 const LONG = { ATELIER_WATCH_BATCH_MS: String(LONG_MS) };
 let root, home, env;
 const children = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const within = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error(`still waiting after ${ms} ms`); })]);
+// The timer is cleared once `p` settles, or a long limit would keep the test process up after its last test.
+const within = (p, ms) => {
+  let t;
+  return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(`still waiting after ${ms} ms`)), ms); })]).finally(() => clearTimeout(t));
+};
 const event = (type, msg, { id = ALIAS, agoMs = 0 } = {}) => fs.appendFileSync(path.join(home, 'events.jsonl'), JSON.stringify({ ts: new Date(Date.now() - agoMs).toISOString(), id, type, msg }) + '\n');
 const card = (id, status) => fs.writeFileSync(path.join(home, 'board', `${id}.md`), `---\nid: ${id}\ntitle: Request ${id}\nstatus: ${status}\nproject: ${ALIAS}\n---\n\n## Goal\n\nx\n`);
 const mark = () => Number(fs.readFileSync(path.join(home, 'projects', ALIAS, 'watch.offset'), 'utf8'));
@@ -40,12 +44,12 @@ function once(extra = {}) {
   return child;
 }
 // A watch that has started from the end of the log as it is now: it writes its place as it starts.
-// The startup sweep can take well over 10 s on a busy PC, so allow 30 s; the loop still ends as soon as the place is written.
+// The startup sweep can take well over 10 s on a busy PC, so allow 60 s; the loop still ends as soon as the place is written.
 async function armed(extra) {
   const file = path.join(home, 'projects', ALIAS, 'watch.offset');
   fs.rmSync(file, { force: true });
   const w = once(extra);
-  for (let i = 0; i < 300 && w.exitCode === null && !fs.existsSync(file); i++) await sleep(100);
+  for (let i = 0; i < 600 && w.exitCode === null && !fs.existsSync(file); i++) await sleep(100);
   if (w.exitCode !== null || !fs.existsSync(file)) throw new Error(`the watch did not start: ${w.out}${w.err}`);
   return w;
 }
@@ -120,7 +124,7 @@ test('paced does not wake the lead; it rides along with the next real news', asy
   const w = await armed({ ATELIER_WATCH_BATCH_MS: '3000' });
   event('paced', 'paced: plan window nearly full');
   await sleep(6000);
-  for (let i = 0; i < 300 && mark() !== logEnd(); i++) await sleep(100);
+  for (let i = 0; i < 600 && mark() !== logEnd(); i++) await sleep(100);
   assert.equal(w.exitCode, null, 'paced alone woke nobody');
   assert.equal(w.out, '');
   assert.equal(mark(), logEnd(), 'and the watch moved past it');
