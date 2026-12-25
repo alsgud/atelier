@@ -66,7 +66,7 @@ details { color: var(--text-2); font-size: var(--text-sm); } summary { min-heigh
 
 @media (max-width: 1100px) and (min-width: 768px) { .g-new { display: none; } .in { column-gap: var(--space-6); } }
 @media (min-width: 900px) and (max-width: 1100px) { .where { display: inline; } }
-@media (min-width: 768px) and (max-width: 899px) { .plan { --gutter: 28px; padding-inline: var(--space-4); } .name { font-size: 17px; line-height: 21px; } .in { grid-template-columns: 1fr 1fr; } .c3 { grid-column: 1 / -1; } }
+@media (min-width: 768px) and (max-width: 899px) { .plan { --gutter: 28px; padding-inline: var(--space-4); } .name { font-size: 17px; line-height: 21px; white-space: normal; } .line { -webkit-line-clamp: 5; } .in { grid-template-columns: 1fr 1fr; } .c3 { grid-column: 1 / -1; } }
 @media (min-width: 768px) and (max-height: 560px) { .plan { --least: 88px; } }
 /* ── Phone: the same plan folded in half. Lines are left to the inside of a part, where they can be read. ── */
 @media (max-width: 767px) {
@@ -80,3 +80,9 @@ details { color: var(--text-2); font-size: var(--text-sm); } summary { min-heigh
 }
 @media (max-width: 767px) and (min-height: 700px) { .plan { --head: 20px; --gap: 8px; --gutter: 8px; } .room { padding: var(--space-2) var(--space-3); } .name { font-size: 17px; line-height: 22px; } .line { font-size: 13px; line-height: 17px; -webkit-line-clamp: 3; } .replaying .line { -webkit-line-clamp: 2; } }
 @media (prefers-reduced-motion: reduce) { .talk { transform: none; } }
+/* text standing in the brightest part of a lit window's glow is full strength */
+.room[data-k="lit"] :is(.is, .more), .job .note { color: var(--text); }
+/* a room made short by the replay bar drops its count before it cuts it */
+@media (min-width: 1200px) and (min-height: 760px) { @container (max-height: 135px) { .is ~ .more { display: none; } } }
+.trouble { padding: var(--space-4); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1.5px var(--needs); } .trouble h3 { color: var(--needs); }
+.none { align-content: center; min-height: 60vh; }
