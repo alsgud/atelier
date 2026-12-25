@@ -6,7 +6,7 @@ The pages with pictures are **not in this folder and must never be**: branches g
 
 ## The recommendation
 
-**Build A, Rooms.** It is the only one that is read in five seconds on both the phone and the PC, it opens fastest, and nothing on it can ever get untidy. It already borrows the best of C: open any picture and it says what it came from and what it led to, in your words.
+**Build A, Rooms.** It is the only one that is read in five seconds on both the phone and the PC, it opens fastest on the phone, and nothing on it can ever get untidy. It already borrows the best of C: open any picture and it says what it came from and what it led to, in your words.
 
 Choose **B** instead if wandering over everything at once matters more to you than reading it at a glance. Choose **C** if how one thing led to another is what you open the board for. Both also work as a second view inside A later: B's wall for one area, C's lines for one picture.
 
@@ -40,20 +40,20 @@ In the demo, the words and pictures of the notes are real. The exact spots are m
 
 ## Speed, measured
 
-On this PC, Chrome with no window, pages opened from disk. "Phone" is a phone-sized screen with the processor slowed four times: not a real iPhone. First paint is the middle of seven openings; other agents were using the PC, so runs vary. The table gives two full runs, lowest to highest; a third, made after the last change, is in `evidence/speed.log`.
+On this PC, Chrome with no window, pages opened from disk. "Phone" is a phone-sized screen with the processor slowed four times: not a real iPhone. First paint is the middle of seven openings; other agents were using the PC, so runs vary. The table gives three full runs, lowest to highest; the newest run, made after them, is in `evidence/speed.log`.
 
 | | A | B | C |
 |---|---|---|---|
-| First paint, PC | 76 to 100 ms | 100 to 184 ms | 140 to 144 ms |
-| First paint, phone | 192 to 228 ms | 224 to 384 ms | 464 to 676 ms |
+| First paint, PC | 76 to 128 ms | 88 to 184 ms | 140 to 144 ms |
+| First paint, phone | 192 to 228 ms | 224 to 384 ms | 428 to 676 ms |
 | Moving, PC: 95 of 100 frames within | 4.3 ms | 4.4 ms | 4.3 ms |
-| Moving, phone: 95 of 100 frames within | 4.3 to 4.7 ms | 13 to 21 ms | 29 to 38 ms |
-| Longest single hitch while moving, PC | 13 to 21 ms | 180 to 192 ms | 33 to 42 ms |
+| Moving, phone: 95 of 100 frames within | 4 to 8 ms | 13 to 21 ms | 21 to 38 ms |
+| Longest single hitch while moving, PC | 13 to 25 ms | 180 to 192 ms | 33 to 42 ms |
 
 - 16.7 ms a frame is smooth on a 60 Hz screen. On a slow phone C drops frames when zooming, and B now and then.
 - The very first opening after the browser itself starts took about 0.8 to 1.7 seconds in all three. Most of that is the browser starting up.
 - The replay has one or two hitches of 0.1 to 0.4 seconds, in all three, when many pictures change at once.
-- Against R-4 (under 100 ms to first paint): A is right at the limit on the PC, B and C are usually over it. None meets it on the slowed phone. The pages carry 5 MB of pictures inside them; the product would load pictures separately, which should help, but that is not measured.
+- Against R-4 (under 100 ms to first paint): on the PC, A and B land on either side of the limit from run to run, and C is over it. None meets it on the slowed phone. The pages carry 5 MB of pictures inside them; the product would load pictures separately, which should help, but that is not measured.
 
 ## What was tested, and what needs your iPhone
 
