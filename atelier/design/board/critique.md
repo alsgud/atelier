@@ -27,7 +27,7 @@ Looked at 390, 768 and 1440 in dark, at 390 and 1440 in light, and at 720 × 450
 
 | Found | Where | Weight | Done |
 |---|---|---|---|
-| The "Closed, Undo" message lay on the Send button of the next note and took the tap (seen in the recording) | all, phone | high | While a picture is open the message sits at the top. Now a check in `gestures` |
+| The "Closed, Undo" message lay on the Send button of the next note and took the tap (seen in the recording) | all, phone | high | While a picture is open the message sits at the top, clear of the close button. Now a check in `gestures` |
 | Threads ran behind other areas and tangled round the middle | C, phone and tablet | high | One clear lane down the middle; each thread arrives on its area's inner side |
 | Everything equally loud when seen whole; readers could "barely" say what is going on | B | high | Only the design now and the work now at full strength, the rest dimmed until you come closer. Still "barely" for the readers |
 | Your words turned into empty boxes with a quote mark; readers took them for broken | B, phone | high | The words stay, quieter |

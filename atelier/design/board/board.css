@@ -48,6 +48,7 @@ q { quotes: "“" "”"; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; } .toast span { padding: 8px 12px 8px 0; } .toast .btn { background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .zoombar { display: flex; } .zoombar .btn { background: transparent; color: var(--text-2); } /* up in the bar on a PC, so it never lies on a picture */
 body:has(.viewer.open) .toast { bottom: auto; top: calc(12px + env(safe-area-inset-top)); } /* it once lay on the Send button and took the tap */
+@media (max-width: 767px) { body:has(.viewer.open) .toast { left: 12px; max-width: calc(100vw - 84px); transform: none; } .toast span { padding-right: 0; } } /* clear of the close button */
 .by-touch :focus-visible { outline: none !important; } .by-touch .node:focus-visible .disc { outline: none; } /* the ring is for the keyboard, not for a finger */
 .view { position: fixed; inset: calc(64px + env(safe-area-inset-top)) 0 0; overflow: hidden; touch-action: none; cursor: grab; }
 .view.moving { cursor: grabbing; } .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; } .moving > .world { will-change: transform; }
