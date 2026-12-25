@@ -44,8 +44,7 @@ async function armed(extra) {
   const file = path.join(home, 'projects', ALIAS, 'watch.offset');
   fs.rmSync(file, { force: true });
   const w = once(extra);
-  // 30 s, not 10: on a busy PC in a full run, node alone has taken longer than that to start.
-  for (let i = 0; i < 300 && w.exitCode === null && !fs.existsSync(file); i++) await sleep(100);
+  for (let i = 0; i < 100 && w.exitCode === null && !fs.existsSync(file); i++) await sleep(100);
   if (w.exitCode !== null || !fs.existsSync(file)) throw new Error(`the watch did not start: ${w.out}${w.err}`);
   return w;
 }
