@@ -141,7 +141,8 @@ function crumb(p) { const c = $('.crumb'); c.innerHTML = p ? `<i>${esc(D.name)} 
 function toast(text) { const t = $('.toast'); t.innerHTML = `<span>${esc(text)}</span>`; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 4200); }
 
 /* ── Lines: they run only in the gaps between rooms, so they never cross a word ─────────────
-   At rest: the strongest links between neighbours. When a room is chosen: all of its links, with what passes. */
+   At rest: the strongest links between neighbours. When a room is chosen: all of its links, with what passes. They all
+   belong to that room, so they share one trunk that branches, like a transit line, instead of running side by side. */
 const pairs = () => { const m = {}; for (const l of D.links) { const k = [l.a, l.b].sort().join('|'); (m[k] ??= { a: l.a, b: l.b, n: 0, unsure: true, l: [] }).l.push(l); m[k].n += l.n; if (!l.unsure) m[k].unsure = false; } return Object.values(m).sort((x, y) => y.n - x.n); };
 const REST = 12;
 function atRest() { // both ends side by side or one above the other; anything longer waits until you choose a room
@@ -151,10 +152,17 @@ function atRest() { // both ends side by side or one above the other; anything l
   for (const l of all) if (!l.unsure && keep.length < REST && !keep.some((m) => cross(l, m))) keep.push(l); // the strongest come first; one that would cross them waits until you choose its room
   return [...keep, ...all.filter((l) => l.unsure)];
 }
-function route(list) {
+/* Lines side by side in one gap, in the order that crosses least: a line's left end cuts every run standing left of it. */
+function lanes(runs, gap) {
+  const cuts = (i, j) => (j.yl > i.lo && j.yl < i.hi) + (i.yr > j.lo && i.yr < j.hi), order = []; // i stands left of j
+  for (const r of runs) { const cost = (k) => order.reduce((n, q, i) => n + (i < k ? cuts(q, r) : cuts(r, q)), 0); let best = 0; for (let k = 1; k <= order.length; k++) if (cost(k) < cost(best)) best = k; order.splice(best, 0, r); }
+  order.forEach((r, i) => { r.n = Math.max(0, ...order.slice(0, i).filter((q) => q.lo < r.hi + 10 && q.hi > r.lo - 10).map((q) => q.n + 1)); });
+  const most = Math.max(0, ...order.map((r) => r.n)); for (const r of order) r.l.lane = (r.n - most / 2) * Math.min(10, (gap - 20) / (most || 1));
+}
+function route(list, trunk) {
   const o = plan.getBoundingClientRect(), box = Object.fromEntries($$('.room').map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.p, { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top + plan.scrollTop, b: r.bottom - o.top + plan.scrollTop, c: P[e.dataset.p].at[0], low: P[e.dataset.p].at[1] >= 7 }]; }));
   const top = Object.values(box).filter((b) => !b.low), col = (c) => top.filter((b) => b.c === c), left = (c) => Math.min(...Object.values(box).filter((b) => b.c === c).map((b) => b.l)), right = (c) => Math.max(...Object.values(box).filter((b) => b.c === c).map((b) => b.r));
-  const gut = (c) => (c < 1 ? left(1) - 12 : c > 3 ? right(4) + 12 : (right(c) + left(c + 1)) / 2), lowTop = Math.min(...Object.values(box).filter((b) => b.low).map((b) => b.t), 1e9), floor = lowTop < 1e9 ? lowTop - 9 : Math.max(...top.map((b) => b.b)) + 9;
+  const gut = (c) => (c < 1 ? left(1) - 12 : c > 3 ? right(4) + 12 : (right(c) + left(c + 1)) / 2), floor = Math.max(...top.map((b) => b.b)) + 10;
   const mid = (b) => (b.t + b.b) / 2, port = {}, at = (id, side, key, l) => { (port[id + side] ??= []).push({ key, l }); };
   for (const l of list) { // which sides each line leaves and enters
     const A = box[l.a], B = box[l.b], [u, d] = A.t < B.t ? [l.a, l.b] : [l.b, l.a];
@@ -165,22 +173,22 @@ function route(list) {
     if (A.low && l.kind === 'far') l.sa = 't'; if (B.low && l.kind === 'far') l.sb = 't';
     at(l.a, l.sa, l.sa === 't' ? B.l : mid(B), l); at(l.b, l.sb, l.sb === 't' ? A.l : mid(A), l);
   }
-  for (const k in port) { const id = k.slice(0, -1), s = k.slice(-1), b = box[id], q = port[k].sort((x, y) => x.key - y.key); q.forEach((e, i) => { const v = s === 't' ? b.l + ((b.r - b.l) * (i + 1)) / (q.length + 1) : b.t + ((b.b - b.t) * (i + 1)) / (q.length + 1); e.l[e.l.a === id && !(id + s in (e.l.done || {})) ? 'pa' : 'pb'] = v; }); }
-  const lanes = {}, lane = (g, a, b) => { const [x, y] = [Math.min(a, b), Math.max(a, b)], u = (lanes[g] ??= []); let i = 0; while (u.some((z) => z.i === i && z.x < y + 10 && z.y > x - 10)) i++; u.push({ i, x, y }); return (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 7; };
+  for (const k in port) { const id = k.slice(0, -1), s = k.slice(-1), b = box[id], q = port[k].sort((x, y) => x.key - y.key); q.forEach((e, i) => { e.l[e.l.a === id ? 'pa' : 'pb'] = s === 't' ? b.l + (b.r - b.l) * 0.7 : trunk ? mid(b) : b.t + ((b.b - b.t) * (i + 1)) / (q.length + 1); }); } // 0.7: clear of the area's name
+  if (!trunk) for (const g of [1, 2, 3]) lanes(list.filter((l) => l.kind === 'side' && Math.min(box[l.a].c, box[l.b].c) === g).map((l) => { const [yl, yr] = l.sa === 'r' ? [l.pa, l.pb] : [l.pb, l.pa]; return { l, yl, yr, lo: Math.min(yl, yr), hi: Math.max(yl, yr) }; }), left(g + 1) - right(g));
   for (const l of list) {
     const A = box[l.a], B = box[l.b];
-    if (l.kind === 'down') { const u = box[l.u], x = (u.l + u.r) / 2 + lane(`v${l.u}`, 0, 1) * 2; l.pts = [[x, u.b], [x, box[l.d].t]]; continue; }
+    if (l.kind === 'down') { const u = box[l.u], x = (u.l + u.r) / 2; l.pts = [[x, u.b], [x, box[l.d].t]]; continue; }
     const xa = l.sa === 'r' ? A.r : A.l, xb = l.sb === 'r' ? B.r : B.l;
     if (l.kind === 'side' || l.kind === 'round') {
       const g = l.kind === 'round' ? (l.sa === 'r' ? A.c : A.c - 1) : Math.min(A.c, B.c);
       if (l.kind === 'side') { const lo = Math.max(A.t, B.t) + 14, hi = Math.min(A.b, B.b) - 14; if (hi > lo && Math.abs(l.pa - l.pb) < 26) { const y = clamp((l.pa + l.pb) / 2, lo, hi); l.pts = [[xa, y], [xb, y]]; continue; } }
-      const x = gut(g) + lane(`g${g}`, l.pa, l.pb); l.pts = [[xa, l.pa], [x, l.pa], [x, l.pb], [xb, l.pb]]; continue;
+      const x = gut(g) + (l.lane || 0); l.pts = [[xa, l.pa], [x, l.pa], [x, l.pb], [xb, l.pb]]; continue;
     }
     // Far apart: along the gap beside it, through a gap between the rooms in the way, and up beside the other.
     const c0 = Math.min(A.c, B.c), c1 = Math.max(A.c, B.c), gaps = (c) => { const q = col(c).sort((x, y) => x.t - y.t); return q.slice(1).map((b, i) => (q[i].b + b.t) / 2); };
     const ga = l.sa === 't' ? null : l.sa === 'r' ? A.c : A.c - 1, gb = l.sb === 't' ? null : l.sb === 'r' ? B.c : B.c - 1, ya = l.sa === 't' ? A.t : l.pa, yb = l.sb === 't' ? B.t : l.pb;
     const opts = [floor, ...(c1 - c0 === 2 && !A.low && !B.low ? gaps(c0 + 1) : [])], y0 = A.low || B.low ? floor : opts.sort((p, q) => Math.abs(p - ya) + Math.abs(p - yb) - Math.abs(q - ya) - Math.abs(q - yb))[0];
-    const xa2 = ga === null ? l.pa : gut(ga) + lane(`g${ga}`, ya, y0), xb2 = gb === null ? l.pb : gut(gb) + lane(`g${gb}`, yb, y0), y = y0 + lane(`h${Math.round(y0)}`, xa2, xb2) * 0.55;
+    const xa2 = ga === null ? l.pa : gut(ga), xb2 = gb === null ? l.pb : gut(gb), y = y0;
     l.pts = [...(ga === null ? [[l.pa, A.t]] : [[xa, l.pa], [xa2, l.pa]]), [xa2, y], [xb2, y], ...(gb === null ? [[l.pb, B.t]] : [[xb2, l.pb], [xb, l.pb]])];
   }
   return list;
@@ -200,7 +208,7 @@ function choose(p, again) {
   if (choose.on === p && !again) return; choose.on = p; if (phone()) return; plan.classList.toggle('chosen', !!p);
   const tied = p ? both(p).filter((l) => !D.tooling.includes(l.a) && !D.tooling.includes(l.b) || l.unsure) : [], near = new Set(tied.flatMap((l) => [l.a, l.b]));
   $$('.room').forEach((e) => { const id = e.dataset.p, l = tied.find((x) => (x.a === p ? x.b : x.a) === id); e.classList.toggle('me', id === p); e.classList.toggle('near', !!l); $('.tie', e).innerHTML = l ? `${esc(tieWords(l, p))}${l.unsure ? ' <i>Not confirmed</i>' : ''}` : ''; });
-  $('.tied').innerHTML = p && near.size ? strokes(route(tied)) : '';
+  $('.tied').innerHTML = p && near.size ? strokes(route(tied, true)) : '';
 }
 
 /* ── Inside a part ───────────────────────────────────────────────── */

@@ -11,7 +11,7 @@ One screen that shows a big project's parts as rooms in a plan, how they connect
 ## The idea
 - **A part never moves.** You learn where things are once. Only light and words change, also during a replay.
 - **A room says one thing:** its name and one line. Lit lilac: an agent is here. Red frame: stuck. Green tick: finished since you last looked. Dim name: quiet.
-- **Lines are quiet until you ask.** Point at a room (or reach it with the arrows): its lines come forward, and every connected room says what passes between them.
+- **Lines are quiet until you ask.** Point at a room (or reach it with the arrows): its lines come forward, and every connected room says what passes between them. All of a room's lines share one trunk that branches, so they never cross, however many there are.
 - **Going in** looks like the board's rooms: who is on it and for which of your wishes, what waits, what finished, what is inside, connections, pictures if there are any, your decisions, papers. "Talk about this" is in sight at every size.
 - **Dotted means not confirmed,** for a line and for an agent's place.
 
@@ -121,12 +121,12 @@ On this PC, headless Chrome with the graphics card, real data (3 MB, almost all 
 
 | | PC 1440 | Phone 390, processor slowed 4 times |
 |---|---|---|
-| First paint | 108 ms | 408 ms |
-| Going into a part, ready | 22 ms | 189 ms |
+| First paint | 72 to 120 ms | 312 to 520 ms |
+| Going into a part, ready | 17 to 35 ms | 189 to 292 ms |
 | Frames while walking, 95 of 100 | 4.3 ms | 4.3 ms |
 | Frames during replay, 95 of 100 | 4.3 ms | 12.4 ms |
 
-These are the slower of two full runs; the other was 72 ms and 312 ms for first paint. The first replay in a just started browser pauses for 0.2 to 0.3 s at its start (the page's own work there is 20 ms, the rest looks like graphics warming up); later replays don't. The first page in a just started browser paints after 0.5 to 0.8 s.
+A range is over several full runs on a PC that was busy with other agents. R-4 asks for about 100 ms to first paint: the PC is at that line, a slow phone is not when it opens the page cold. In the dashboard, draw the map from what is already loaded. The first replay in a just started browser pauses for 0.2 to 0.3 s at its start (the page's own work there is 20 ms, the rest looks like graphics warming up); later replays don't. The first page in a just started browser paints after 0.5 to 0.8 s.
 
 ## Tested, and not
 Real touch, mouse, wheel and keys in a sandboxed frame at 358×590 and 1000×648; no room moves in any replay moment; contrast, sizes, names and focus: see `critique.md`. **Not tested:** a real iPhone (Safari's own back swipe, the home bar), a real screen reader, a project with more than 14 parts.

@@ -29,6 +29,18 @@ First two seconds: the lilac rooms and the one red frame. That is right. Then na
 | Plan numbers and "Docs:" in front of task names | low | Taken off |
 | "Not mapped yet" sat against the top on a phone | low | In the middle |
 
+## Round 3 (26 Dec 2026)
+
+Lines counted by a script: at rest and with every part chosen, both real projects, 1440, 1000 and 768 wide.
+
+| Found | Weight | Done |
+|---|---|---|
+| Choosing a busy part brought back the web: 21 crossings for "Her page", 95 over both projects at 1440 | high | A chosen part's lines share one trunk that branches. All of them end at that part, so sharing hides nothing |
+| Two lines at rest crossed for no reason | medium | Lines sharing a gap stand in the order that crosses least |
+| Lines to the far side ran right above the bottom rooms, through the area's name | low | They run just under the upper rooms |
+
+After: no crossings at rest, no near-doubled lines, none over a room, at all three widths.
+
 ### Accessibility, measured
 Dark and light at 390, 768 and 1440, in six views (map, part, stuck part, Talk, replay, small project).
 
