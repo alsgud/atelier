@@ -150,7 +150,7 @@ async function page(s, kept = new Map()) {
   const esc = APP.match(/^const esc = .*$/m)[0], cap = APP.match(/^const cap1 = .*$/m)[0];
   const ctx = {
     document: doc, store, state: { projects: [{ alias: 'app', lead: { running: true }, tasks: [] }, { alias: 'site', lead: { running: true }, tasks: [] }], queue: [], chatUnread: {} },
-    get: p => s.get(p), post: b => s.post(b), act: async () => {}, refresh: async () => { s.refreshed = (s.refreshed || 0) + 1; }, toast: t => toasts.push(t), renderLogin() {},
+    get: p => s.get(p), post: b => s.post(b), act: async () => {}, refresh: async () => { s.refreshed = (s.refreshed || 0) + 1; ctx.state.queue = s.queue?.() || []; }, toast: t => toasts.push(t), renderLogin() {},
     place: () => 'app', byRecent: l => [...l], titleWords: t => t, hhmm: () => '10:00', vport: p => p, I: n => `<svg class="icon" data-icon="${n}"></svg>`,
     location: { protocol: 'http:', hostname: 'pc', hash: '#/p/app/overview', href: 'http://pc/' }, history: { state: null, pushState() {}, back() {} },
     sessionStorage: { getItem: k => kept.get(`tab:${k}`) || null, setItem: (k, v) => kept.set(`tab:${k}`, v) },
@@ -374,6 +374,23 @@ test('a decision the lead has just asked for is in the Inbox by the time its car
   s.asks['A-1'] = { title: 'Which light?', state: 'answered', answer: { text: 'Dusk' } };
   await p.pass(2000);
   assert.match(p.$('tkThread').querySelector('.tk-ask').textContent, /You answered: Dusk/, 'answered anywhere, the card settles');
+});
+
+test('a decision opened before the page has it in the Inbox is fetched first, never "Nothing needs you" or another item', async () => {
+  const s = server(), p = await opened(s);
+  s.asks = { 'A-2': { title: 'Which light?', state: 'waiting' } };
+  s.say('app', { text: 'One thing', about: { kind: 'ask', id: 'A-2' } });
+  await p.pass(2000);
+  const other = { project: 'app', ask: { id: 'A-1' } }, from = s.refreshed;
+  s.queue = () => (s.refreshed < from + 3 ? [other] : [other, { project: 'app', ask: { id: 'A-2' } }]);
+  const card = () => p.$('tkThread').querySelector('.tk-ask').querySelector('.btn');
+  await p.click(card());
+  assert.equal(p.ctx.location.hash, '#/p/app/overview', 'not there yet: it stays');
+  assert.equal(card().textContent, 'Opening…');
+  await p.click(card());
+  await p.pass(1500);
+  assert.equal(p.ctx.location.hash, '#/inbox/ask%3Aapp%3AA-2', 'it opens as soon as the Inbox has it');
+  assert.equal(card().textContent, 'Open in Inbox');
 });
 
 test('the page loads the talk before app.js, and writing in it does not stop the page’s own news', () => {

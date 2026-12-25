@@ -148,8 +148,9 @@ const Talk = (() => {
   // the server answers that from a copy up to 10 s old. Read it again until it is there, so "Open in Inbox" doesn't
   // open an Inbox without it. A few times only: one that is settled elsewhere meanwhile never comes.
   const tried = new Map(); // `project/A-12` → how often
+  const queued = (a, id) => (state?.queue || []).some(q => q.project === a && q.ask?.id === id);
   function freshen(c) {
-    const late = Object.keys(c.asks).filter(id => c.asks[id].state === 'waiting' && !(state?.queue || []).some(q => q.project === c.alias && q.ask?.id === id)).map(id => `${c.alias}/${id}`).filter(k => (tried.get(k) || 0) < 6);
+    const late = Object.keys(c.asks).filter(id => c.asks[id].state === 'waiting' && !queued(c.alias, id)).map(id => `${c.alias}/${id}`).filter(k => (tried.get(k) || 0) < 6);
     if (!late.length) return;
     late.forEach(k => tried.set(k, (tried.get(k) || 0) + 1));
     refresh(true).catch(() => {});
@@ -378,7 +379,7 @@ const Talk = (() => {
     if (!k.title) return linkTo(about.id, 'See it in the Inbox');
     if (k.state === 'withdrawn') return `<div class="tk-ask is-gone"><span class="k">No longer needed</span>${b}${linkTo(about.id, 'See it in the Inbox')}</div>`;
     if (k.state === 'answered') return `<div class="tk-ask is-done"><span class="k">${I('check')}<span>${esc(answered(k.answer))}</span></span>${b}${linkTo(about.id, 'See the decision')}</div>`;
-    return `<div class="tk-ask"><span class="k"><span class="dot dot-needs"></span>Needs your decision</span>${b}<button type="button" class="btn btn-secondary" data-tk="about" data-kind="ask" data-id="${esc(about.id)}">Open in Inbox</button></div>`;
+    return `<div class="tk-ask"><span class="k"><span class="dot dot-needs"></span>Needs your decision</span>${b}<button type="button" class="btn btn-secondary" data-tk="about" data-kind="ask" data-id="${esc(about.id)}"${c.opening === about.id ? ' aria-busy="true"' : ''}>${c.opening === about.id ? 'Opening…' : 'Open in Inbox'}</button></div>`;
   }
   function fileHTML(f, me) {
     const kind = kindOf(f.name), at = local.get(f.name) || f.src || '', title = f.caption || (me ? '' : pretty(f.name)), name = title || f.label || plainName(f.name);
@@ -680,9 +681,27 @@ const Talk = (() => {
     if (location.hash !== hash) location.hash = hash; // on a phone the new page comes with the talk closed; Back returns to it
     else if (asScreen()) close();
   }
+  // Pressed before the page's Inbox has the item, it would open on whatever else is there, or on "Nothing needs you".
+  // On a phone nothing would put that right either, as opening the Inbox closes the talk and its asking for news.
+  // So the item is fetched first, a few times at most, and the button says so.
+  async function openAsk(id) {
+    const c = C(), a = cur, waits = () => (c.asks[id] || c.list.findLast(m => m.about?.kind === 'ask' && m.about.id === id)?.about)?.state === 'waiting';
+    if (c.opening) return;
+    if (waits() && !queued(a, id)) {
+      c.opening = id; drawThread();
+      for (let i = 0; i < 5 && waits() && !queued(a, id); i++) {
+        if (i) await new Promise(done => setTimeout(done, 500));
+        try { await refresh(true); } catch { break; }
+      }
+      c.opening = '';
+      if (mode === 'closed' || a !== cur) return; // gone somewhere else meanwhile
+      drawThread();
+    }
+    go(waits() ? `#/inbox/${enc(`ask:${a}:${id}`)}` : `#/p/${enc(a)}/messages`);
+  }
   function openAbout(kind, id, from) {
     const a = cur, P = `#/p/${enc(a)}`;
-    if (kind === 'ask') return go(C().asks[id]?.state === 'waiting' ? `#/inbox/${enc(`ask:${a}:${id}`)}` : `${P}/messages`);
+    if (kind === 'ask') return openAsk(id);
     if (kind === 'task') return go(`#/t/${enc(id)}`);
     if (kind === 'doc') { const d = docOf(id), f = findPicture(a, id); return f?.src && !d ? look(a, id, f, from) : go(`${P}/docs${d ? `/${d[1]}` : ''}`); }
     const t = findPicture(a, id), [first, name] = id.split('/');
