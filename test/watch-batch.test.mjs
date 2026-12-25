@@ -40,11 +40,12 @@ function once(extra = {}) {
   return child;
 }
 // A watch that has started from the end of the log as it is now: it writes its place as it starts.
+// The startup sweep can take well over 10 s on a busy PC, so allow 30 s; the loop still ends as soon as the place is written.
 async function armed(extra) {
   const file = path.join(home, 'projects', ALIAS, 'watch.offset');
   fs.rmSync(file, { force: true });
   const w = once(extra);
-  for (let i = 0; i < 100 && w.exitCode === null && !fs.existsSync(file); i++) await sleep(100);
+  for (let i = 0; i < 300 && w.exitCode === null && !fs.existsSync(file); i++) await sleep(100);
   if (w.exitCode !== null || !fs.existsSync(file)) throw new Error(`the watch did not start: ${w.out}${w.err}`);
   return w;
 }

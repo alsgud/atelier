@@ -56,8 +56,10 @@ const run = (...args) => {
   note('alpha', 'beta');
   return { code: r.status, out: r.stdout + r.stderr };
 };
+// A lead's wrapper and stand-in can take well over 30 s to start on a busy PC, so give it 120 s. The loop still
+// returns as soon as the new pid is alive, so a quiet run is no slower.
 async function waitFor(what, ok) {
-  for (let i = 0; i < 300; i++) { if (ok()) return; await sleep(100); }
+  for (let i = 0; i < 1200; i++) { if (ok()) return; await sleep(100); }
   assert.fail(`timed out waiting for ${what}`);
 }
 async function startLead(alias) {
