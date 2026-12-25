@@ -70,6 +70,38 @@ test('a key shown in a comment or a message is not the script setting it', () =>
   ].entries()) assert.ok(reports(`powershell -File ${script(`note${i}.ps1`, text)}`), text);
 });
 
+test('a semicolon inside a comment or a string does not make what follows a statement', () => {
+  const k = '$env:ZZ_OWN_KEY', read = `\r\nWrite-Output ${k}\r\n`;
+  for (const [i, text] of [
+    `# Usage: cd app; ${k}='...'; .\\run.ps1`,
+    `# Usage: $env:ZZ_A_KEY='..'; ${k}='..'; .\\run.ps1`,
+    `Write-Output 'Run: cd app; ${k}="..."; .\\run.ps1'`,
+    `Write-Output "Run: cd app; \`"quoted\`"; ${k}='...'"`,
+    `<#\r\n  cd app; ${k} = 'x'\r\n#>`,
+    `$help = @"\r\n${k} = 'x'\r\n"@`,
+  ].entries()) assert.ok(reports(`powershell -File ${script(`semi${i}.ps1`, text + read)}`), text);
+  for (const [name, text] of [
+    ['semi.py', `# cd app; ${k}='...'; python x.py\nimport os\nk = os.environ["ZZ_OWN_KEY"]\n`],
+    ['doc.py', `"""\n${k} = 'x'\n"""\nimport os\nk = os.environ["ZZ_OWN_KEY"]\n`],
+    ['semi.mjs', `// cd app; ${k}='...'; node x.mjs\nconst k = process.env.ZZ_OWN_KEY;\n`],
+    ['tail.mjs', `foo(); // process.env.ZZ_OWN_KEY = 'x'\nconst k = process.env.ZZ_OWN_KEY;\n`],
+    ['block.mjs', `/*\nprocess.env.ZZ_OWN_KEY = 'x'\n*/\nconst k = process.env.ZZ_OWN_KEY;\n`],
+    ['template.mjs', 'const help = `\nprocess.env.ZZ_OWN_KEY = 1\n`;\nconst k = process.env.ZZ_OWN_KEY;\n'],
+    ['escaped.mjs', `const m = 'don\\'t; process.env.ZZ_OWN_KEY = 1';\nconst k = process.env.ZZ_OWN_KEY;\n`],
+  ]) assert.ok(reports(`run ${script(name, text)}`), text);
+});
+
+test('keys really set after other code, comments and strings on the way still count as set', () => {
+  assert.ok(!reports("$env:ZZ_OWN_KEY='x'; $env:ZZ_TWO_KEY='y'", 'ZZ_OWN_KEY'));
+  assert.ok(!reports("$env:ZZ_OWN_KEY='x'; $env:ZZ_TWO_KEY='y'", 'ZZ_TWO_KEY'));
+  assert.ok(!reports(`powershell -File ${script('mixed.ps1', "# don't forget; this # is a comment\r\n<# another #>\r\nWrite-Output 'it''s # fine'; $env:ZZ_OWN_KEY = 'a#b' # why\r\nGet-ChildItem src/*\r\n$env:ZZ_TWO_KEY = 'y'\r\n")}`, 'ZZ_TWO_KEY'));
+});
+
+test('a key set from itself on a later line is still asked for', () => {
+  assert.ok(reports("$env:ZZ_OWN_KEY = if ($a) { 'x' } else {\n  $env:ZZ_OWN_KEY\n}"));
+  assert.ok(reports("$env:ZZ_OWN_KEY = 'a' +\n  $env:ZZ_OWN_KEY"));
+});
+
 test('a key one script sets and another reads is still asked for', () => {
   script('sets.ps1', "$env:ZZ_OWN_KEY = 'x'\n");
   script('reads.ps1', 'Write-Output $env:ZZ_OWN_KEY\n');
