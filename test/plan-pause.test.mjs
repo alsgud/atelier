@@ -150,9 +150,12 @@ async function watch({ resume = false } = {}) {
   w.stdout.on('data', d => { w.out += d; });
   w.stderr.on('data', d => { w.out += d; });
   w.exited = new Promise(r => w.on('close', r));
-  for (let i = 0; i < 100 && !(fs.existsSync(mark) && fs.existsSync(lock)); i++) await sleep(100);
+  // Up to 60 s: the watch waits for its PowerShell sweep of older watches before it starts, which is slow on a busy PC.
+  for (let i = 0; i < 600 && !(fs.existsSync(mark) && fs.existsSync(lock)); i++) await sleep(100);
   return w;
 }
+// The "exits" waits allow 60 s for the same reason (the watch's startup sweep, request crzh). Each one returns as soon
+// as the watch exits, so a fast PC is not slowed. The waits that expect the watch NOT to exit keep their short times.
 const exits = (w, ms) => Promise.race([w.exited.then(() => true), sleep(ms).then(() => false)]);
 const held = () => { usage(55); config({ pace: { ...PACE, slack: 1 } }); };
 
@@ -163,7 +166,7 @@ test('while the plan is held, team news waits and an owner decision comes throug
   assert.equal(await exits(w, 8000), false, 'team news does not wake the lead during a hold');
   assert.equal(w.out, '');
   event('ask-answered', 'A-1 ANSWERED: B');
-  assert.equal(await exits(w, 8000), true);
+  assert.equal(await exits(w, 60000), true);
   assert.match(w.out, /TEAM · done · .* a task merged\r?\nOWNER DECIDED · ask-answered · .* ANSWERED: B/);
   assert.doesNotMatch(w.out, /PLAN PACE/, 'the owner released it, the plan did not catch up');
 });
@@ -180,7 +183,7 @@ test('news held for the plan survives a new watch, and is printed when the hold 
   const second = await watch({ resume: true });
   assert.equal(await exits(second, 4000), false, 'still held');
   config({ pace: { ...PACE, slack: 1, enabled: false } }); // the hold ends
-  assert.equal(await exits(second, 10000), true);
+  assert.equal(await exits(second, 60000), true);
   assert.match(second.out, /^PLAN PACE · Atelier was holding work to stay on an even share of the week; it has caught up, so this news waited until now\.\r?\nTEAM · failed · .* a task failed/);
 });
 
@@ -189,7 +192,7 @@ test('with full speed on, team news wakes the lead as usual', async () => {
   config({ pace: { ...PACE, slack: 1, enabled: false } });
   const w = await watch();
   event('done', 'a task merged');
-  assert.equal(await exits(w, 8000), true);
+  assert.equal(await exits(w, 60000), true);
   assert.match(w.out, /TEAM · done · /);
   assert.doesNotMatch(w.out, /PLAN PACE/);
 });
