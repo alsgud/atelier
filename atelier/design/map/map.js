@@ -106,7 +106,7 @@ const lineOf = (p) => {
   const more = n.length ? n.join(' · ') : '';
   /* nothing saved yet and several parts on its card: which one it is in is a guess, drawn dotted like an unconfirmed line */
   const guess = x.on.length && x.on.every((w) => !whereAt(w).sure && whereAt(w).also.length);
-  if (x.on.length) { const w = x.on[0], r = is(w, 'review'); return { k: 'lit', guess, html: `${x.on.map((v) => win(is(v, 'review') ? 'lit still' : 'lit')).slice(0, 3).join('')}<b>${x.on.length > 1 ? `${x.on.length} agents` : r ? 'Being checked' : role(w)}</b> ${esc(name(w))}${x.on.length > 1 ? `, and ${x.on.length === 2 ? 'one more thing' : `${x.on.length - 1} more things`}` : ''}`, more: guess ? 'Starting. Place not confirmed' : more }; }
+  if (x.on.length) { const w = x.on[0], r = is(w, 'review'); return { k: 'lit', guess, html: `${x.on.map((v) => win(is(v, 'review') ? 'lit still' : 'lit')).slice(0, 3).join('')}<b>${x.on.length > 1 ? `${x.on.length} agents` : r ? 'Being checked' : role(w)}</b> ${esc(name(w))}${x.on.length > 1 ? `${/[?!.]$/.test(name(w)) ? ' And' : ', and'} ${x.on.length === 2 ? 'one more thing' : `${x.on.length - 1} more things`}` : ''}`, more: guess ? 'Starting. Place not confirmed' : more }; }
   if (x.stuck.length) return { k: 'stuck', html: `<b>Stuck</b> ${esc(name(x.stuck[0]))}`, more };
   if (x.also.length) { const w = x.also[0], a = whereAt(w); return { k: 'also', html: `${win('dim')}<b>${role(w)}</b> ${a.sure ? 'Also here' : 'May work here too'}, from ${esc(P[a.main].name)}`, more }; }
   if (recent.length) return { k: 'done', html: `${ic('tick')}<b>Finished</b> ${esc(name(recent[0]))}`, more: x.waiting.length ? tasks(x.waiting.length) : '' };
