@@ -1,0 +1,5 @@
+{
+  "name": "atelier-security",
+  "description": "Atelier kit: security and hardening, adapted from addyosmani/agent-skills",
+  "version": "0.6.21"
+}
