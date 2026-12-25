@@ -962,7 +962,7 @@ function needsTerminal(args, title, { show = false } = {}) {
 function foreman() {
   if (needsTerminal(['foreman'], 'Foreman')) return;
   installForeman();
-  const args = ['--remote-control', 'Foreman', '--permission-mode', 'auto', 'Start your shift.'];
+  const args = ['--remote-control', 'Foreman', '--permission-mode', 'auto', '--settings', JSON.stringify({ enabledPlugins: guard.OWNER_PLUGINS_OFF }), 'Start your shift.'];
   const child = spawn('claude', args, { cwd: paths.foreman, stdio: 'inherit' });
   child.on('exit', code => process.exit(code ?? 0));
 }
