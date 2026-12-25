@@ -109,7 +109,8 @@
     const more = prev && prev.from === x.from && !x.gap, me = x.from === 'owner';
     const cls = `tk-m ${me ? 'me' : 'lead'}${more ? ' is-more' : ''}${last ? ' is-last' : ''}${['sending', 'waiting'].includes(x.st) ? ' is-wait' : ''}${x.st === 'failed' ? ' is-bad' : ''}`;
     const long = !me && x.text.length > 420 && !x.open;
-    const files = x.files?.length ? `<div class="tk-pics${x.files.length > 1 ? ' n2' : ''}">${x.files.map(f => picBtn(f)).join('')}</div>` : '';
+    const F = x.files || [], pics = F.filter(f => T[f.id].kind !== 'doc'), docs = F.filter(f => T[f.id].kind === 'doc');
+    const files = (pics.length ? `<div class="tk-pics${pics.length > 1 ? ' n2' : ''}">${pics.map(f => picBtn(f)).join('')}</div>` : '') + docs.map(f => picBtn(f)).join('');
     const rc = me && x.st === 'failed' ? `<div class="tk-rc is-bad"><span>${I('alert')}Not sent</span><button type="button" class="tk-text" data-again="${x.id}">Send again</button><button type="button" class="tk-text" data-edit="${x.id}">Edit</button></div>`
       : me && last && RC[x.st] ? `<div class="tk-rc"><span>${RC[x.st]}</span></div>` : '';
     return `<div class="${cls}"><span class="sr-only">${me ? 'You' : `${S.cur} lead`}, ${esc(x.at)}</span>${x.about ? aboutChip(x.about) + '</button>' : ''}${x.text ? `<div class="tk-t${long ? ' is-long' : ''}">${esc(x.text)}</div>` : ''}${long ? `<button type="button" class="tk-text" data-more="${x.id}">Read the rest</button>` : ''}${files}${x.ask ? askCard(x.ask) : ''}${rc}</div>`;
@@ -143,7 +144,7 @@
     const c = C(), [w, cls] = STATE(c), full = S.talk === 'full';
     const others = Object.values(S.convs).some(x => x.alias !== S.cur && x.unread);
     $('tkHead').innerHTML = `<button type="button" class="tk-ib tk-back" data-close aria-label="Back">${I('chevron-left')}</button>
-      <button type="button" class="tk-who" id="who" aria-haspopup="true" aria-expanded="${S.menu}" aria-label="${S.cur} lead, ${w}. Switch to another project${others ? ', one has a new message' : ''}">${win(S.net === 'lost' ? 'off' : c.lead.state)}<span style="min-width:0"><span class="n"><span>${S.cur} lead</span>${I('chevron-down')}${others ? '<i class="tk-new"></i>' : ''}</span><span class="s ${cls}">${w}</span></span></button>
+      <button type="button" class="tk-who" id="who" aria-haspopup="true" aria-expanded="${S.menu}" aria-label="${S.cur} lead, ${w}. Switch to another project${others ? ', one has a new message' : ''}">${win(S.net === 'lost' ? 'off' : c.lead.state)}<span style="min-width:0"><span class="n"><span>${S.cur} lead</span><span class="sw">${I('chevron-down')}${others ? '<i class="tk-new"></i>' : ''}</span></span><span class="s ${cls}">${w}</span></span></button>
       <div class="end"><button type="button" class="tk-ib tk-full" data-full aria-label="${full ? 'Put it beside the page' : 'Full view'}" title="${full ? 'Put it beside the page' : 'Full view'}">${I(full ? 'side' : 'wide')}</button><button type="button" class="tk-ib tk-x" data-close aria-label="Close" title="Close (T)">${I('x')}</button></div>`;
     const rows = Object.values(S.convs).map(rowHTML).join('');
     $('tkMenu').innerHTML = `<div class="tk-list">${rows}</div>`; $('tkMenu').hidden = !S.menu;
@@ -151,16 +152,18 @@
   }
   function drawFoot() {
     const c = C(), d = c.draft, ta = $('say');
-    const note = S.net === 'lost' ? `<div class="tk-note" role="status"><span><b>No connection.</b> Trying again. What you write is kept.</span></div>`
+    const note = S.hearing ? `<div class="tk-hear" role="status">Listening. Your words appear below.</div>`
+      : S.net === 'lost' ? `<div class="tk-note" role="status"><span><b>No connection.</b> Trying again. What you write is kept.</span></div>`
       : c.lead.state === 'off' ? `<div class="tk-note"><span><b>The lead is off.</b> Your messages are kept for when it starts.</span><button type="button" class="btn btn-secondary btn-sm" data-start-lead>Start the lead</button></div>`
       : c.badFile ? `<div class="tk-note is-bad" role="alert"><span><b>${esc(c.badFile[0])}</b> ${esc(c.badFile[1])}</span><button type="button" class="tk-ib" data-nobad aria-label="Dismiss">${I('x')}</button></div>` : '';
     if ($('note')._h !== note) { $('note').innerHTML = note; $('note')._h = note; }
-    const w = `${d.about ? aboutChip(d.about, 'div') + `<button type="button" class="tk-ib" data-noabout aria-label="Remove ${esc(T[d.about].title)}">${I('x')}</button></div>` : ''}${d.files.map((f, i) => `<div class="tk-file${f.up != null ? ' is-up' : ''}">${T[f.id].kind === 'doc' ? `<span class="doc">${I('log')}PDF</span>` : T[f.id].blobVideo ? `<video src="${src(f.id)}" muted></video>` : `<img src="${src(f.id)}" alt="${esc(T[f.id].title)}">`}${f.up != null ? `<span class="up" role="progressbar" aria-label="Adding ${esc(T[f.id].title)}" aria-valuenow="${Math.round(f.up * 100)}"><i style="--v:${f.up}"></i></span>` : ''}<button type="button" data-nofile="${i}" aria-label="Remove ${esc(T[f.id].title)}"><i>${I('x')}</i></button></div>`).join('')}`;
+    const w = `${d.about ? aboutChip(d.about, 'div') + `<button type="button" class="tk-ib" data-noabout aria-label="Remove ${esc(T[d.about].title)}">${I('x')}</button></div>` : ''}${d.files.map((f, i) => `<div class="tk-file${f.up != null ? ' is-up' : ''}">${T[f.id].kind === 'doc' ? `<span class="pdf">${I('log')}PDF</span>` : T[f.id].blobVideo ? `<video src="${src(f.id)}" muted></video>` : `<img src="${src(f.id)}" alt="${esc(T[f.id].title)}">`}${f.up != null ? `<span class="up" role="progressbar" aria-label="Adding ${esc(T[f.id].title)}" aria-valuenow="${Math.round(f.up * 100)}"><i style="--v:${f.up}"></i></span>` : ''}<button type="button" data-nofile="${i}" aria-label="Remove ${esc(T[f.id].title)}"><i>${I('x')}</i></button></div>`).join('')}`;
     if ($('with')._h !== w) { $('with').innerHTML = w; $('with')._h = w; }
     if (ta.value !== d.text) ta.value = d.text;
     ta.placeholder = S.hearing ? 'Listening…' : `Message the ${S.cur} lead`;
     ta.setAttribute('aria-label', `Message the ${S.cur} lead`);
     $('send').hidden = !(d.text.trim() || d.files.length || d.about);
+    const up = d.files.some(f => f.up != null); $('send').setAttribute('aria-disabled', up); $('send').title = up ? 'Ready when your files are added' : 'Send (Enter)';
     $('mic').classList.toggle('is-on', S.hearing); $('mic').innerHTML = I(S.hearing ? 'stop' : 'mic');
     $('mic').setAttribute('aria-label', S.hearing ? 'Stop listening' : 'Speak instead of typing'); $('mic').title = $('mic').getAttribute('aria-label');
     $('tk').classList.toggle('is-hearing', S.hearing);
@@ -195,7 +198,8 @@
   }
 
   /* ── Scroll: stays at the foot when you are there, never moves when you are reading above ── */
-  const sc = $('scroll'), atFoot = () => sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60;
+  let rising = 0; // while the thread slides up, its shifted box makes the list look longer than it is: we are still at the foot
+  const sc = $('scroll'), atFoot = () => rising > 0 || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60;
   let missed = 0;
   const jump = () => { const j = $('jump'); if (S.loading || atFoot()) { missed = 0; j.hidden = true; return; } j.hidden = false; const h = `${I('down')}${missed ? `${missed} new` : 'Latest'}`; if (j.innerHTML !== h) j.innerHTML = h; };
   sc.addEventListener('scroll', jump, { passive: true });
@@ -211,7 +215,7 @@
     else if (foot || was || arrive === 'me' || arrive === 'switch') {
       sc.scrollTop = sc.scrollHeight;
       const dh = $('thread').offsetHeight - h0;   // the whole thread rises by what was added: one movement, not many
-      if (arrive && arrive !== 'switch' && dh > 0 && !calm() && !was) $('thread').animate([{ transform: `translateY(${Math.min(dh, 320)}px)` }, { transform: 'none' }], { duration: ms('--spring-glide-dur'), easing: token('--spring-glide') });
+      if (arrive && arrive !== 'switch' && dh > 0 && !calm() && !was) { rising++; $('thread').animate([{ transform: `translateY(${Math.min(dh, 320)}px)` }, { transform: 'none' }], { duration: ms('--spring-glide-dur'), easing: token('--spring-glide') }).finished.finally(() => { rising--; sc.scrollTop = sc.scrollHeight; jump(); }); }
     } else if (arrive === 'lead') missed++;
     if (arrive && arrive !== 'switch' && !calm()) $('thread').querySelector(`[data-k="${C().messages.at(-1)?.id}"]`)?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms('--dur-slow'), easing: token('--ease-enter') });
     jump();
@@ -261,7 +265,7 @@
   function open(id, el) {
     const t = T[id], from = box(el), keepPos = () => { if (S.talk !== 'closed') C().pos = atFoot() ? null : sc.scrollTop; };
     if (PHONE.matches && t.kind !== 'ask') { S.viewer = id; drawViewer(); S.from = el; fly(from, id, () => $('over').querySelector('[data-stage]')); $('over').querySelector('[data-unview]').focus({ preventScroll: true }); return; }
-    keepPos(); if (!/^(see|ask)/.test(S.view) || t.kind === 'ask') S.back = S.view; else if (S.view.startsWith('ask')) S.back = S.view;
+    keepPos(); if (!S.view.startsWith('see')) S.back = S.view;
     S.view = t.kind === 'ask' ? 'ask:home' : 'see:' + id;
     if (S.talk === 'full') S.talk = 'panel'; if (PHONE.matches) S.talk = 'closed';
     draw(); window.scrollTo(0, 0); if (t.kind !== 'ask') fly(from, id, () => $('main').querySelector('[data-stage]'));
@@ -345,11 +349,11 @@
     else if ((b = q('[data-conv]'))) switchTo(b.dataset.conv);
     else if ((b = q('[data-proj]'))) { S.view = 'project'; if (S.talk === 'full') S.talk = 'panel'; switchTo(b.dataset.proj); }
     else if (q('#who') && !(S.talk === 'full' && !PHONE.matches)) { S.menu = !S.menu; drawHead(); (S.menu ? $('tkMenu').querySelector('button') : $('who')).focus(); }
-    else if (q('[data-talk]')) toggleTalk();
+    else if (q('button[data-talk]')) toggleTalk();
     else if (q('[data-close]')) toggleTalk(false);
     else if (q('[data-full]')) { C().pos = atFoot() ? null : sc.scrollTop; S.talk = S.talk === 'full' ? 'panel' : 'full'; draw({ arrive: 'switch' }); document.querySelector('[data-full]').focus(); }
     else if (q('[data-unview]')) unview();
-    else if (q('[data-back]')) { S.view = S.back.startsWith('see') ? 'ask:home' : S.back; draw(); }
+    else if (q('[data-back]')) { S.view = S.back; draw(); }
     else if ((b = q('[data-go]'))) { if (b.dataset.go) { S.view = b.dataset.go; if (S.talk === 'full') S.talk = 'panel'; if (S.view === 'ask:home') S.cur = 'kiln'; draw({ arrive: 'switch' }); } }
     else if ((b = q('[data-pick]'))) { S.answered = b.dataset.pick; draw(); }
     else if (q('[data-undo]')) { S.answered = null; draw(); }

@@ -17,7 +17,7 @@
 .tk-win[data-s="reading"] .glass, .tk-win[data-s="working"] .glass { fill: var(--active); opacity: .38; }
 .tk-win[data-s="working"] .glass { animation: tk-breathe var(--dur-pulse) var(--ease-in-out) infinite alternate; }
 .tk-win[data-s="off"] { color: var(--text-3); opacity: .7; }
-@keyframes tk-breathe { from { opacity: .22; } to { opacity: .8; } }
+@keyframes tk-breathe { from { opacity: .22; } to { opacity: .6; } }
 
 /* Head */
 .tk-head { flex: none; display: flex; align-items: center; gap: var(--space-1); min-height: var(--size-topbar); padding: 0 var(--space-2) 0 var(--space-2); box-shadow: inset 0 calc(-1 * var(--border-width)) var(--border); }
@@ -26,6 +26,9 @@
 .tk-who .n { display: flex; align-items: center; gap: var(--space-1); font-weight: var(--weight-semibold); }
 .tk-who .n .icon { width: 14px; height: 14px; color: var(--text-3); }
 .tk-who .n span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Another lead has something new: the mark sits on the arrow that shows them, so it never reads as this lead’s state */
+.tk-who .n .sw { position: relative; display: inline-flex; overflow: visible; }
+.tk-who .sw .tk-new { position: absolute; top: -4px; right: -5px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--surface); }
 .tk-who .s { display: block; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-2); }
 .tk-who .s.is-active { color: var(--active); }
 .tk-head .end { margin-left: auto; display: flex; }
@@ -66,6 +69,7 @@
 .tk-text:hover { text-decoration-color: currentColor; }
 .tk-time { align-self: center; margin-top: var(--space-6); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .tk-thread > :first-child { margin-top: 0; }
+.tk-time + .tk-m { margin-top: var(--space-3); }
 .tk-newline { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-5); font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-medium); color: var(--text); }
 .tk-newline::before, .tk-newline::after { content: ""; flex: 1; height: 1px; background: var(--border-strong); }
 
@@ -108,7 +112,7 @@ button.tk-about:hover { border-color: var(--border-strong); background: var(--su
 .tk-rc.is-bad { color: var(--needs); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .tk-rc.is-bad > span { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 .tk-rc .tk-text { font-size: var(--text-sm); }
-.tk-m.is-wait .tk-t { opacity: .62; }
+.tk-m.is-wait .tk-t { opacity: .78; }
 .tk-m.is-bad .tk-t { box-shadow: inset 0 0 0 1px var(--needs); }
 .tk-t { transition: opacity var(--dur-base); }
 @keyframes tk-fade { from { opacity: 0; } }
@@ -148,6 +152,7 @@ button.tk-about:hover { border-color: var(--border-strong); background: var(--su
 .tk-box .tk-ib { border-radius: var(--radius-md); }
 .tk-send { background: var(--ink); color: var(--text-on-ink); margin-left: 2px; animation: tk-pop var(--spring-snappy-dur) var(--spring-snappy); }
 .tk-send:hover { background: var(--ink-hover); color: var(--text-on-ink); }
+.tk-send[aria-disabled="true"], .tk-send[aria-disabled="true"]:hover { background: var(--surface-selected); color: var(--text-3); cursor: not-allowed; }
 .tk-send[hidden] { display: none; }
 @keyframes tk-pop { from { opacity: 0; transform: scale(.7); } }
 .tk-with { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-1-5) var(--space-1-5) var(--space-1); }
@@ -155,7 +160,7 @@ button.tk-about:hover { border-color: var(--border-strong); background: var(--su
 .tk-with .tk-about { padding-right: 0; grid-template-columns: auto minmax(0, 1fr) auto; background: var(--surface-sunken); flex: 1 1 100%; }
 .tk-file { position: relative; width: 64px; height: 64px; border-radius: var(--radius-md); overflow: hidden; background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border); }
 .tk-file img, .tk-file video { width: 100%; height: 100%; object-fit: cover; }
-.tk-file .doc { display: grid; place-items: center; height: 100%; color: var(--text-2); font-size: 11px; line-height: 14px; }
+.tk-file .pdf { display: grid; place-content: end start; gap: 2px; height: 100%; padding: var(--space-2); color: var(--text-2); font-size: var(--text-xs); line-height: var(--leading-xs); }
 .tk-file button { position: absolute; top: 0; right: 0; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; }
 .tk-file button i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-full); background: var(--overlay-media); color: var(--text-on-media); }
 .tk-file button .icon { width: 12px; height: 12px; }
@@ -192,7 +197,7 @@ button.tk-about:hover { border-color: var(--border-strong); background: var(--su
   .hf[data-talk="full"] .tk { display: grid; grid-template: auto minmax(0, 1fr) auto / 280px minmax(0, 1fr); --tk-font: var(--text-md); --tk-lead: var(--leading-md); --tk-hit: 44px; }
   .hf[data-talk="full"] .tk-head { grid-column: 2; padding: 0 var(--space-3) 0 var(--space-6); }
   .hf[data-talk="full"] .tk-who { pointer-events: none; }
-  .hf[data-talk="full"] .tk-who .n .icon, .hf[data-talk="full"] .tk-menu { display: none; }
+  .hf[data-talk="full"] .tk-who .sw, .hf[data-talk="full"] .tk-menu { display: none; }
   .hf[data-talk="full"] .tk-side { display: block; grid-area: 1 / 1 / -1; border-right: var(--border-width) solid var(--border); padding: var(--space-2); }
   .hf[data-talk="full"] .tk-side h2 { display: flex; align-items: center; min-height: 36px; padding: 0 var(--space-3); font-size: var(--text-base); font-weight: var(--weight-semibold); }
   .hf[data-talk="full"] .tk-scroll { grid-area: 2 / 2; }
@@ -224,7 +229,7 @@ button.tk-about:hover { border-color: var(--border-strong); background: var(--su
   .tk[data-kb] .tk-foot { padding-bottom: var(--space-2); }
   .tk-box { border-radius: 18px; }
   .tk-box .tk-ib { border-radius: 14px; }
-  .tk-text { min-height: 44px; }
+  .tk-text { min-height: 44px; min-width: 44px; }
   .tk-rc .tk-text { margin: -6px 0; }
   .tk-ask .btn, .tk-note .btn { height: 44px; }
   .tk-jump { height: 44px; }
@@ -268,6 +273,7 @@ button.tk-about:hover { border-color: var(--border-strong); background: var(--su
 
 /* ══ 2. The sample app around it ═════════════════════════════════════ */
 html, body { background: var(--bg); }
+button, a { -webkit-tap-highlight-color: transparent; }
 .hf { min-height: calc(100vh - var(--demo-h, 0px)); display: grid; grid-template-columns: var(--size-sidebar) minmax(0, 1fr); }
 .hf-side { position: sticky; top: 0; height: calc(100vh - var(--demo-h, 0px)); }
 .hf-rail { display: none; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-3) 0; width: 64px; position: sticky; top: 0; height: 100vh; }
@@ -300,7 +306,7 @@ html, body { background: var(--bg); }
 .q b { font-weight: var(--weight-medium); } .q small { color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .q[aria-current] { background: var(--surface-selected); }
 .pg { display: grid; gap: var(--space-8); padding: var(--space-8); max-width: 820px; }
-.pg h2 { font-size: var(--text-base); font-weight: var(--weight-semibold); margin-bottom: var(--space-3); }
+.pg section h2 { font-size: var(--text-base); font-weight: var(--weight-semibold); margin-bottom: var(--space-3); }
 .frame { padding: 0; border: 0; background: transparent; text-align: left; }
 .d-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 52px; padding: 0 var(--space-3); margin: 0 calc(-1 * var(--space-3)); border: 0; border-radius: var(--radius-sm); background: transparent; text-align: left; }
 .d-row:hover { background: var(--surface-hover); } .d-row .icon { color: var(--text-2); } .d-row small { margin-left: auto; color: var(--text-2); }
@@ -312,7 +318,8 @@ html, body { background: var(--bg); }
   .hf-top { display: flex; align-items: center; min-height: 52px; padding: 0 var(--space-4); box-shadow: inset 0 -1px var(--border); position: sticky; top: 0; z-index: 12; background: var(--bg); }
   .hf-main { margin: 0; border: 0; border-radius: 0; min-height: 0; box-shadow: none; }
   .hf-head { position: static; padding: var(--space-1) var(--space-4); border-radius: 0; }
-  .hf-head .end .t { display: none; } .hf-head .btn, .hf-head .back { height: 44px; min-height: 44px; }
+  .hf-head [data-talk] { display: none; } /* the Talk tab is right there */
+  .hf-head .btn, .hf-head .back { height: 44px; min-height: 44px; }
   .hf-tabs { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; height: calc(var(--size-tabbar) + var(--safe-bottom, env(safe-area-inset-bottom))); padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); }
   .tabbar button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 44px; border: 0; background: transparent; color: var(--text-3); font-size: 11px; line-height: 14px; font-weight: var(--weight-medium); position: relative; }
   .tabbar button .icon { width: 22px; height: 22px; }
