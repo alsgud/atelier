@@ -13,6 +13,7 @@ const and = (l) => l.join(', ').replace(/, ([^,]*)$/, ' and $1');
 const up = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const ROLE = { builder: 'Builder', backend: 'Server builder', frontend: 'Screen builder', designer: 'Designer', researcher: 'Researcher', voice: 'Voice specialist', cognition: 'Mind specialist', persona: 'Character writer', ml: 'Model specialist', reviewer: 'Reviewer' };
+const tasks = (n, more = '') => `${n} ${more}task${n > 1 ? 's' : ''} waiting`;
 const WAIT = { queued: 'Waiting its turn', another: 'Waiting for another task', limit: 'Reached its limit. The lead decides', lead: 'Paused by the lead', check: 'Its checks fail. The lead is on it' };
 
 const icon = {
@@ -101,13 +102,15 @@ function open(i) {
 /* ── Painting: one short line per room ───────────────────────────── */
 const lineOf = (p) => {
   const x = inPart(p.id), recent = x.done.filter((w) => stateAt(w)[0] > recentFrom());
-  const n = [x.waiting.length && `${x.waiting.length} waiting`, x.stuck.length && x.on.length && `<em>${x.stuck.length} stuck</em>`, recent.length && (x.on.length || x.stuck.length || x.waiting.length) && `${recent.length} finished`].filter(Boolean);
+  const n = [x.waiting.length && tasks(x.waiting.length), x.stuck.length && x.on.length && `<em>${x.stuck.length} stuck</em>`, recent.length && (x.on.length || x.stuck.length || x.waiting.length) && `${recent.length} finished`].filter(Boolean);
   const more = n.length ? n.join(' · ') : '';
-  if (x.on.length) { const w = x.on[0], r = is(w, 'review'); return { k: 'lit', html: `${x.on.map((v) => win(is(v, 'review') ? 'lit still' : 'lit')).slice(0, 3).join('')}<b>${x.on.length > 1 ? `${x.on.length} agents` : r ? 'Being checked' : role(w)}</b> ${esc(name(w))}${x.on.length > 1 ? `, and ${x.on.length === 2 ? 'one more thing' : `${x.on.length - 1} more things`}` : ''}`, more }; }
+  /* nothing saved yet and several parts on its card: which one it is in is a guess, drawn dotted like an unconfirmed line */
+  const guess = x.on.length && x.on.every((w) => !whereAt(w).sure && whereAt(w).also.length);
+  if (x.on.length) { const w = x.on[0], r = is(w, 'review'); return { k: 'lit', guess, html: `${x.on.map((v) => win(is(v, 'review') ? 'lit still' : 'lit')).slice(0, 3).join('')}<b>${x.on.length > 1 ? `${x.on.length} agents` : r ? 'Being checked' : role(w)}</b> ${esc(name(w))}${x.on.length > 1 ? `, and ${x.on.length === 2 ? 'one more thing' : `${x.on.length - 1} more things`}` : ''}`, more: guess ? 'Starting. Place not confirmed' : more }; }
   if (x.stuck.length) return { k: 'stuck', html: `<b>Stuck</b> ${esc(name(x.stuck[0]))}`, more };
   if (x.also.length) { const w = x.also[0], a = whereAt(w); return { k: 'also', html: `${win('dim')}<b>${role(w)}</b> ${a.sure ? 'Also here' : 'May work here too'}, from ${esc(P[a.main].name)}`, more }; }
-  if (recent.length) return { k: 'done', html: `${ic('tick')}<b>Finished</b> ${esc(name(recent[0]))}`, more: x.waiting.length ? `${x.waiting.length} waiting` : '' };
-  if (x.waiting.length) return { k: 'wait', html: `${win()}<b>Waiting</b> ${esc(name(x.waiting[0]))}`, more: x.waiting.length > 1 ? `${x.waiting.length - 1} more waiting` : '' };
+  if (recent.length) return { k: 'done', html: `${ic('tick')}<b>Finished</b> ${esc(name(recent[0]))}`, more: x.waiting.length ? tasks(x.waiting.length) : '' };
+  if (x.waiting.length) return { k: 'wait', html: `${win()}<b>${['queued', 'another'].includes(stateAt(x.waiting[0])[2]) ? 'Next' : 'Paused'}</b> ${esc(name(x.waiting[0]))}`, more: x.waiting.length > 1 ? tasks(x.waiting.length - 1, 'more ') : '' };
   const last = Math.max(p.changed <= S.t ? p.changed : 0, ...x.done.map((w) => stateAt(w)[0])); return { k: 'quiet', html: last ? `Quiet ${since(last)}` : 'Quiet', more: '' };
 };
 let prev = null; // which room each working agent stood in at the last painting, so it can be seen walking over
@@ -116,7 +119,7 @@ function paint(first) {
   const from = {}; if (prev && !first && !calm()) for (const [id, p] of Object.entries(prev)) { const g = $(`.room[data-p="${p}"] .win`); if (g) from[id] = g.getBoundingClientRect(); }
   for (const p of D.parts) {
     const el = $(`.room[data-p="${p.id}"]`), l = lineOf(p), line = $('.line', el), more = $('.more', el);
-    if (el.dataset.k !== l.k) el.dataset.k = l.k;
+    if (el.dataset.k !== l.k) el.dataset.k = l.k; el.toggleAttribute('data-guess', !!l.guess);
     if (line.dataset.h !== l.html) { line.dataset.h = l.html; line.innerHTML = l.html; if (!first && !calm()) line.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.16,1,.3,1)' }); }
     if (more.innerHTML !== l.more) more.innerHTML = l.more;
   }
@@ -209,7 +212,7 @@ function fill(id) {
   const row = (w) => { const s = stateAt(w); return `<li><b>${esc(name(w))}</b><span>${WAIT[s[2]] || WAIT.lead}, since ${S.t - s[0] < 12 * HOUR || ago(s[0]) === 'today' ? clock(s[0]) : ago(s[0])}</span></li>`; };
   const html = `<div class="in"><header class="in-head"><div><p class="lead-line">${esc(p.is)}</p>${p.stack ? `<p class="stack">Built with ${esc(p.stack)}</p>` : ''}</div><div class="acts"><nav>${b ? `<button class="btn quiet icon" data-to="${b.id}" aria-label="Previous part: ${esc(b.name)}">${ic('back')}</button>` : ''}${n ? `<button class="btn quiet icon" data-to="${n.id}" aria-label="Next part: ${esc(n.name)}">${ic('next')}</button>` : ''}</nav><button class="btn ink talkto">${ic('talk')}Talk about this</button></div></header>
   <div class="c1">${x.stuck.length ? `<section class="trouble"><h3>Stuck</h3><ul class="rows">${x.stuck.map(row).join('')}</ul></section>` : ''}<section><h3>Being worked on</h3>${mine.map((w) => { const a = whereAt(w), others = [a.main, ...a.also].filter((q) => q !== id).map((q) => P[q].name), q = want(w), r = is(w, 'review'), st = w.states.findLast((s) => s[0] <= S.t && s[1] === 'working');
-    return `<div class="job${x.on.includes(w) ? '' : ' dim'}">${win(r ? 'lit still' : x.on.includes(w) ? 'lit' : 'dim')}<div><p class="whoby">${role(w)}<span>${r ? 'finished, being checked' : `since ${clock(st?.[0] ?? S.t)}`}</span></p><p class="does">${esc(name(w))}</p>${a.pieces[id]?.length ? `<p class="note">${a.sure ? 'Changing' : 'May change'}: ${esc(and(a.pieces[id].map((z) => z.charAt(0).toLowerCase() + z.slice(1))))}</p>` : ''}${others.length ? `<p class="note">${a.sure ? 'Also in' : 'May also work in'} ${esc(and(others))}</p>` : ''}${q ? `<p class="note">For your wish: “${esc(q)}”</p>` : ''}</div></div>`; }).join('') || `<div class="empty">${win()}<p>Nobody is here right now.${last ? ` Last finished ${ago(stateAt(last)[0])}: ${esc(name(last))}.` : ''}</p></div>`}</section>
+    return `<div class="job${x.on.includes(w) ? '' : ' dim'}">${win(r ? 'lit still' : x.on.includes(w) ? 'lit' : 'dim')}<div><p class="whoby">${role(w)}<span>${r ? 'finished, being checked' : `since ${clock(st?.[0] ?? S.t)}`}</span></p><p class="does">${esc(name(w))}</p>${a.pieces[id]?.length ? `<p class="note">${a.sure ? 'Changing' : 'May change'}: ${esc(and(a.pieces[id].map((z) => z.charAt(0).toLowerCase() + z.slice(1))))}</p>` : ''}${others.length ? `<p class="note">${a.sure ? 'Also in' : 'May also work in'} ${esc(and(others))}</p>` : ''}${!a.sure && others.length ? '<p class="note">Nothing saved yet, so its place is not confirmed</p>' : ''}${q ? `<p class="note">For your wish: “${esc(q)}”</p>` : ''}</div></div>`; }).join('') || `<div class="empty">${win()}<p>Nobody is here right now.${last ? ` Last finished ${ago(stateAt(last)[0])}: ${esc(name(last))}.` : ''}</p></div>`}</section>
   ${wait.length ? `<section><h3>Waiting</h3><ul class="rows">${wait.slice(0, 5).map(row).join('')}</ul>${wait.length > 5 ? `<p class="note">And ${wait.length - 5} more</p>` : ''}</section>` : ''}
   <section><h3>Lately finished</h3>${x.done.length ? `<ul class="rows ticked">${x.done.slice(0, 5).map((w) => `<li>${ic('tick')}<div><b>${esc(name(w))}</b><span>${ago(stateAt(w)[0])}${!S.replay && stateAt(w)[0] > D.looked ? ', new to you' : ''}</span></div></li>`).join('')}</ul>` : '<p class="note">Nothing in the last three weeks.</p>'}</section></div>
   <div class="c2">${pics.length ? `<section><h3>Pictures</h3><div class="pics">${pics.map(([src, cap]) => `<figure><img src="${src}" alt="${esc(cap)}" draggable="false"><figcaption>${esc(cap)}</figcaption></figure>`).join('')}</div></section>` : ''}

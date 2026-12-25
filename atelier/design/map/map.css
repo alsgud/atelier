@@ -80,9 +80,11 @@ details { color: var(--text-2); font-size: var(--text-sm); } summary { min-heigh
 }
 @media (max-width: 767px) and (min-height: 700px) { .plan { --head: 20px; --gap: 8px; --gutter: 8px; } .room { padding: var(--space-2) var(--space-3); } .name { font-size: 17px; line-height: 22px; } .line { font-size: 13px; line-height: 17px; -webkit-line-clamp: 3; } .replaying .line { -webkit-line-clamp: 2; } }
 @media (prefers-reduced-motion: reduce) { .talk { transform: none; } }
+/* where an agent is only probably */
+.room[data-guess] { box-shadow: none; } .room[data-guess]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1.5px dashed color-mix(in srgb, var(--active) 80%, transparent); pointer-events: none; } .room[data-guess].now::after { border-width: 2px; }
 /* text standing in the brightest part of a lit window's glow is full strength */
 .room[data-k="lit"] :is(.is, .more), .job .note { color: var(--text); }
 /* a room made short by the replay bar drops its count before it cuts it */
 @media (min-width: 1200px) and (min-height: 760px) { @container (max-height: 135px) { .is ~ .more { display: none; } } }
 .trouble { padding: var(--space-4); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1.5px var(--needs); } .trouble h3 { color: var(--needs); }
-.none { align-content: center; min-height: 60vh; }
+.none { align-self: start; align-content: center; min-height: 60vh; }

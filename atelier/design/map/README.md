@@ -1,0 +1,139 @@
+# Project map: hand-off
+
+One screen that shows a big project's parts as rooms in a plan, how they connect, and who works where right now. It is version A of the board (Rooms, the owner's choice), told in words, without thumbnails. The page with the owner's real data is never committed; what is here runs on made-up projects.
+
+    node build.mjs out.html                          made-up projects (sample.js)
+    node collect.mjs names.json map.json             read one real project (only reads)
+    node build.mjs out.html map.json [map2.json]     the page with real data; refuses to write in a git checkout
+
+`?state=quiet`, `empty`, `offline` and `new` show the other states.
+
+## The idea
+- **A part never moves.** You learn where things are once. Only light and words change, also during a replay.
+- **A room says one thing:** its name and one line. Lit lilac: an agent is here. Red frame: stuck. Green tick: finished since you last looked. Dim name: quiet.
+- **Lines are quiet until you ask.** Point at a room (or reach it with the arrows): its lines come forward, and every connected room says what passes between them.
+- **Going in** looks like the board's rooms: who is on it and for which of your wishes, what waits, what finished, what is inside, connections, pictures if there are any, your decisions, papers. "Talk about this" is in sight at every size.
+- **Dotted means not confirmed,** for a line and for an agent's place.
+
+## Layouts tried
+`wireframes.html`, PC and phone each, before any styling.
+1. **Plan (chosen).** Areas side by side, lines in the gaps. All parts fit both screens without scrolling.
+2. **The line,** a transit map. Lovely on a phone, but it needs one main path, and the voice project is a loop.
+3. **Layers,** as in C4 or UML. Boxes in boxes, slanted crossing lines, and "layer" is a builder's word.
+
+## References (public pages only)
+| Page | Taken | Left out |
+|---|---|---|
+| [C4 model](https://c4model.com/diagrams/container) | One level at a time; every link says what passes | Type labels and technology in every box |
+| [LikeC4](https://likec4.dev/) | Step into a part from the same picture | A grey box round every group |
+| [Datadog service map](https://docs.datadoghq.com/tracing/services/services_map/) | Choosing one part dims what it isn't connected to | Circles that arrange themselves |
+| [Kiali](https://kiali.io/docs/features/topology/) | Trouble shows on the part itself; replay of the past | Numbers on lines, a wall of filters |
+| [Obsidian graph](https://obsidian.md/help/plugins/graph) | Nothing | A free graph: it moves, and reads as a ball of wool |
+| [UML component diagrams](https://www.uml-diagrams.org/component-diagrams.html) | A different line for a different certainty | Its notation |
+| [Excalidraw](https://excalidraw.com/) | Pinch and drag that need no teaching | An empty endless canvas |
+| [TfL tube map](https://tfl.gov.uk/maps/track/tube) | Fixed places, straight runs, soft corners | One colour per line. (Our capture shows only its cookie box; this row is from general knowledge) |
+
+## Sizes
+| Width | What happens |
+|---|---|
+| 1200 and up, 760 high | Rooms also say what the part is; wide gaps |
+| 900 to 1199 | The Inbox frame on the PC (1000×648). Name, line, count |
+| 768 to 899 | Four narrow columns, names wrap |
+| under 768 | The plan folds in half: area 1 beside 2, 3 beside 4. No lines; connections are listed inside a part. 358×590 fits 14 parts without scrolling |
+
+More than about 16 parts needs a decision: group first, as `project-map-data.md` advises (about 12).
+
+## Touch, mouse, keys
+| | |
+|---|---|
+| Tap, click, Enter, pinch out, ctrl + wheel in | Go into a part |
+| Back, Escape, pinch in, ctrl + wheel out | Come out |
+| Swipe, left and right | Previous and next part |
+| Point, or arrows on the map | See a part's connections |
+| T | Talk about this |
+
+Touch handling is the board's (`../board/core.js`), kept inside `map.js`. The page around the frame never zooms or scrolls. **Nothing may use a form submit:** the Inbox's sandboxed frame blocks it.
+
+## Motion
+Going in: the plan zooms at the room, 320 to 480 ms on the board's curve. In a replay an agent's window glides from room to room, the time runs 320 ms to the next moment and rests 950 ms on it; 26 hours of about 54 moments take about 70 seconds. Reduced motion: no zoom, no glide.
+
+## Words
+| Case | Words |
+|---|---|
+| Working | **Builder** *short task line* |
+| Several agents | **2 agents** *first line*, and one more thing |
+| The same agent's other part | **Builder** Also here, from *part* |
+| Listed, nothing saved there | **Builder** May work here too, from *part* |
+| Nothing saved, several parts possible | Starting. Place not confirmed |
+| Finished, being checked | **Being checked** *line* |
+| Queued, or waiting for a task | **Next** *line* |
+| Held by the lead, or at its limit | **Paused** *line* |
+| Nothing | Quiet for 6 hours. Quiet since 17 Dec |
+| No map | This project isn't mapped yet. [Ask the lead to map it] |
+| Offline | Can't reach your PC. This is how it stood at 7:36 am. |
+
+## Where each thing comes from
+| On the map | Worked out from | Who |
+|---|---|---|
+| Parts, areas, places, names, "what it is", stack | A names file: which folders belong to which part | **An AI drafts it once, the lead or owner corrects it.** Here written by hand after reading the project's docs and code |
+| Which files a part has, last change | Git, on the team's branch | Automatic |
+| Lines and their strength | Import lines between parts' files | Automatic. Shared files (settings and such) and tests are left out |
+| What passes along a line | A sentence in the names file | **Lead.** Without one: "Linked in the code, in 4 places" |
+| Links code can't show (over the network) | The names file, marked not confirmed | **Lead** |
+| Working, waiting, stuck, being checked, finished | Atelier's event log | Automatic |
+| Where an agent is | The files in its saved commits. Before the first one, the card's `files:` | Automatic |
+| The short task line | A line on the card | **Lead.** Without one, the card's title |
+| Your wish | The card's `why:` and the charter's line | Automatic |
+| Your decisions, papers | Ruling numbers and files in the names file | **Lead** picks, words are the real ones |
+| "Since you last looked" | Your last answer in the Inbox | Automatic, and too narrow: see below |
+
+### What is unsure
+- **An agent sits where its files are, not where the effect is.** A test that protects one part may show in another.
+- **Place lags.** It moves when work is saved, so it can be some minutes behind.
+- A commit is matched to the task running at that time whose file list covers at least half of it. Two tasks with overlapping lists at the same moment can be mixed up.
+- Commits with only tests or docs don't move an agent, unless its card is about those.
+- Import counts say "uses", never "sends data".
+- Half of the voice project's links have a written sentence, checked by sampling against the code. The rest say only that they are linked.
+- Research and docs tasks sit in "Research and plans", whatever they are about.
+
+## What the server must provide
+`GET /api/map/<project>`, the shape `collect.mjs` writes:
+
+```
+name, now, looked            looked: when the owner last had this project open. Atelier doesn't record it yet
+areas    [id, name]
+parts    id, name, area, at [column, row, height], is, stack, folders, files, changed, pieces, docs [name, file], decided [id, words, t]
+links    a, b, n, say?, unsure?
+unplaced [folder, files]     code in no part: "1 not placed yet", never a guess, and nothing placed moves
+wants    { C-id: the owner's words }
+works    id, role, title, short, why, states [t, state, reason], may [part, pieces], at [t, [[part, pieces]]], last
+pictures { part: [src, caption] }
+```
+
+- **Live:** send changed `works` over the existing live channel; the page redraws only rooms that changed. Read code and git again when the branch moves, not on a timer (a full collection takes about 12 seconds, mostly git history, so keep the result).
+- **Replay** needs nothing more: every state has its time.
+- **New on the card:** `short:`, at most about 40 characters, written by the lead.
+- **New per project:** the names file, with the lead as owner and "wrong name or place?" through Talk.
+- Send a relative path or a title, never file contents. Task text is untrusted: the page escapes all of it, keep that.
+
+## Speed
+On this PC, headless Chrome with the graphics card, real data (3 MB, almost all of it two sample pictures and the fonts). First paint is the middle of nine openings.
+
+| | PC 1440 | Phone 390, processor slowed 4 times |
+|---|---|---|
+| First paint | 108 ms | 408 ms |
+| Going into a part, ready | 22 ms | 189 ms |
+| Frames while walking, 95 of 100 | 4.3 ms | 4.3 ms |
+| Frames during replay, 95 of 100 | 4.3 ms | 12.4 ms |
+
+The first replay in a just started browser once paused for 0.3 s while graphics warmed up; not in the two runs after it. The first page in a just started browser paints after about 0.6 s (PC).
+
+## Tested, and not
+Real touch, mouse, wheel and keys in a sandboxed frame at 358×590 and 1000×648; no room moves in any replay moment; contrast, sizes, names and focus: see `critique.md`. **Not tested:** a real iPhone (Safari's own back swipe, the home bar), a real screen reader, a project with more than 14 parts.
+
+**Stand-ins:** Talk shows that the part comes along, the conversation itself is `../talk`; papers say they would open in Docs; "Ask the lead to map it" sends nothing.
+
+## Files
+`map.js` behaviour, `map.css` looks (on `../tokens.css` and `../board/board.css`), `sample.js` made-up projects, `collect.mjs` reads a real one, `build.mjs` makes one page, `wireframes.html`, `critique.md`.
+
+DESIGN.md is not changed (out of scope). Worth adding there: dotted means not confirmed; Next and Paused instead of Waiting.
