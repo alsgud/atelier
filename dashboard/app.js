@@ -2978,12 +2978,13 @@ const Settings = (() => {
     return `<p class="s-hold" role="status"><span class="dot${dot ? ` dot-${dot}` : ''}" aria-hidden="true"></span><span><b>${line}</b></span></p>${help ? `<p class="field-help">${help}</p>` : ''}${a.state === 'ready' ? waitList(a) : ''}${said}${signIn || btn ? `<div class="f-actions">${signIn}${btn}</div>` : ''}${why}${lost}`;
   };
 
-  // The two shared numbers, then one row per open project.
+  // The two shared numbers, then one row per open project. A row on the shared number gets no "above the PC" note: the
+  // shared field already says it once.
   const atOnceAll = ({ pc, each }) => {
     const open = (state.projects || []).filter(p => !p.error && !p.closed);
     return `${atOnceField({ name: 'atonce-pc', label: 'Most at once on this PC', value: pc })}
       ${atOnceField({ name: 'atonce-each', label: 'Each project, unless you set its own', value: each, pc })}
-      ${open.length ? `<div class="s-slots">${open.map(p => atOnceField({ name: `atonce:${p.alias}`, label: p.alias, value: p.parallel || 'off', shared: each, pc })).join('')}</div>` : ''}`;
+      ${open.length ? `<div class="s-slots">${open.map(p => atOnceField({ name: `atonce:${p.alias}`, label: p.alias, value: p.parallel || 'off', shared: each, pc: p.parallel ? pc : null })).join('')}</div>` : ''}`;
   };
 
   // ── Every project ──
@@ -3009,7 +3010,7 @@ const Settings = (() => {
         </div>`,
         'Shared by every project, and by your own chats and Claude Code sessions. Atelier paces itself so the plan lasts.'],
       ...(state.agentsAtOnce ? [['atonce', 'Agents at once', atOnceAll(state.agentsAtOnce), 'The PC number always wins: a project set to 5 runs fewer when the PC is full. Lowering a number never stops running tasks.']] : []),
-      ['look','Appearance', `<fieldset class="f-sec"><legend class="sr-only">Theme</legend><div class="f-row3">${Object.entries(THEME).map(([k, v]) => radio('theme', k, v, '', themePick())).join('')}</div></fieldset>`,
+      ['look', 'Appearance', `<fieldset class="f-sec"><legend class="sr-only">Theme</legend><div class="f-row3">${Object.entries(THEME).map(([k, v]) => radio('theme', k, v, '', themePick())).join('')}</div></fieldset>`,
         'Kept in this browser only.'],
       ['device', 'Devices', `${devsHtml()}<div class="s-pair" id="s-pair">${pairHtml()}</div>`,
         'Each device signs in once and stays signed in until 30 days after it was last used (3 days if it is only used on its first day). To add your phone, turn on Tailscale there, then get a code here.'],
@@ -3049,7 +3050,7 @@ const Settings = (() => {
         <div class="f-actions">${lead ? `<button class="btn btn-secondary" type="button" data-sa="restart">${I('refresh')}Restart fresh</button><button class="btn btn-secondary" type="button" data-sa="stop">${I('x')}Stop the lead…</button>` : `<button class="btn btn-primary" type="button" data-sa="start">${I('play')}Start the lead</button>`}</div>${leadPick(p)}`],
       ...(state.agentsAtOnce ? [['atonce', 'Agents at once', atOnceField({ name: `atonce:${a}`, label: 'Tasks this project runs at once', value: p.parallel || 'off', shared: state.agentsAtOnce.each, pc: state.agentsAtOnce.pc }),
         `The PC number (${esc(state.agentsAtOnce.pc)}) always wins: this project runs fewer when the PC is full. Lowering it never stops running tasks. The shared numbers are in <a class="link" href="#/settings">Settings for every project</a>.`]] : []),
-      ['gates', 'Approvals',`<div class="f-checks">${GATES.map(([k, t]) => `<label class="f-check"><input type="checkbox" name="gate" value="${k}"${(p.ownerGates || []).includes(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`,
+      ['gates', 'Approvals', `<div class="f-checks">${GATES.map(([k, t]) => `<label class="f-check"><input type="checkbox" name="gate" value="${k}"${(p.ownerGates || []).includes(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`,
         'The phases you approve yourself. The lead approves the rest and logs it; the auditor still checks after every phase. Your charter is always yours.'],
       ['trust', 'Gating', `${trustNote}<div class="choices">
         ${radio('trust', 'strict', 'Strict', 'You OK every phase, and every task’s plan before it starts.', p.trust, tag('trust', 'strict'))}

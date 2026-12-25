@@ -2,6 +2,8 @@
 // number saved, back to shared, anything but a whole number 1 to 12 refused, agents refused, other config keys left
 // alone, an unreadable config never replaced), the CLI refusing an agent's shell, the scheduler starting more than 3
 // for one project set to 5 and stopping at the PC's number, and full speed leaving the numbers alone on the way off.
+// Also the screen: the one control both Settings pages draw (atOnceField) and the every-project list, run from
+// dashboard/app.js as the page runs them: shared or its own, the way back, and the note above the PC's number.
 // Throwaway ATELIER_HOME; no runner or claude is started.
 //   node --test test/agent-limits.test.mjs
 import { test, after, beforeEach } from 'node:test';
@@ -9,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -214,4 +217,42 @@ test('Settings saves through the dashboard: the overview says each number, refus
   for (const body of [{ pc: 1 }, { project: 'shop', slots: 1 }]) assert.match((await act(body)).body.error, /needs the owner/);
   assert.equal(text(), asAgent);
   assert.equal(own('shop'), undefined);
+});
+
+// The screen's side. app.js is CRLF and builds its pages as text, so the two builders are cut out and run alone.
+const APP = fs.readFileSync(pkg('dashboard/app.js'), 'utf8').replace(/\r\n/g, '\n');
+const cut = (from, to) => { const at = APP.indexOf(from); assert.ok(at >= 0, `app.js has no ${from}`); return APP.slice(at, APP.indexOf(to, at) + to.length); };
+const screen = vm.createContext({ esc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), I: () => '', state: {} });
+vm.runInContext(`${cut('function atOnceField(', '\n}\n')}\n${cut('const atOnceAll =', '\n  };\n')}\nthis.field = atOnceField; this.all = atOnceAll;`, screen);
+const picked = html => html.match(/<option value="[^"]*" selected>([^<]*)</)?.[1];
+
+test('screen: a project on the shared number says so, with its own numbers 1 to 12 to choose from', () => {
+  const html = screen.field({ name: 'atonce:shop', label: 'shop', value: 'off', shared: 3, pc: 9 });
+  assert.equal(picked(html), 'Shared number (3)');
+  assert.equal(html.match(/<option /g).length, 13);
+  assert.doesNotMatch(html, /Above the PC/);
+  assert.match(html, /<label class="field-label" for="s-atonce-shop">shop<\/label>/);
+});
+
+test('screen: its own number shows as its own, and above the PC’s number there is a quiet note', () => {
+  const html = screen.field({ name: 'atonce:shop', label: 'shop', value: 11, shared: 3, pc: 9 });
+  assert.equal(picked(html), 'Its own: 11');
+  assert.match(html, /Above the PC’s 9, so no more than 9 run\./);
+  assert.match(html, /aria-describedby="s-atonce-shop-h"/);
+  assert.match(html, /<option value="off">Shared number \(3\)/, 'the way back');
+  assert.doesNotMatch(html, /field-error/);
+});
+
+test('screen: the PC’s own number has no shared choice, and one set by hand outside 1 to 12 still shows', () => {
+  const html = screen.field({ name: 'atonce-pc', label: 'Most at once on this PC', value: 16 });
+  assert.equal(picked(html), '16');
+  assert.doesNotMatch(html, /Shared number|Above the PC/);
+});
+
+test('screen: every project lists the open ones, and says a shared number above the PC’s only once', () => {
+  screen.state.projects = [{ alias: 'shop', parallel: null }, { alias: 'docs', parallel: 8 }, { alias: 'old', closed: true }];
+  const html = screen.all({ pc: 3, each: 4 });
+  assert.match(html, /Most at once on this PC[\s\S]*Each project, unless you set its own[\s\S]*>shop<[\s\S]*>docs</);
+  assert.doesNotMatch(html, />old</);
+  assert.deepEqual([...html.matchAll(/id="(s-[^"]*)-h"/g)].map(m => m[1]), ['s-atonce-each', 's-atonce-docs']);
 });
