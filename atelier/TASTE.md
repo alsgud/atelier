@@ -22,6 +22,7 @@ One line each, in the owner's words where possible, with when they said it. Ever
 - No nested scrolls: a screen scrolls as one page; a scroll inside a scroll is "ugly" (23 Dec)
 - It should feel like an app, not a web page: dragging must not select and highlight things (23 Dec)
 - On the iPhone: the bottom bar keeps clear of the phone's edge, typing never zooms the page, and there is no zooming in or out (23 Dec)
+- Show me a project visually, more like a collage than documents: I want to grasp what's in the works at a glance, navigate it, and point at things as they change live; it must stay tidy without me arranging it (26 Dec)
 - Speech to text must keep up with me; slow and delayed counts as not working (23 Dec)
 
 ## The Office
