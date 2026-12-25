@@ -351,7 +351,7 @@ test('a folder squatting a receipt name still leaves a log line, counts toward t
   assert.equal(ingest.ingestRun(runOf('aqat')).filter(x => x.ok).length, 0);
 });
 
-test('a read-only file squatting a receipt name gets a receiptFailed line at once, without seconds of retries', () => {
+test('a read-only file squatting a receipt name gets a receiptFailed line at once, without seconds of retries', t => {
   task('rofq', 'alpha', 'backend');
   const receipts = path.join(runOf('rofq'), 'receipts');
   fs.mkdirSync(receipts, { recursive: true });
@@ -363,12 +363,13 @@ test('a read-only file squatting a receipt name gets a receiptFailed line at onc
     fs.chmodSync(squat, 0o444);
     names.push(drop('rofq', { v: 1, kind: 'event', type: 'note', text: `read-only ${i}` }, name));
   }
-  const t0 = Date.now();
+  // Count the tries rather than time them: a busy PC can take seconds over 8 files without retrying anything.
+  const renames = t.mock.method(fs, 'renameSync');
   let r;
   try {
     assert.doesNotThrow(() => { r = ingest.sweep(AGENT); });
-    const took = Date.now() - t0;
-    assert.ok(took < 1000, `8 squatted receipts took ${took} ms; each rename must be tried once, not retried`);
+    const tries = renames.mock.calls.map(c => String(c.arguments[1])).filter(to => path.basename(path.dirname(to)) === 'receipts').map(to => path.basename(to));
+    assert.deepEqual(tries.sort(), names, 'each receipt\'s rename is tried once, not retried');
     assert.equal(r.filter(x => names.includes(x.name) && x.ok).length, 8);
     const lines = fs.readFileSync(path.join(ingest.INGESTED, 'rofq', 'log.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
     assert.equal(lines.filter(l => !l.receiptFailed).length, 8, 'every item has its own log line');

@@ -48,9 +48,13 @@ function launches() {
   // The last launch has ended, but its pid is still noted here. In a busy suite Windows can give that pid to another
   // process, and the command then says "already running", exits 0 and launches nothing.
   fs.rmSync(path.join(home, 'projects', 'demo', 'lead.loop'), { force: true });
+  // A start takes 10 to 19 s with the PC at full load and has passed 60 s. The limit only stops a hang.
+  const t0 = Date.now();
   const r = spawnSync(process.execPath, [CLI, 'lead', 'demo'], {
-    env: { ...process.env, ATELIER_AGENT_CLONES: '1', ATELIER_LEAD_CLAUDE: stub }, windowsHide: true, encoding: 'utf8', timeout: 60_000,
+    env: { ...process.env, ATELIER_AGENT_CLONES: '1', ATELIER_LEAD_CLAUDE: stub }, windowsHide: true, encoding: 'utf8', timeout: 180_000,
   });
+  // A cut-off start has no exit status, so without this it reads only as "null !== 0".
+  assert.notEqual(r.error?.code, 'ETIMEDOUT', `\`atelier lead\` timed out after ${Math.round((Date.now() - t0) / 1000)} s and was cut off\n${r.stdout}${r.stderr}`);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(fs.existsSync(seen), `nothing was launched: ${r.stdout}`);
   const runs = fs.readFileSync(seen, 'utf8').trim().split('\n').map(l => JSON.parse(l));
