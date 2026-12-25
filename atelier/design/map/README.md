@@ -38,10 +38,12 @@ One screen that shows a big project's parts as rooms in a plan, how they connect
 ## Sizes
 | Width | What happens |
 |---|---|
-| 1200 and up, 760 high | Rooms also say what the part is; wide gaps |
-| 900 to 1199 | The Inbox frame on the PC (1000×648). Name, line, count |
+| 1200 and up, 880 high | Rooms also say what the part is; wide gaps |
+| 900 to 1199, or wider but lower than 880 | The Inbox frame on the PC (1000×648). Name, line, count |
 | 768 to 899 | Four narrow columns, names wrap |
 | under 768 | The plan folds in half: area 1 beside 2, 3 beside 4. No lines; connections are listed inside a part. 358×590 fits 14 parts without scrolling |
+
+**What a room says depends on its own height**, not on the page's: the replay bar alone takes a fifth of it. In order: name, what is happening (one to five lines), "Place not confirmed" or the count, then what the part is. The steps are container queries at the end of `map.css`, each the sum of the lines it shows. If they are ever wrong, a line that doesn't fit goes to a hidden second column, so it is missing whole and never sliced. The dotted frame doesn't depend on height. Checked at 18 sizes from 320×568 to 1920×1080: at rest, in every replay moment, and with every part chosen.
 
 More than about 16 parts needs a decision: group first, as `project-map-data.md` advises (about 12).
 
@@ -97,6 +99,7 @@ Going in: the plan zooms at the room, 420 ms on the board's curve; walking to th
 - **An agent sits where its files are, not where the effect is.** A test that protects one part may show in another.
 - **Place lags.** It moves when work is saved, so it can be some minutes behind.
 - A commit is matched to the task running at that time whose file list covers at least half of it. Two tasks with overlapping lists at the same moment can be mixed up.
+- Waiting work shows only on its main part. If its card names a second part, that room doesn't say so until the work starts.
 - Commits with only tests or docs don't move an agent, unless its card is about those.
 - A finished task whose saved work could not be matched stands where its card put it, and that is not marked.
 - Import counts say "uses", never "sends data".

@@ -14,30 +14,30 @@
 .plan { --room: color-mix(in srgb, var(--surface) 62%, var(--bg)); --head: 24px; --least: 74px; --gap: 14px; --gutter: 44px; position: absolute; inset: 0; padding: 0 var(--space-6) var(--space-5); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: var(--head) repeat(6, minmax(calc((var(--least) - var(--gap)) / 2), 1fr)) 22px minmax(104px, 2.1fr); gap: var(--gap) var(--gutter); overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; }
 .plan.away { visibility: hidden; transition: visibility 0s 320ms; }
 .area { grid-area: var(--pc); align-self: end; color: var(--text-2); font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-medium); margin-bottom: -6px; }
-.room { container-type: size; grid-area: var(--pc); position: relative; z-index: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: flex-start; gap: 3px; padding: var(--space-2-5) var(--space-3-5, 14px); border-radius: var(--radius-md); background: var(--room); overflow: hidden; transition: background var(--dur-base), opacity var(--dur-base), box-shadow var(--dur-base); }
+.room { container-type: size; grid-area: var(--pc); position: relative; z-index: 1; min-width: 0; min-height: 0; display: flex; flex-flow: column wrap; align-content: flex-start; justify-content: flex-start; gap: 3px 40px; padding: var(--space-2-5) var(--space-3-5, 14px); border-radius: var(--radius-md); background: var(--room); overflow: clip; transition: background var(--dur-base), opacity var(--dur-base), box-shadow var(--dur-base); }
+.room > * { width: 100%; flex: none; } /* what does not fit goes to a second column, outside the room (the gap keeps it clear of the padding): a line shows whole or not at all */
 .name { font: var(--weight-regular) 19px/24px var(--font-display); letter-spacing: var(--tracking-display); }
 .line { color: var(--text-2); font-size: var(--text-sm); line-height: 18px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } .line b { font-weight: var(--weight-semibold); margin-right: 2px; }
 .line .win, .line .ic { width: 16px; height: 16px; vertical-align: -3px; margin-right: 5px; } .line .win + .win { margin-left: -3px; }
 .more { color: var(--text-2); font-size: var(--text-xs); line-height: 16px; margin-top: auto; } .more em { font-style: normal; color: var(--needs); } .more:empty { display: none; }
 .is { display: none; color: var(--text-2); font-size: var(--text-sm); line-height: 18px; } .line { flex: none; }
-.tie { display: none; color: var(--text); font-size: var(--text-sm); line-height: 18px; } .tie i { font-style: normal; color: var(--text-2); display: block; }
+.tie { display: none; color: var(--text); font-size: var(--text-sm); line-height: 18px; } .tie i { font-style: normal; color: var(--text-2); display: block; } .tie span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .room[data-k="lit"] { background: radial-gradient(130% 110% at 12% 116%, color-mix(in srgb, var(--active) 34%, transparent), transparent 72%), var(--surface); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--active) 62%, transparent); } .room[data-k="lit"] .line { color: var(--text); } .room[data-k="lit"] .line b, .room[data-k="also"] .line b { color: var(--active); }
 .room[data-k="also"] { background: var(--surface); } .room[data-k="stuck"] { box-shadow: 0 0 0 1.5px var(--needs); } .room[data-k="stuck"] .line b { color: var(--needs); } .room[data-k="stuck"] .line { color: var(--text); }
 .room[data-k="done"] .line b, .room[data-k="done"] .line .ic { color: var(--done); } .room[data-k="quiet"] .name { color: var(--text-2); }
 .room.now { box-shadow: 0 0 0 1.5px var(--text-2); } .room.now[data-k="lit"] { box-shadow: 0 0 0 2px var(--active); }
 @media (hover: hover) { .room:hover { background-color: var(--surface-hover); } }
 .lines { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; overflow: visible; } .lines path { fill: none; stroke: var(--border-field); stroke-width: 1.25; } .lines .unsure { stroke-dasharray: 2 5; stroke-linecap: round; } .lines g { transition: opacity var(--dur-base); } .tied path { stroke: var(--text-2); stroke-width: 1.75; }
-.chosen .rest { opacity: .12; } .chosen .room:not(.me, .near) { opacity: .42; } .chosen .near .tie { display: block; } .chosen .near .line, .chosen .near .more, .chosen .near .is { display: none; } .chosen .me { background-color: var(--surface-hover); }
+.chosen .rest { opacity: .12; } .chosen .room:not(.me, .near) { opacity: .42; } .chosen .near .tie { display: block; } .chosen .room.near :is(.line, .more, .is) { display: none; } .chosen .me { background-color: var(--surface-hover); }
 .unplaced { grid-area: 8 / 4; justify-self: end; align-self: center; z-index: 2; min-height: 44px; margin-block: -12px; color: var(--text-2); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-3); }
 .gliding { position: fixed; z-index: 9; width: 16px; height: 16px; pointer-events: none; filter: drop-shadow(0 0 8px var(--active)); }
 .none { grid-column: 1 / -1; grid-row: 1 / -1; align-self: center; justify-self: center; text-align: center; max-width: 380px; display: grid; justify-items: center; gap: var(--space-3); color: var(--text-2); } .none .win { width: 44px; height: 44px; color: var(--text-3); } .none h2 { font: var(--weight-regular) 26px/32px var(--font-display); color: var(--text); }
 .notice { position: absolute; z-index: 3; left: 50%; bottom: var(--space-5); transform: translateX(-50%); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-inverse); color: var(--text-inverse); width: max-content; max-width: calc(100% - 32px); } .stale .win.lit { color: var(--text-2); } .stale .room { box-shadow: none !important; background: var(--surface-sunken) !important; } .stale .room .line b { color: inherit !important; }
 @media (prefers-reduced-motion: no-preference) { .room[data-k="lit"] .win.lit:not(.still) .spill { animation: mbreathe var(--dur-pulse) ease-in-out infinite alternate; } @keyframes mbreathe { from { opacity: .35; } } }
-@media (min-width: 1200px) and (min-height: 760px) { .plan { --gutter: 72px; --gap: 18px; padding-bottom: var(--space-8); } .room { padding: var(--space-4) var(--space-4); gap: var(--space-1); } .name { font-size: 22px; line-height: 28px; } .line, .tie { font-size: var(--text-base); line-height: 20px; } .more { font-size: var(--text-sm); } .is { display: block; margin-bottom: var(--space-1-5); } }
-@media (min-width: 768px) and (max-height: 759px), (min-width: 768px) and (max-width: 1199px) { .room { padding-block: var(--space-2); gap: 2px; } .line { -webkit-line-clamp: 2; } .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; font-size: 18px; line-height: 23px; } }
+@media (min-width: 1200px) and (min-height: 880px) { .plan { --gutter: 72px; --gap: 18px; padding-bottom: var(--space-8); } .room { padding: var(--space-4) var(--space-4); row-gap: var(--space-1); } .name { font-size: 22px; line-height: 28px; } .line { font-size: var(--text-base); line-height: 20px; } .more { font-size: var(--text-sm); } }
+@media (min-width: 768px) and (max-height: 879px), (min-width: 768px) and (max-width: 1199px) { .room { padding-block: var(--space-2); row-gap: 2px; } .line { -webkit-line-clamp: 2; } .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; font-size: 18px; line-height: 23px; } }
 
-@container (min-height: 165px) { .is { display: block; margin-bottom: var(--space-1); } } /* a room with space to spare also says what it is */
-@media (min-width: 1200px) and (min-height: 760px) { .plan { grid-template-rows: var(--head) repeat(6, minmax(30px, 1fr)) 22px minmax(150px, 2.5fr); } }
+@media (min-width: 1200px) and (min-height: 880px) { .plan { grid-template-rows: var(--head) repeat(6, minmax(30px, 1fr)) 22px minmax(150px, 2.5fr); } }
 
 /* ── Inside a part ── */
 .inside { position: absolute; inset: 0; overflow: hidden auto; background: var(--bg); overscroll-behavior: contain; touch-action: pan-y; }
@@ -66,29 +66,46 @@ details { color: var(--text-2); font-size: var(--text-sm); } summary { min-heigh
 
 @media (max-width: 1100px) and (min-width: 768px) { .g-new { display: none; } .in { column-gap: var(--space-6); } }
 @media (min-width: 900px) and (max-width: 1100px) { .where { display: inline; } }
-@media (min-width: 768px) and (max-width: 899px) { .plan { --gutter: 28px; padding-inline: var(--space-4); } .name { font-size: 17px; line-height: 21px; white-space: normal; } .line { -webkit-line-clamp: 5; } .in { grid-template-columns: 1fr 1fr; } .c3 { grid-column: 1 / -1; } }
-@media (min-width: 768px) and (max-height: 560px) { .plan { --least: 88px; } }
+@media (min-width: 768px) and (max-width: 899px) { .plan { --gutter: 28px; padding-inline: var(--space-4); } .name { font-size: 17px; line-height: 21px; } .in { grid-template-columns: 1fr 1fr; } .c3 { grid-column: 1 / -1; } }
+@media (min-width: 768px) and (max-height: 560px) { .plan { --least: 96px; } }
 /* ── Phone: the same plan folded in half. Lines are left to the inside of a part, where they can be read. ── */
 @media (max-width: 767px) {
   .plan { --head: 16px; --least: 58px; --gap: 6px; --gutter: 6px; padding: 0 var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom)); grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: var(--ph-rows); }
   .area, .room { grid-area: var(--ph); } .area { font-size: var(--text-xs); line-height: 16px; margin: 0 2px; }
-  .room { padding: 5px var(--space-2-5); gap: 1px; } .name { font-size: 16px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; } .line { font-size: 12.5px; line-height: 16px; -webkit-line-clamp: 2; flex: none; } .line .win, .line .ic { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; } .more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .room { padding: 5px var(--space-2-5); row-gap: 1px; } .name { font-size: 16px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; } .line { font-size: 12.5px; line-height: 16px; -webkit-line-clamp: 2; flex: none; } .line .win, .line .ic { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; } .more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .unplaced { grid-area: auto; grid-column: 1 / -1; justify-self: start; margin: 0; } .g-new { display: none; } .crumb { min-height: 26px; position: relative; } .crumb::after { content: ""; position: absolute; inset: -9px -8px; } .menu { left: var(--space-2); right: var(--space-2); }
   .in { display: flex; flex-direction: column; gap: var(--space-6); padding: 0 var(--space-4) calc(var(--space-10) + env(safe-area-inset-bottom)); } .in-head { display: block; } .in-head nav { display: none; } .in-head .acts { margin-top: var(--space-3); justify-content: flex-start; } .in-head .talkto { width: 100%; } .lead-line { font-size: 19px; line-height: 25px; } .ties button { min-height: 48px; }
   .talk { inset: 0; width: auto; max-width: none; border-radius: 0; background: var(--bg); padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom); }
-  .replay { flex-wrap: nowrap; padding: var(--space-1-5) var(--space-2); gap: var(--space-1); } .replay .tl { order: 0; flex: 1; } .replay .live { margin: 0; padding: 0 var(--space-2); white-space: normal; width: 64px; font-size: var(--text-sm); line-height: 16px; text-align: center; } .replay .happened { font-size: var(--text-sm); display: block; line-height: 18px; min-height: 18px; } .when { font-size: var(--text-xs); line-height: 16px; } .replaying .plan { --least: 44px; padding-bottom: calc(100px + env(safe-area-inset-bottom)); scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom)); } .replaying .line { -webkit-line-clamp: 1; } .replaying .g-look { display: none; }
+  .replay { flex-wrap: nowrap; padding: var(--space-1-5) var(--space-2); gap: var(--space-1); } .replay .tl { order: 0; flex: 1; } .replay .live { margin: 0; padding: 0 var(--space-2); white-space: normal; width: 64px; font-size: var(--text-sm); line-height: 16px; text-align: center; } .replay .happened { font-size: var(--text-sm); display: block; line-height: 18px; min-height: 18px; } .when { font-size: var(--text-xs); line-height: 16px; } .replaying .plan { --least: 44px; padding-bottom: calc(100px + env(safe-area-inset-bottom)); scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom)); } .replaying .g-look { display: none; }
 }
-@media (max-width: 767px) and (min-height: 700px) { .plan { --head: 20px; --gap: 8px; --gutter: 8px; } .room { padding: var(--space-2) var(--space-3); } .name { font-size: 17px; line-height: 22px; } .line { font-size: 13px; line-height: 17px; -webkit-line-clamp: 3; } .replaying .line { -webkit-line-clamp: 2; } }
+@media (max-width: 767px) and (min-height: 700px) { .plan { --head: 20px; --gap: 8px; --gutter: 8px; } .room { padding: var(--space-2) var(--space-3); } .name { font-size: 17px; line-height: 22px; } .line { font-size: 13px; line-height: 17px; -webkit-line-clamp: 3; } }
 @media (prefers-reduced-motion: reduce) { .talk { transform: none; } .plan { transition-property: visibility; } } /* the board shortens every transition to 1 ms, the plan's own gaps too: lines measured after a resize were drawn to the old gaps */
 /* where an agent is only probably */
 .room[data-guess], .room.now[data-guess][data-k="lit"], .job.unsaved { box-shadow: none; } .room[data-guess]::after, .job.unsaved::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1.5px dashed color-mix(in srgb, var(--text-3) 55%, transparent); pointer-events: none; } .room[data-guess].now::after { border-width: 2px; border-color: var(--text-2); }
 .room[data-guess][data-k="lit"]::after, .job.unsaved:not(.dim)::after { border-color: color-mix(in srgb, var(--active) 80%, transparent); } .room[data-guess][data-k="stuck"]::after { border-color: var(--needs); } .job { position: relative; }
 /* text standing in the brightest part of a lit window's glow is full strength */
 .room[data-k="lit"] :is(.is, .more), .job .note { color: var(--text); }
-/* a room made short by the replay bar drops its count before it cuts it */
-@media (min-width: 1200px) and (min-height: 760px) { @container (max-height: 135px) { .is ~ .more { display: none; } .room[data-guess]:not(.near) .more { display: block; } .room[data-guess] .is { display: none; } } } /* a doubt about its place matters more than what the part is */
-@media (min-width: 768px) and (max-width: 1199px), (min-width: 768px) and (max-height: 759px) { [data-guess] .more span { display: none; } } /* no room for both: the count is inside */
+@media (min-width: 768px) and (max-width: 1199px), (min-width: 768px) and (max-height: 879px) { [data-guess] .more span { display: none; } } /* no room for both: the count is inside */
 .ties + .note { margin-top: var(--space-2); }
 .trouble { padding: var(--space-4); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1.5px var(--needs); } .trouble h3 { color: var(--needs); }
 .toast.on { pointer-events: none; } /* it has no button here, and it lay on the bottom parts and took their clicks for 4 seconds */
 .none { align-self: start; align-content: center; min-height: 60vh; }
+
+/* ── How much a room says, by its own height (inside its padding). Name, then what is happening, then the count, then what the part is.
+   Each step is the sum of the lines it shows, at their longest. A new text size needs new sums. ── */
+@media (min-width: 1200px) and (min-height: 880px) { /* name 28, lines 20, count 16, gaps 4 */
+  .line { -webkit-line-clamp: 2; } @container (min-height: 112px) { .line { -webkit-line-clamp: 3; } }
+  @container (min-height: 122px) { .room:not([data-guess]) .is { display: block; margin-bottom: 6px; } .room:not([data-guess]) .line { -webkit-line-clamp: 2; } } /* a doubt about its place matters more than what the part is */
+  @container (min-height: 162px) { .room .is { display: block; margin-bottom: 6px; } .room .line { -webkit-line-clamp: 3 !important; } }
+}
+@media (min-width: 900px) and (max-width: 1199px), (min-width: 900px) and (max-height: 879px) { /* name 23, lines 18, count 16, gaps 2 */
+  @container (min-height: 97px) { .line { -webkit-line-clamp: 3; } } @container (min-height: 139px) { .is { display: block; margin-bottom: 4px; } }
+  .replaying .plan { padding-bottom: 102px; scroll-padding-bottom: 102px; grid-template-rows: var(--head) repeat(6, minmax(calc((var(--least) - var(--gap)) / 2), 1fr)) 22px minmax(92px, 2.1fr); } .replaying .room { padding-block: 6px; } /* so "Place not confirmed" still fits in the Inbox frame */
+}
+@media (min-width: 768px) and (max-width: 899px) { /* the name may take two lines of 21 */
+  .line { -webkit-line-clamp: 2; } @container (min-height: 98px) { .name { white-space: normal; } } @container (min-height: 116px) { .line { -webkit-line-clamp: 3; } } @container (min-height: 152px) { .line { -webkit-line-clamp: 5; } }
+  @container (min-height: 176px) { .is { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-bottom: 4px; } .line { -webkit-line-clamp: 4; } }
+}
+@media (max-width: 767px) { .room { padding-block: 3px; } .name { line-height: 19px; } .line { -webkit-line-clamp: 1; } @container (min-height: 52px) { .line { -webkit-line-clamp: 2; } } }
+@media (max-width: 767px) and (min-height: 700px) { .room { padding-block: 7px; } .name { line-height: 22px; } .line { -webkit-line-clamp: 1; } @container (min-height: 57px) { .line { -webkit-line-clamp: 2; } } @container (min-height: 74px) { .line { -webkit-line-clamp: 3; } } }
+@media (min-width: 768px) and (max-width: 1199px), (min-width: 768px) and (max-height: 879px) { .chosen .near .name { white-space: nowrap; } .tie span { -webkit-line-clamp: 3; } .tie span:not(:last-child) { -webkit-line-clamp: 2; } @container (min-height: 97px) { .tie span:nth-child(n) { -webkit-line-clamp: 3; } } } /* "Not confirmed" is never what drops */

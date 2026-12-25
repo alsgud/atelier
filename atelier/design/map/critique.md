@@ -59,6 +59,17 @@ An independent review found the first two. The rest came from pressing every con
 | In a replay, a part reached by keyboard could stay behind the time bar | medium | The plan scrolls it clear |
 | White dots on every paused part shouted as loud as the working ones | medium | Grey and fainter; lilac and red stay strong |
 
+## Round 5 (26 Dec 2026)
+
+A second independent review found the first one. Round 2 said it was fixed; that was only true at the sizes looked at then. A script now measures every line of every room, in every replay moment and with every part chosen, at 18 sizes.
+
+| Found | Weight | Done |
+|---|---|---|
+| In a replay in the Inbox frame, "Place not confirmed" and counts were sliced by the room's edge, in every moment. At 1440×760 and 1366×768 task lines too, even at rest | high | A room says only what its own height holds; what doesn't fit is left out whole. In the Inbox frame the replay leaves the rooms 7 px more, so "Place not confirmed" stays in words |
+| The same on a phone 700 px high; at 358×590 the last line stood 1 px from the edge | high | Same rule, and even space above and below |
+| A long link sentence could be sliced in a chosen part's neighbours | medium | It gets as many lines as fit; "Not confirmed" is never what drops |
+| Wide but low windows got the large text and had no height for it | medium | Large text starts at 880 px high, not 760 |
+
 ### Accessibility, measured
 Dark and light at 390, 768 and 1440, in six views (map, part, stuck part, Talk, replay, small project).
 
