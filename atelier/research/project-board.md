@@ -8,9 +8,9 @@ Build a board of **fixed picture frames** you step into by tapping, not an endle
 - **Step in:** the current design large in the middle; live work, other directions, references and decisions around it, always in the same places.
 - **Tap a picture:** mark a spot and say what you mean. The team gets the picture, a close-up and your words, and you see when it changes.
 
-Frames never move when something new arrives. Older items fold away. The lead names the areas once and does little else.
+Frames never move when something arrives. Old items fold away. The lead names the areas once and does little else.
 
-Atelier already keeps most of what it needs. New work: areas, small copies of pictures, and notes on pictures. The weak spot: AI still misses subtle things like emotion, so you stay the judge.
+Atelier already keeps most of this. New work: areas, small copies of pictures, and notes on pictures. The weak spot: AI still misses subtle things like emotion, so you stay the judge.
 
 ## Recommendation
 
