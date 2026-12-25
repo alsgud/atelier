@@ -16,7 +16,7 @@ One board per project, not two things (atelier/briefs/idea-project-board.md). It
 
 **Objective:** a working sample, filled with the real voice project (`voice-assistant`), where the owner sees the whole system as parts and connections, and which agent is working in which part right now.
 
-**How it fits:** this is the broad view of the board, for every project. Zoomed out: the parts of the system. Going into a part shows its work and, where there are any, its pictures and directions, as in the board versions (atelier/design/board/). It must be able to sit on top of whichever version (A, B or C) the owner picks, so don't depend on one. Reuse that work's tokens, camera and touch handling.
+**How it fits:** this is the broad view of the board, for every project. Zoomed out: the parts of the system. Going into a part shows its work and, where there are any, its pictures and directions, as in the board versions (atelier/design/board/). The owner has chosen (26 Dec, R-27): sections as in version A, told in words only when seen whole (C's clean text, no thumbnails), and A's pictures once you go in. Build on A's rooms, camera and touch handling, and keep the connections few and calm: C's web read as messy.
 
 **It shows**
 1. Every main part of the system as an element, grouped by layer or area, with plain names the owner would use ("Hearing you", with the technical name one click away), and what it is built with (its stack).
