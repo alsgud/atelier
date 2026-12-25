@@ -143,7 +143,7 @@ document.body.insertAdjacentHTML('afterbegin', `<svg xmlns="http://www.w3.org/20
   `<symbol id="i-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${v}</symbol>`).join('')}</svg>`);
 const I = (name, cls = '') => `<svg class="icon ${cls}" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`;
 // The ways into the talk with a lead, drawn by talk.js (a page still draws where that file isn't loaded).
-const talkBtn = a => (typeof Talk === 'undefined' ? '' : Talk.button(a));
+const talkBtn = (...of) => (typeof Talk === 'undefined' ? '' : Talk.button(...of));
 const talkAbout = (...of) => (typeof Talk === 'undefined' ? '' : Talk.about(...of));
 const icon = (name, cls = '') => `<svg class="${cls}" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`;
 // Audio proof (voice projects): a player in a proof frame's box, captioned Clip 1, Clip 2… in the order given (F-18:
@@ -1117,6 +1117,8 @@ const Inbox = (() => {
   const talkOf = q => (q.kind === 'ask' ? ['ask', q.ask.id, q.title] : q.kind === 'question' || q.kind === 'plan' ? ['task', q.id, q.taskTitle || q.title]
     : /^gate/.test(q.kind) && q.phase && q.phase !== 'build' ? ['doc', q.phase === 'contracts' ? 'atelier/contracts' : `atelier/${q.phase.toUpperCase()}.md`]
     : /^charter/.test(q.kind) ? ['doc', 'atelier/CHARTER.md'] : null);
+  // It sits with the item's title, not in the dock: the dock is for deciding, and on a phone its buttons need the room.
+  const talkItem = x => { const of = talkOf(x.q); return of ? talkAbout(x.project, of[0], of[1], of[2] || '', 'btn-ghost btn-sm') : ''; };
   function dock(x) {
     const d = x.dock, st = S.dock, alt = S.which === 'secondary';
     if (S.ghost && x.id === S.ghost.id) return `<div class="dock is-sent" role="status"${vt('dock')}><div class="dock-row"><span class="dock-msg is-done"><span class="tick">${I('check')}</span>You decided this on another device.</span></div></div>`;
@@ -1135,8 +1137,7 @@ const Inbox = (() => {
     const risky = !!d.send && ['primary', 'secondary'].some(w => (w === 'primary' ? d.primary : d.secondary) && [].concat(d.send(w, '', '')).some(b => faceRisky(b, x.q.ask)));
     const face = S.faceErr && S.faceErr.id === x.id ? `<p class="dock-msg is-error" role="alert">${I('alert')}<span>${esc(S.faceErr.text)}</span></p>`
       : risky && !faceOn() && !offline ? `<p class="dock-face">Protect approvals with Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>.</p>` : '';
-    const of = !offline && talkOf(x.q), about = of ? talkAbout(x.project, of[0], of[1], of[2] || '', 'btn-ghost') : '';
-    return `<div class="dock" aria-label="Your decision" role="group"${vt('dock')}>${field ? `<div class="field">${field}${err}</div>` : ''}<div class="dock-row">${primary}${second}${ghost}${about}${msg}</div>${face}</div>`;
+    return `<div class="dock" aria-label="Your decision" role="group"${vt('dock')}>${field ? `<div class="field">${field}${err}</div>` : ''}<div class="dock-row">${primary}${second}${ghost}${msg}</div>${face}</div>`;
   }
   function head() {
     const C = counts(), L = list(), n = C ? C.waiting : 0, u = C ? C.needsNow : 0;
@@ -1149,7 +1150,7 @@ const Inbox = (() => {
       <span class="hint"><span class="kbd">J</span><span class="kbd">K</span> to move</span></div>` : '';
     const summary = !state ? '' : n ? `${n} waiting${u ? ` · <span class="is-needs">${u} need${u === 1 ? 's' : ''} you now</span>` : ''}` : 'Nothing waiting';
     const to = L.find(x => x.id === S.open)?.project || '';
-    return `<header class="page-head"${vt('head')}><h1>Inbox</h1><span class="summary num">${summary}</span>${pager}${liveLine()}${talkBtn(to)}</header>`;
+    return `<header class="page-head"${vt('head')}><h1>Inbox</h1><span class="summary num">${summary}</span>${pager}${liveLine()}${talkBtn(to, true)}</header>`;
   }
   function draw() {
     if (!state) { return `<header class="page-head"><h1>Inbox</h1>${liveLine()}</header><div class="hf-body">${loadError('The Inbox')}<aside class="faint" style="font-size:var(--text-sm)">The list comes back when the Inbox loads.</aside></div>`; }
@@ -1176,6 +1177,7 @@ const Inbox = (() => {
           ${(T => `<p class="typebar is-${typeOf(x.q)}"><b class="typebar-word">${esc(T.word)}</b><span class="typebar-do">${esc(x.todo || T.todo)}</span></p>`)(ITEM_TYPE[typeOf(x.q)])}
           <div class="eyebrow">${x.needs ? `<span class="is-needs"><span class="dot dot-needs"></span>Needs you now</span>` : ''}<span class="grp">${x.needs ? '<span class="sep">·</span>' : ''}<span class="kind">${esc(x.kind)}</span></span>${x.ageLong ? `<span class="grp"><span class="sep">·</span><span>${esc(x.ageLong)}</span></span>` : ''}</div>
           <h2 class="title-display" id="ttl" tabindex="-1"${t ? vt(t, 'title') : ''}>${esc(x.title)}</h2>
+          ${talkItem(x)}
         </div>
         <div class="focus-body"${vt('ib')}>${x.body()}</div>
         ${dock(x)}

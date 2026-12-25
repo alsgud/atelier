@@ -150,7 +150,7 @@ async function page(s, kept = new Map()) {
   const esc = APP.match(/^const esc = .*$/m)[0], cap = APP.match(/^const cap1 = .*$/m)[0];
   const ctx = {
     document: doc, store, state: { projects: [{ alias: 'app', lead: { running: true }, tasks: [] }, { alias: 'site', lead: { running: true }, tasks: [] }], queue: [], chatUnread: {} },
-    get: p => s.get(p), post: b => s.post(b), act: async () => {}, toast: t => toasts.push(t), renderLogin() {},
+    get: p => s.get(p), post: b => s.post(b), act: async () => {}, refresh: async () => { s.refreshed = (s.refreshed || 0) + 1; }, toast: t => toasts.push(t), renderLogin() {},
     place: () => 'app', byRecent: l => [...l], titleWords: t => t, hhmm: () => '10:00', vport: p => p, I: n => `<svg class="icon" data-icon="${n}"></svg>`,
     location: { protocol: 'http:', hostname: 'pc', hash: '#/p/app/overview', href: 'http://pc/' }, history: { state: null, pushState() {}, back() {} },
     sessionStorage: { getItem: k => kept.get(`tab:${k}`) || null, setItem: (k, v) => kept.set(`tab:${k}`, v) },
@@ -360,6 +360,20 @@ test('the receipt says what the server knows, in the words lib/chat.mjs uses', a
   await p.pass(2000);
   assert.match(p.words(), /Waits here until the lead starts/);
   assert.match(p.$('tkNotes').textContent, /The lead is off\./);
+});
+
+test('a decision the lead has just asked for is in the Inbox by the time its card can be opened', async () => {
+  const s = server(), p = await opened(s);
+  s.asks = { 'A-1': { title: 'Which light?', state: 'waiting' } };
+  s.say('app', { text: 'One thing', about: { kind: 'ask', id: 'A-1' } });
+  await p.pass(2000);
+  assert.match(p.$('tkThread').querySelector('.tk-ask').textContent, /Needs your decision.*Which light\?/);
+  assert.equal(s.refreshed, 1, 'the page reads its Inbox now, not at its next 15 s');
+  await p.pass(60_000);
+  assert.equal(s.refreshed, 6, 'again while it isn’t there yet, but not for ever');
+  s.asks['A-1'] = { title: 'Which light?', state: 'answered', answer: { text: 'Dusk' } };
+  await p.pass(2000);
+  assert.match(p.$('tkThread').querySelector('.tk-ask').textContent, /You answered: Dusk/, 'answered anywhere, the card settles');
 });
 
 test('the page loads the talk before app.js, and writing in it does not stop the page’s own news', () => {

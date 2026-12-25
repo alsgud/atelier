@@ -35,7 +35,7 @@ const Talk = (() => {
   let mode = 'closed';     // closed | panel | full (a phone shows either as its own screen)
   let net = 'ok';          // ok | lost
   let menu = false, viewer = null, viewerFrom = null, opener = null, started = false;
-  let stick = true, missed = 0, rising = 0; // the thread's scroll: at the foot, answers not seen below, sliding up now
+  let stick = true, missed = 0, rise = null; // the thread's scroll: at the foot, answers not seen below, the slide up that is running
   const local = new Map(), tall = new Set(), lengths = new Map(); // stored file name → this page's own copy; upright pictures; a video's length
   const things = new Map(); // pictures opened or talked about on this page, so their address is known: `project/id`
 
@@ -131,6 +131,7 @@ const Talk = (() => {
       if (state?.chatUnread?.[c.alias]) { delete state.chatUnread[c.alias]; marks(); }
       online();
       if (last && j.more) next = 0;
+      freshen(c);
       if (c === C() && mode !== 'closed' && (was !== seenNow(c) || !last)) {
         draw({ arrive: last && news ? 'lead' : !last ? 'first' : '', news });
         if (last) for (const m of c.list.slice(-news || c.list.length)) if (m.from === 'lead') say(`${c.alias} lead: ${m.text || 'sent something to look at'}`);
@@ -142,6 +143,16 @@ const Talk = (() => {
       else lost();
     }
     if (mine === turn) timer = setTimeout(tick, next);
+  }
+  // A decision the lead has just asked for is in the conversation at once, but the page reads its Inbox every 15 s, and
+  // the server answers that from a copy up to 10 s old. Read it again until it is there, so "Open in Inbox" doesn't
+  // open an Inbox without it. A few times only: one that is settled elsewhere meanwhile never comes.
+  const tried = new Map(); // `project/A-12` → how often
+  function freshen(c) {
+    const late = Object.keys(c.asks).filter(id => c.asks[id].state === 'waiting' && !(state?.queue || []).some(q => q.project === c.alias && q.ask?.id === id)).map(id => `${c.alias}/${id}`).filter(k => (tried.get(k) || 0) < 6);
+    if (!late.length) return;
+    late.forEach(k => tried.set(k, (tried.get(k) || 0) + 1));
+    refresh(true).catch(() => {});
   }
   // Everything a poll can change, so nothing is drawn when nothing did. The minutes are in it: "3 min" has to move on.
   const seenNow = c => JSON.stringify([c.list.length, c.list.at(-1)?.id, c.out.map(x => x.clientId + x.st), c.lead, since(c.lead), c.asks, net, c.loaded]);
@@ -472,7 +483,7 @@ const Talk = (() => {
   // ---------- the thread's scroll ----------
   // At the foot (within 60 px) it follows; when you are reading above, nothing moves and a button counts what came.
   const sc = () => el('tkScroll');
-  const atFoot = () => rising > 0 || sc().scrollHeight - sc().scrollTop - sc().clientHeight < 60;
+  const atFoot = () => !!rise || sc().scrollHeight - sc().scrollTop - sc().clientHeight < 60;
   function toFoot() { stick = true; sc().scrollTop = sc().scrollHeight; }
   function jump() {
     if (stick || atFoot()) { missed = 0; el('tkJump').hidden = true; return; }
@@ -489,9 +500,8 @@ const Talk = (() => {
       toFoot();
       const dh = el('tkThread').offsetHeight - h0; // the whole thread rises by what was added: one movement, not many
       if ((arrive === 'me' || arrive === 'lead') && dh > 0 && !calm()) {
-        rising++;
-        el('tkThread').animate([{ transform: `translateY(${Math.min(dh, 320)}px)` }, { transform: 'none' }], { duration: ms('--spring-glide-dur'), easing: token('--spring-glide') })
-          .finished.catch(() => {}).finally(() => { rising--; if (stick) toFoot(); jump(); });
+        const mine = rise = el('tkThread').animate([{ transform: `translateY(${Math.min(dh, 320)}px)` }, { transform: 'none' }], { duration: ms('--spring-glide-dur'), easing: token('--spring-glide') });
+        mine.finished.catch(() => {}).finally(() => { if (rise !== mine) return; rise = null; if (stick) toFoot(); jump(); });
       }
     } else if (arrive === 'lead') missed += news;
     if (arrive === 'first' && c.loaded) c.pos = null;
@@ -527,7 +537,7 @@ const Talk = (() => {
     el('tkOver').hidden = !viewer;
     for (const id of ['view', 'side', 'rail', 'top', 'tabs']) if (el(id)) el(id).inert = !!viewer || over;
     root().classList.toggle('is-talking', !!viewer || over);
-    document.querySelectorAll('#view [data-talk]').forEach(b => b.setAttribute('aria-expanded', String(open && !over && b.dataset.talk === cur)));
+    dress();
     try { sessionStorage.setItem('atelier-talk-open', open ? JSON.stringify({ mode, cur }) : ''); } catch { /* a reload then starts closed */ }
   }
   const remember = () => { const c = convs.get(cur); if (c && mode !== 'closed') c.pos = stick ? null : sc().scrollTop; };
@@ -586,8 +596,7 @@ const Talk = (() => {
   function look(a, id, t, from) {
     things.set(`${a}/${id}`, t);
     if (!asScreen()) {
-      remember();
-      if (mode === 'full') { mode = 'panel'; layers(); draw({ arrive: 'open' }); }
+      beside();
       camefrom = true;
       if (location.hash !== seeHash(a, id)) location.hash = seeHash(a, id);
       return fly(from, t, id, () => document.querySelector('#view [data-stage]'));
@@ -664,8 +673,10 @@ const Talk = (() => {
     if (x.kind === 'picture') fly(rect, { src: thing(a, c.draft.about).src }, x.id, () => el('tkWith').querySelector('.th'));
     el('tkSay').focus({ preventScroll: true });
   }
+  // The full view makes room for the page.
+  function beside() { if (mode === 'full') { remember(); mode = 'panel'; layers(); draw({ arrive: 'open' }); } }
   function go(hash) {
-    if (mode === 'full') { mode = 'panel'; layers(); draw({ arrive: 'open' }); }
+    beside();
     if (location.hash !== hash) location.hash = hash; // on a phone the new page comes with the talk closed; Back returns to it
     else if (asScreen()) close();
   }
@@ -680,10 +691,19 @@ const Talk = (() => {
   }
 
   // ---------- the ways in, drawn by the pages ----------
-  function button(a) {
-    if (!a) return '';
-    const n = unread(a);
-    return `<button type="button" class="btn btn-secondary btn-sm tk-open" data-talk="${esc(a)}" aria-expanded="${mode !== 'closed' && !asScreen() && a === cur}" aria-label="Talk with the ${esc(a)} lead${n ? ', new message' : ''}" title="Talk (T)">${I('talk')}Talk${n ? '<i class="tk-new"></i>' : ''}</button>`;
+  // The same markup whatever the state: the Inbox draws itself again when its markup changes, and that would take the
+  // caret out of a note you are writing there. dress() shows what is new and what is open. `always`: also with no project.
+  function button(a, always = false) {
+    return a || always ? `<button type="button" class="btn btn-secondary btn-sm tk-open" data-talk="${esc(a || '')}" aria-expanded="false" title="Talk (T)">${I('talk')}Talk</button>` : '';
+  }
+  function dress() {
+    document.querySelectorAll('#view .tk-open').forEach(b => {
+      const a = b.dataset.talk, news = a ? !!unread(a) : leads().some(p => unread(p.alias)), had = b.querySelector('.tk-new');
+      const label = `Talk with ${a ? `the ${a} lead` : 'a lead'}${news ? ', new message' : ''}`, on = String(mode !== 'closed' && !asScreen() && (!a || a === cur));
+      if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
+      if (b.getAttribute('aria-expanded') !== on) b.setAttribute('aria-expanded', on);
+      if (news && !had) b.insertAdjacentHTML('beforeend', '<i class="tk-new"></i>'); else if (!news && had) had.remove();
+    });
   }
   // The quiet marks in the sidebar, the rail and the phone's tabs, put in after app.js has drawn them.
   function marks() {
@@ -706,6 +726,7 @@ const Talk = (() => {
       tabs.querySelector('.tk-tab')?.remove();
       tabs.children[1]?.insertAdjacentHTML('afterend', html);
     }
+    dress();
     if (mode !== 'closed') drawHead();
   }
 
@@ -785,7 +806,7 @@ const Talk = (() => {
       const t = e.target.closest('button[data-talk]');
       if (t) return toggle(t.dataset.talk);
       if (pictureLink(e)) return;
-      if (mode === 'full' && e.target.closest('a[href^="#/"]')) { remember(); mode = 'panel'; layers(); draw({ arrive: 'open' }); }
+      if (e.target.closest('a[href^="#/"]')) beside(); // also a link to the page already behind it, which changes no address
     });
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
@@ -810,6 +831,7 @@ const Talk = (() => {
     el('tkSend').addEventListener('pointerdown', e => e.preventDefault()); // the keyboard stays up while you send
     el('tkFile').addEventListener('change', e => { add([...e.target.files]); e.target.value = ''; ta.focus({ preventScroll: true }); });
     new MutationObserver(() => { if (mode !== 'closed') drawFoot(); }).observe(ta, { attributes: true, attributeFilter: ['class'] }); // Mic started or finished
+    new MutationObserver(dress).observe(el('view'), { childList: true, subtree: true }); // a page drew itself, with its button bare
     let depth = 0;
     const isFile = e => [...(e.dataTransfer?.types || [])].includes('Files');
     tk.addEventListener('dragenter', e => { if (!isFile(e)) return; e.preventDefault(); depth++; tk.classList.add('is-drop'); });
@@ -817,9 +839,11 @@ const Talk = (() => {
     tk.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; tk.classList.remove('is-drop'); } });
     tk.addEventListener('drop', e => { if (!isFile(e)) return; e.preventDefault(); depth = 0; tk.classList.remove('is-drop'); add([...e.dataTransfer.files]); });
 
-    sc().addEventListener('scroll', () => { if (!rising) stick = atFoot(); jump(); if (sc().scrollTop < 400 && !stick) older(); }, { passive: true });
+    // Your hand on the thread wins: a rise still running ends there and then, or it would pull you back to the foot.
+    for (const by of ['wheel', 'touchstart', 'pointerdown', 'keydown']) sc().addEventListener(by, () => { const r = rise; rise = null; r?.cancel(); }, { passive: true });
+    sc().addEventListener('scroll', () => { if (!rise) stick = atFoot(); jump(); if (sc().scrollTop < 400 && !stick) older(); }, { passive: true });
     // The box growing, a picture turning out to be upright: at the foot you stay at the foot.
-    if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { if (mode !== 'closed' && stick && !rising) toFoot(); }); ro.observe(sc()); ro.observe(el('tkThread')); }
+    if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { if (mode !== 'closed' && stick && !rise) toFoot(); }); ro.observe(sc()); ro.observe(el('tkThread')); }
     tk.addEventListener('load', e => { const n = e.target, name = n.dataset?.name; if (n.tagName === 'IMG' && name && n.naturalHeight > n.naturalWidth && !tall.has(name)) { tall.add(name); drawThread(); } }, true);
     tk.addEventListener('loadedmetadata', e => { const n = e.target, name = n.dataset?.name, s = Math.round(n.duration); if (name && Number.isFinite(s) && !lengths.has(name)) { lengths.set(name, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); drawThread(); } }, true);
     // The addresses of pictures run out after half a day: ask for the page again, but not over and over.
@@ -853,7 +877,10 @@ const Talk = (() => {
       if (mode !== 'closed' && asScreen() && !at) hide();
       else if (mode === 'closed' && asScreen() && at === 'talk' && cur) open(cur, { push: false });
     });
-    addEventListener('hashchange', () => { if (!location.hash.startsWith('#/see/')) camefrom = false; });
+    addEventListener('hashchange', () => {
+      if (!location.hash.startsWith('#/see/')) camefrom = false;
+      beside(); // gone to another page (a key, the palette, Back): it has to be seen
+    });
     AS_SCREEN.addEventListener('change', () => { layers(); fit(); draw(); });
     addEventListener('resize', () => { if (mode !== 'closed') jump(); });
     window.visualViewport?.addEventListener('resize', fit);

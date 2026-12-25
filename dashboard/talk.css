@@ -32,7 +32,7 @@
 .tk-who .n span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Another lead has something new: the mark sits on the arrow that shows them, so it never reads as this lead’s state */
 .tk-who .n .sw { position: relative; display: inline-flex; overflow: visible; }
-.tk-who .sw .tk-new { position: absolute; top: -4px; right: -5px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--surface); }
+.tk-who .sw .tk-new { position: absolute; top: -1px; right: -4px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--surface); }
 .tk-who .s { display: block; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-2); }
 .tk-who .s.is-active { color: var(--active); }
 .tk-head .end { margin-left: auto; display: flex; }
@@ -63,6 +63,7 @@
 .tk-thread { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: 100%; padding: var(--space-5) var(--tk-pad) var(--space-3); font-size: var(--tk-font); line-height: var(--tk-lead); }
 .tk-m { display: grid; gap: var(--space-2); min-width: 0; margin-top: var(--space-5); }
 .tk-m.is-more { margin-top: var(--space-1-5); }
+.tk-m:has(> .tk-pics, > .tk-ask) + .tk-m.is-more { margin-top: var(--space-4); } /* a caption belongs to its picture, not to the next words */
 .tk-t { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; transition: opacity var(--dur-base); }
 .tk-m.me { justify-items: end; padding-left: 15%; }
 .tk-m.me .tk-t { background: var(--surface-selected); padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg); }
@@ -157,6 +158,7 @@
 .tk-box:hover { border-color: var(--text-3); }
 .tk-box:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 var(--focus-width) color-mix(in srgb, var(--focus-ring) 35%, transparent); }
 .tk-box textarea.has-mic, .tk-box textarea { grid-column: 2; box-sizing: border-box; min-width: 0; width: 100%; min-height: var(--tk-hit); max-height: min(40vh, 220px); margin: 0; padding: calc((var(--tk-hit) - var(--tk-lead)) / 2) var(--space-1); border: 0; outline: 0; resize: none; background: transparent; color: var(--text); font-family: inherit; font-size: var(--tk-font); line-height: var(--tk-lead); field-sizing: content; scrollbar-width: thin; }
+.tk-box textarea:is(:focus, :focus-visible, :hover) { outline: 0; box-shadow: none; } /* the whole row shows the focus */
 .tk-box textarea::placeholder { color: var(--text-3); opacity: 1; }
 .tk-box .tk-ib { border-radius: var(--radius-md); }
 .tk .tk-send { grid-column: 4; background: var(--ink); color: var(--text-on-ink); margin-left: 2px; animation: tk-pop var(--spring-snappy-dur) var(--spring-snappy); }
@@ -281,13 +283,19 @@ html.is-talking { overflow: hidden; }
 .page-head .tk-open { margin-left: var(--space-2); }
 .nav-item .msg { margin-left: auto; display: inline-flex; color: var(--text); }
 .nav-item .msg + .count { margin-left: var(--space-1); }
+.nav-item .msg + .count:empty { display: none; }
+.tk-open[aria-expanded="true"] { background: var(--surface-selected); }
 .nav-item .msg .icon { width: 15px; height: 15px; }
 .hf-rail .tk-new { position: absolute; top: 7px; right: 7px; }
 .tabbar:has(.tk-tab) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tk-tab { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: var(--size-control-lg); padding: 0; border: 0; background: transparent; color: var(--text-3); font-family: inherit; font-size: 11px; line-height: 14px; font-weight: var(--weight-medium); position: relative; cursor: pointer; }
 .tk-tab .icon { width: 22px; height: 22px; }
 .tk-tab .tk-new { position: absolute; top: 6px; left: calc(50% + 8px); }
-.d-talk { margin: 0 0 var(--space-3); }
+.p-doc .details-body > .d-talk { display: flex; }
+/* An Inbox item: beside its project, at the top right of the item */
+.focus-head:has(> .tk-this) { position: relative; }
+.focus-head > .tk-this { position: absolute; top: calc((24px - var(--size-control)) / 2); right: 0; }
+.focus-head:has(> .tk-this) > .pchip { max-width: calc(100% - 170px); }
 @media (max-width: 767px) {
   .tk-open { display: none; } /* the tab is right there */
   .tk-this { min-height: 44px; }
