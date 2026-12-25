@@ -4,9 +4,11 @@
 //     view port, and what a request without a session or the x-atelier header gets;
 //   - the same message sent twice is one message, and a message about an Inbox item says what the item says now;
 //   - who may write and read: never an agent as the owner, never another project's agent, never a task agent;
-//   - delivery: a message wakes the real watch whole in under 5 seconds, a few sent quickly arrive together, a lead
+//   - delivery: a message wakes the real watch whole in under 5 seconds, without the board being read, before the
+//     start-up sweep is over and with no other news lost, a few sent quickly arrive together, a lead
 //     that was off or restarted gets every unanswered one whole, and a conversation holds off a lead restart;
-//   - under the agents' own account: the view, `atelier say` through a drop, and the lead's wrapper taking it in.
+//   - under the agents' own account: the view, `atelier say` through a drop and through the real .cmd (several lines and
+//     an attachment), and the lead's wrapper taking it in.
 // Everything runs in a throwaway ATELIER_HOME on a spare port; no agent ever starts.
 //   node --test test/chat.test.mjs
 import { test, before, after } from 'node:test';
@@ -15,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { freePair, started } from './free-pair.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-chat-'));
@@ -34,7 +36,7 @@ const LONG = `First line, with "quotes" and an é.\n${'The part a cut would lose
 fs.mkdirSync(REPO, { recursive: true });
 fs.mkdirSync(path.join(HOME, 'board'), { recursive: true });
 fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ agentRoot: AGENT_ROOT, defaults: { base: 'main' } }));
-const ALIASES = ['store', 'web', 'twice', 'cards', 'wake', 'batch', 'again', 'priv', 'other', 'rot', 'acct', 'wrap'];
+const ALIASES = ['store', 'web', 'twice', 'cards', 'wake', 'batch', 'again', 'priv', 'other', 'rot', 'acct', 'wrap', 'big', 'fresh', 'long'];
 fs.writeFileSync(path.join(HOME, 'repos.json'), JSON.stringify(Object.fromEntries(ALIASES.map(a => [a, REPO]))));
 const chat = await import('../lib/chat.mjs');
 const owner = await import('../lib/owner.mjs');
@@ -46,9 +48,10 @@ const ingest = await import('../lib/ingest.mjs');
 const view = await import('../lib/view.mjs');
 const tick = await import('../lib/tick.mjs');
 const dashboard = await import('../lib/dashboard.mjs');
+const agentcli = await import('../lib/agentcli.mjs');
 for (const a of ALIASES) project.save({ ...project.init(a), base: 'main' });
 const task = (id, alias) => cards.save({ meta: { id, title: 'Some work', status: 'running', project: alias, role: 'backend', repo: REPO, base: 'main', iteration: 1, created: new Date().toISOString() }, body: '' });
-task('aaaa', 'priv'); task('bbbb', 'acct');
+task('aaaa', 'priv'); task('bbbb', 'acct'); task('cccc', 'big'); task('dddd', 'other');
 
 const children = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -309,7 +312,7 @@ test('a message wakes the watch in under 5 seconds with its whole text, its file
   const file = /file: (.+\.png) \(Look here\)/.exec(w.out)?.[1];
   assert.deepEqual(fs.readFileSync(file), PNG, 'the path opens');
   assert.match(w.out, new RegExp(`about Inbox item ${a.id} "The new top bar is ready"`));
-  assert.match(w.out, /atelier say wake "/);
+  assert.match(w.out, /atelier say wake --text-file "/);
   // Handed once: the next watch is quiet about it, and the lead's answer covers it.
   const next = await watch('wake');
   await sleep(2500);
@@ -322,6 +325,41 @@ test('a message wakes the watch in under 5 seconds with its whole text, its file
   const got = (await get('/api/chat?project=wake&after=t1')).body.messages;
   assert.deepEqual(got.map(m => [m.from, m.text, m.about, m.files[0].caption]), [['lead', 'Done, see the picture.', { kind: 'ask', id: a.id, title: 'The new top bar is ready', state: 'waiting', answer: null }, 'After']]);
   assert.equal(asks.all('wake').length, 1, 'no Inbox item came of it');
+});
+
+// Reading the board takes seconds at the owner's size (3,000 cards), so what is checked is that nothing reads it,
+// not how long this small one takes.
+test('a message never waits for the board or other news, and that news is not lost', async () => {
+  const spy = path.join(root, 'spy.mjs'), seen = path.join(root, 'board-reads.txt');
+  fs.writeFileSync(spy, `import fs from 'node:fs'; import path from 'node:path';
+const real = fs.readdirSync, board = path.join(process.env.ATELIER_HOME, 'board');
+fs.readdirSync = (p, ...a) => { if (path.resolve(String(p)) === board) fs.appendFileSync(${JSON.stringify(seen)}, 'x'); return real(p, ...a); };`);
+  const env = { ...lead('big'), NODE_OPTIONS: `--import ${pathToFileURL(spy)}` };
+  const w = await watch('big', { ...env, ATELIER_WATCH_BATCH_MS: '60000' });
+  // Held to ride along with a wake, held for a batch, and another project's: none of them goes with the message.
+  events.emit('big', 'paced', 'the team is holding', { actor: 'atelier' });
+  await sleep(3000);
+  events.emit('dddd', 'done', 'finished elsewhere', { actor: 'specialist' });
+  events.emit('cccc', 'done', 'finished here', { actor: 'specialist' });
+  send('big', LONG);
+  await wakes(w, 30_000);
+  assert.ok(w.out.includes(LONG), w.out);
+  assert.match(w.out, /start the watch again/);
+  assert.doesNotMatch(w.out, /TEAM/);
+  assert.ok(!fs.existsSync(seen), 'the board was not read');
+  const next = await watch('big', { ...env, ATELIER_WATCH_BATCH_MS: '1' });
+  await wakes(next, 30_000);
+  assert.match(next.out, /finished here/);
+  assert.match(next.out, /the team is holding/);
+  assert.doesNotMatch(next.out, /finished elsewhere|LAST WORDS/);
+  assert.ok(fs.existsSync(seen), 'team news does read it, so the check above can see it');
+});
+
+test('a watch that has just started hands a message over before its sweep for older copies ends', { skip: process.platform !== 'win32' }, async () => {
+  send('fresh', LONG);
+  const w = await watch('fresh', { ...lead('fresh'), PATH: process.env.PATH, ATELIER_WATCH_SWEEP_DELAY_MS: '8000' });
+  await wakes(w, 5000);
+  assert.ok(w.out.includes(LONG), w.out);
 });
 
 test('messages sent quickly arrive together', async () => {
@@ -348,6 +386,23 @@ test('a lead that was off or restarted gets every unanswered message whole, at i
   assert.doesNotMatch(stop(), /LAST WORDS/);
   assert.equal(cli(['say', 'again', 'Both done.'], lead('again')).status, 0);
   assert.doesNotMatch(context('again'), /LAST WORDS/);
+});
+
+test('a message too long for a hook’s text is whole in a file that text names first', () => {
+  const long = `Start.\n${'Another line of a long message.\n'.repeat(400)}The very end.`;
+  send('long', 'short');
+  assert.doesNotMatch(context('long'), /chat-waiting/);
+  send('long', long);
+  const stop = () => JSON.parse(cli(['lead-stop', 'long'], lead('long')).stdout).reason;
+  // At its start, at a stop with no watch, and at a stop with one running.
+  for (const hook of [() => context('long'), stop, () => { fs.writeFileSync(path.join(HOME, 'projects', 'long', 'watch.lock'), String(process.pid)); return stop(); }]) {
+    const text = hook();
+    const file = /^THE OWNER WROTE TO YOU.* is in (.+chat-waiting\.txt): read that file first\./.exec(text)?.[1];
+    assert.ok(file, text.slice(0, 300));
+    const all = fs.readFileSync(file, 'utf8');
+    assert.ok(all.includes(long) && all.includes('short') && all.includes('--text-file'));
+    fs.rmSync(file);
+  }
 });
 
 test('a conversation in the dashboard holds off restarting the lead, and its state is told plainly', async () => {
@@ -412,6 +467,35 @@ test('as the agent: the message and its file are in the view at once, and the an
   const m = chat.all('acct').at(-1);
   assert.deepEqual([m.from, m.text, m.files[0].caption, m.upto], ['lead', 'From the account.', 'After', 't1']);
   assert.deepEqual(chat.unanswered('acct'), []);
+});
+
+test('an answer of several lines, with an attachment, arrives whole through the agents’ real command', { skip: process.platform !== 'win32' }, async () => {
+  const run = path.join(AGENT_ROOT, 'runs', 'lead-acct'), sha = 'abc', shim = agentcli.shimFile(AGENT_ROOT);
+  const target = path.join(agentcli.toolsDir(AGENT_ROOT), sha, 'bin', 'atelier.mjs');
+  for (const f of [shim, target]) fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(target, `import ${JSON.stringify(pathToFileURL(CLI).href)};`);
+  fs.writeFileSync(shim, agentcli.shimText(AGENT_ROOT, sha));
+  fs.writeFileSync(path.join(run, 'after.png'), PNG);
+  const text = `Line one, with "quotes", 100% and an é.\n\n${LONG}\n\n- a list\n- the last line`;
+  const file = path.join(run, 'answer.txt');
+  fs.writeFileSync(file, `\uFEFF${text}\r\n`);
+  const ask = asks.ask('acct', { kind: 'update', title: 'The new top bar is ready' });
+  const env = { ...process.env, ATELIER_AGENT: '1', ATELIER_HOME: AGENT_ROOT, ATELIER_VIEW: path.join(AGENT_ROOT, 'view'), ...lead('acct') };
+  const say = async command => {
+    const p = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', `& '${shim}' ${command}`], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = ''; p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
+    const ended = new Promise(r => p.on('close', r));
+    while (p.exitCode === null) { ingest.ingestRun(run); await sleep(50); }
+    await ended;
+    return out;
+  };
+  assert.match(await say(`say acct --text-file "${file}" --attach "after.png=How it looks now" --about ${ask.id}`), /Sent t\d+ to the owner/);
+  const m = chat.all('acct').at(-1);
+  assert.deepEqual([m.from, m.text, m.files.map(f => f.caption), m.about], ['lead', text, ['How it looks now'], { kind: 'ask', id: ask.id }]);
+  const was = chat.all('acct').length;
+  assert.match(await say('say acct --text-file "gone.txt"'), /nothing was sent/);
+  assert.match(await say(`say acct words --text-file "${file}"`), /not both/);
+  assert.equal(chat.all('acct').length, was);
 });
 
 test('no drop can write as the owner, mark a message read, or reach another project', () => {
