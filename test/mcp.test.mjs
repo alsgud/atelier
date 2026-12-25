@@ -291,21 +291,44 @@ test('the first status answer after start is under 3 s, asked at once', async t 
   assert.ok(tries.some(x => x.ok), said);
 });
 
+// Says on stderr when the warm-up read has finished: the reader thread posts { warmed: true } right after it. A fixed
+// sleep was not enough on a busy PC, where the read came after the rename below (request msb4).
+const WARMED = path.join(root, 'warmed.mjs');
+fs.writeFileSync(WARMED, `
+import { parentPort } from 'node:worker_threads';
+if (parentPort) {
+  const post = parentPort.postMessage;
+  parentPort.postMessage = function (m, ...rest) {
+    if (m && m.warmed) process.stderr.write('warm-up ended\\n');
+    return post.call(this, m, ...rest);
+  };
+}
+`);
+
 test('the status is read right after the handshake, and not kept longer than the dashboard keeps its own', async () => {
   const { FRESH_MS } = await import('../lib/mcp.mjs');
   const card = cards.load('run1');
   const title = t => cards.save({ meta: { ...card.meta, title: t }, body: card.body });
-  const c = client({ direct: true });
-  try {
-    await handshake(c);
-    await c.send('tools/list');
-    await pause(1000); // the warm-up: a few ms on this home
-    title('Renamed since');
-    const warm = await c.call('status', {});
-    assert.match(warm.content[0].text, /"Wire the bell"/, 'answered from the read made before the call');
-    await pause(FRESH_MS);
-    assert.match((await c.call('status', {})).content[0].text, /"Renamed since"/, 'read again once it is old');
-  } finally { title(card.meta.title); await c.close(); }
+  const TRIES = 5;
+  for (let n = 1; ; n++) {
+    const started = performance.now(); // before the server, so no read it makes is older than this
+    const c = client({ direct: true, preload: WARMED });
+    try {
+      await handshake(c);
+      await c.send('tools/list');
+      await until('the warm-up to end', () => c.stderr().includes('warm-up ended'), 60_000);
+      title('Renamed since');
+      const warm = await c.call('status', {});
+      // On a very slow PC the read can be old by the time of the call, and is then rightly made again: that says
+      // nothing either way, so ask a fresh server. The last try must pass like any other.
+      const mayBeOld = performance.now() - started >= FRESH_MS;
+      if (mayBeOld && n < TRIES && !/"Wire the bell"/.test(warm.content[0].text)) continue;
+      assert.match(warm.content[0].text, /"Wire the bell"/, 'answered from the read made before the call');
+      await pause(FRESH_MS);
+      assert.match((await c.call('status', {})).content[0].text, /"Renamed since"/, 'read again once it is old');
+      return;
+    } finally { title(card.meta.title); await c.close(); }
+  }
 });
 
 // A home too small to be slow on its own, so this stalls the first card read for 3 s, on whichever thread makes it,
@@ -327,7 +350,7 @@ fs.readdirSync = function (p, ...rest) {
 };
 module.syncBuiltinESMExports();
 `);
-const until = async (what, ok) => { for (const t0 = Date.now(); !ok(); await pause(10)) assert.ok(Date.now() - t0 < 10_000, `waited 10 s for ${what}`); };
+const until = async (what, ok, ms = 10_000) => { for (const t0 = Date.now(); !ok(); await pause(10)) assert.ok(Date.now() - t0 < ms, `waited ${ms / 1000} s for ${what}`); };
 
 test('protocol messages are answered while the status is still being read, and closing then does not wait for it', async () => {
   const c = client({ direct: true, preload: SLOW });

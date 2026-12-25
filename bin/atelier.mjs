@@ -20,6 +20,8 @@ import * as owner from '../lib/owner.mjs';
 import * as auditor from '../lib/auditor.mjs';
 import * as messages from '../lib/messages.mjs';
 import * as asks from '../lib/asks.mjs';
+import * as chat from '../lib/chat.mjs';
+import { ingestRun } from '../lib/ingest.mjs';
 import * as checklist from '../lib/checklist.mjs';
 import * as passcache from '../lib/passcache.mjs';
 import * as journal from '../lib/journal.mjs';
@@ -64,6 +66,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier verify design|contracts      done-checks for planning tasks (run in the repo/worktree)
   atelier watch <alias>             wait for owner decisions and task changes (the lead runs it with --once in the background)
   atelier ask <alias> approval|question|feedback|update "<title>" [--body ..] [--attach f,..] [--task id] [--plans id,id] [--lines C-n]   the lead writes to the owner's Inbox
+  atelier say <alias> "<text>" | --text-file f [--attach "a.png=caption | ..."] [--about A-12]   the lead answers the owner in their conversation (never an Inbox item)
   atelier app [install|remove]         Atelier as its own app on this PC (Start menu and desktop)
   atelier checklist <alias> [propose|ready|add|move|drop|withdraw]   the current round: what's on it and how far along
   atelier asks <alias> [--all]         the lead's threads with the owner and their answers
@@ -125,6 +128,7 @@ async function main() {
     case 'msg': return msgCmd();
     case 'messages': return messagesCmd();
     case 'ask': return askCmd();
+    case 'say': return sayCmd();
     case 'checklist': return checklistCmd();
     case 'asks': return asksCmd();
     case 'idle': return idleCmd();
@@ -236,6 +240,7 @@ async function agentMain() {
     stop: () => agentCard('stop'), cancel: () => agentCard('cancel'), close: () => agentCard('close'), resume: () => agentCard('resume'), retry: () => agentCard('resume', { retry: true }),
     add: agentAdd, extend: agentExtend, approve: agentApprove,
     ask: a1 === 'reply' || a1 === 'withdraw' ? agentAskReply : agentAsk,
+    say: agentSay,
     gate: ['request', 'reopen'].includes(args[2]) && agentGate,
     criteria: ['add', 'retire', 'request'].includes(a1) && agentCriteria,
     checklist: ['propose', 'ready', 'add', 'move', 'drop', 'withdraw'].includes(a1) && agentChecklist,
@@ -361,6 +366,13 @@ function agentAsk() {
     options: flagText('options').split(/\s*\|\s*/).filter(Boolean), recommend: flagText('recommend'), links: commaList('link'),
     plans: commaList('plans'), lines: commaList('lines'), separate: !!flags.separate, evidence: runFiles(alias), task: flagText('task'),
   }), ref => `Sent ${ref} to the owner's Inbox. Their answer arrives on your watch as ask-answered; keep working on what doesn't depend on it.`, { alias });
+}
+
+function agentSay() {
+  const alias = need(0, 'project');
+  ownProject(alias);
+  sendDrop(filled({ kind: 'say', text: sayText(), evidence: runFiles(alias), about: flagText('about'), upto: chat.handed(leadState(alias)).upto }),
+    ref => `Sent ${ref} to the owner in the conversation.`, { alias });
 }
 
 // --attach "file=caption | ...", each file named relative to the run folder, because the owner side reads
@@ -1468,6 +1480,28 @@ async function idleCmd() {
   console.log(idle.describe(alias));
 }
 
+// What the lead says: the words on the command line, or a file's whole text with --text-file. The file is the way for
+// more than one line: agents run a .cmd (lib/agentcli.mjs shimText), and Windows ends a .cmd's arguments at the first
+// line break, so a longer answer lost its other lines, its attachments and --about, and still said "Sent".
+function sayText() {
+  const words = args.slice(1).join(' '), file = flagText('text-file');
+  if (flags['text-file'] === undefined) return words;
+  if (!file) throw new Error('Name the file that holds your answer: --text-file <path>. Nothing was sent.');
+  if (words) throw new Error('Give the answer as words or with --text-file, not both. Nothing was sent.');
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { throw new Error(`${path.resolve(file)} can't be read, so nothing was sent. Write your answer there first, or check the path.`); }
+  return text.replace(/^\uFEFF/, '').trimEnd(); // PowerShell marks the start of a file, and most editors end it with a line break
+}
+
+// The lead's side of its conversation with the owner (lib/chat.mjs). It never makes an Inbox item.
+function sayCmd() {
+  const alias = need(0, 'project');
+  project.load(alias);
+  if (!chat.isLead(alias)) throw new Error(`only the ${alias} lead writes in its conversation with the owner. To reach the lead: atelier request --to lead "...".`);
+  const m = chat.say(alias, { text: sayText(), attach: asks.attachList(flagText('attach')), about: chat.parseAbout(flagText('about')), upto: chat.handed(leadState(alias)).upto });
+  console.log(`Sent ${m.id} to the owner in the conversation${m.files.length ? ` with ${m.files.length} file(s)` : ''}.`);
+}
+
 function asksCmd() {
   const [alias] = args;
   project.load(alias);
@@ -1538,7 +1572,12 @@ async function watchCmd() {
   project.load(alias);
   const OWNER = new Set(['gate', 'charter', 'criterion-approve', 'criterion-accept', 'criterion-reject', 'criterion-retire', 'approved', 'answered', 'finding-confirmed', 'finding-dismissed', 'ruling', 'trust', 'reporting', 'autonomy', 'demoted', 'ask-answered', 'owner-note', 'checklist-approved', 'checklist-declined', 'checklist-judged', 'run-change-decided']);
   const TEAM = new Set(['done', 'review', 'needs-you', 'stalled', 'failed', 'requested', 'audit', 'finding-to-lead', 'push-failed', 'land-failed', 'needs-lead', 'budget-day', 'budget-warn', 'paced']);
-  const mine = id => id === alias || cards.all().some(c => c.meta.id === id && c.meta.project === alias);
+  // The event names its project; an older line doesn't, so its own card is asked. Never the whole board: that is
+  // thousands of files, and the owner's message would wait behind them.
+  const mine = e => {
+    if (e.id === alias || e.project) return e.id === alias || e.project === alias;
+    try { return cards.load(e.id).meta.project === alias; } catch { return false; }
+  };
   const once = !!flags.once;
   const mark = path.join(leadState(alias), 'watch.offset');
   const size0 = events.end();
@@ -1569,29 +1608,68 @@ async function watchCmd() {
   const windowMs = once ? watchBatchMs() : 0;
   const planHolds = limits.watchGate({ everyMs: Math.min(windowMs || 60_000, 60_000) });
   let held = [], waiting = false;
+  // The owner's messages in the conversation come from the conversation itself, whole, not from the event log. A lead
+  // is handed each once, so what one watch printed the next doesn't repeat; without --once (somebody looking on)
+  // nothing is marked as handed.
+  const state = leadState(alias), readable = chat.mayRead(alias);
+  let shown = 0;
+  const talkNow = () => {
+    if (!readable) return [];
+    try { return chat.toHand(alias, state).filter(m => once || Date.parse(m.at) > shown); } catch { return []; }
+  };
+  if (!once) shown = Date.now();
+  const printTalk = talk => {
+    console.log(chat.forLead(alias, talk));
+    if (once) chat.markHanded(state, talk); else shown = Date.parse(talk.at(-1).at);
+  };
+  const leaveAwake = () => {
+    // For the Stop hook: this exit is about to wake the lead by itself (wakeOnItsWay).
+    writeJson(path.join(state, 'watch-woke.json'), { at: Date.now() });
+    console.log(`Act on this, then start the watch again: atelier watch ${alias} --once (in the background).`);
+    process.exit(0);
+  };
+  const leadGone = () => {
+    if (!myLead) return false;
+    const now = fs.existsSync(leadPidFile) ? fs.readFileSync(leadPidFile, 'utf8').trim() : '';
+    return now !== myLead || !alive(Number(myLead));
+  };
+  // The owner is waiting for the answer, so their message goes out by itself, before the start-up sweep, any other
+  // news or anything that reads the board: on the owner's board (3,000 cards) those took it past 5 seconds, and the
+  // lead wakes only when this process ends. News read but not printed is left for the next watch: the kept place (mark)
+  // isn't past news still waiting, and goes back (behind) for lines that were to ride along with the next wake. Only
+  // while the lock is ours: a copy that has been replaced, or whose lead has gone, would hand the message to nobody.
+  let place = offset, behind = null;
+  const talkFirst = () => {
+    const talk = talkNow();
+    if (!talk.length || lockHolder() !== process.pid || leadGone()) return;
+    printTalk(talk);
+    if (once && behind !== null) fs.writeFileSync(mark, String(behind));
+    if (once) leaveAwake();
+  };
+  let sweeping = true;
+  swept.then(() => { sweeping = false; });
   for (let n = 0; ; n++) {
-    if (n || !once || offset === size0) await new Promise(r => setTimeout(r, 2000));
-    // The sweep below can end the lock's last writer (start order and write order differ), so only a live holder
+    talkFirst();
+    // The conversation is looked at more often than the log.
+    if (n || !once || offset === size0) for (let i = 0; i < 5; i++) { await new Promise(r => setTimeout(r, 400)); talkFirst(); }
+    while (sweeping) { await Promise.race([swept, new Promise(r => setTimeout(r, 400))]); talkFirst(); }
+    // The sweep can end the lock's last writer (start order and write order differ), so only a live holder
     // wins. Yielding to a dead one left no watch at all, and the lead stopped hearing the owner. Our own sweep must
     // have finished first: it takes about 3 s, longer than the first wait, so a newer copy yielded to the older
     // holder while its sweep was still ending that holder, and when the two landed together none was left.
-    await swept;
     const holder = lockHolder();
     if (holder && holder !== process.pid) {
       if (alive(holder)) { if (once) console.log('a newer watch took over; nothing to do, and don\'t start another'); process.exit(0); }
       fs.writeFileSync(lock, String(process.pid));
     }
-    if (myLead && n % 15 === 0) {
-      const now = fs.existsSync(leadPidFile) ? fs.readFileSync(leadPidFile, 'utf8').trim() : '';
-      if (now !== myLead || !alive(Number(myLead))) { console.log('the lead session this watch belongs to has ended; stopping'); process.exit(0); }
-    }
+    if (n % 15 === 0 && leadGone()) { console.log('the lead session this watch belongs to has ended; stopping'); process.exit(0); }
     // The log was cleared by hand: start again from its end, as before.
     offset = Math.min(offset, events.end());
     const got = events.read({ afterOffset: offset });
     if (got.next <= offset && !waiting) continue;
     offset = Math.max(offset, got.next);
     for (const e of got.events) {
-      if (!mine(e.id)) continue;
+      if (!mine(e)) continue;
       // What this project's own lead did is no news to it. Only a line that names it is skipped: the runner, the
       // scheduler, another project's lead or an author nobody recorded all wake it.
       if (e.actor === 'lead' && e.by === `lead (${alias})`) continue;
@@ -1615,13 +1693,16 @@ async function watchCmd() {
     if (told.planHeld && out.length && !news.lines.some(e => OWNER.has(e.type))) out.unshift('PLAN PACE · Atelier was holding work to stay on an even share of the week; it has caught up, so this news waited until now.');
     if (out.length) console.log(out.join('\n'));
     if (news.pushTold !== (told.pushTold || 0) || told.planHeld) { told.pushTold = news.pushTold; delete told.planHeld; writeJson(toldFile, told); }
-    fs.writeFileSync(mark, String(offset));
+    behind = held.length ? behind ?? place : null;
+    fs.writeFileSync(mark, String(place = offset));
     if (once && out.length) {
       const team = (() => { try { return capacity.describe(alias); } catch { return ''; } })();
       if (team) console.log(team);
-      // For the Stop hook: this exit is about to wake the lead by itself (wakeOnItsWay).
-      writeJson(path.join(leadState(alias), 'watch-woke.json'), { at: Date.now() });
-      console.log(`Act on this, then start the watch again: atelier watch ${alias} --once (in the background).`); process.exit(0); }
+      // That read the whole board, which can take seconds: a message that came meanwhile goes along.
+      const talk = talkNow();
+      if (talk.length) printTalk(talk);
+      leaveAwake();
+    }
   }
 }
 
@@ -1943,14 +2024,14 @@ function lead(alias) {
   if (!trusted) console.log(`\nClaude is about to ask whether you trust ${repoPath}. Choose "Yes, proceed" so the ${alias} lead can start.\n`);
   let promptFile = path.join(project.PROJECTS, `${alias}.lead.md`);
   const base = p0.base || gitx.git(repoPath, 'symbolic-ref', '--short', 'HEAD').out || 'main';
-  let cwd = repoPath;
+  let cwd = repoPath, runFolder = '';
   // Rewritten at every (re)launch, so a restart always picks up the latest lead instructions. As the agent it goes
   // in the lead's run folder (the account can't read ~/.atelier), with the checkout refreshed and receipts\ sealed.
   const writePrompt = () => {
     const tpl = fs.readFileSync(path.join(PKG, 'roles', 'lead.md'), 'utf8').replace(/^---[\s\S]*?---\r?\n/, '');
     const text = tpl.replaceAll('{{alias}}', alias);
     if (!asAgent) return fs.writeFileSync(promptFile, text);
-    ({ cwd, promptFile } = agentcli.prepareLead(alias, repoPath, { base, prompt: text }));
+    ({ cwd, promptFile, run: runFolder } = agentcli.prepareLead(alias, repoPath, { base, prompt: text }));
   };
   const settings = agentcli.leadSettings(alias);
   fs.writeFileSync(path.join(project.dir(alias), 'lead.wanted'), new Date().toISOString());
@@ -1975,7 +2056,7 @@ function lead(alias) {
       : spawn('claude', claudeArgs, { cwd: repoPath, stdio: 'inherit', env: atelierEnv({ role: 'lead', project: alias }, '', repoPath) });
     fs.writeFileSync(path.join(project.dir(alias), 'lead.pid'), String(child.pid));
     events.emit(alias, 'lead', first ? 'lead started' : 'lead restarted fresh');
-    const keeper = asAgent && leadKeeper(alias, repoPath, base, cwd);
+    const keeper = asAgent && leadKeeper(alias, repoPath, base, cwd, runFolder);
     child.on('exit', code => {
       if (keeper) keeper.stop();
       // The dashboard's "restart lead" ends the session with a restart flag; anything else ends the loop.
@@ -1990,7 +2071,9 @@ function lead(alias) {
 // takes the lead's planning commits onto the owner's base if they touch only what the lead owns, telling the lead
 // on its watch when they don't, and records the trusted files the lead's hooks wrote before (lead-transcript.txt,
 // its spend) from the transcript in the account's home\claude. ATELIER_LEAD_KEEP_MS: tests' shorter interval.
-function leadKeeper(alias, repo, base, cwd) {
+// Twice a second it also takes in what the lead's commands dropped in its out\ folder: until C-49 nothing in Atelier
+// called ingestRun, so as the agent a lead's answer (and every other drop) would have waited for ever.
+function leadKeeper(alias, repo, base, cwd, runFolder) {
   const told = new Set();
   const pass = () => {
     agentcli.landLeadPass(alias, repo, base, { told, emit: events.emit });
@@ -2001,7 +2084,18 @@ function leadKeeper(alias, repo, base, cwd) {
     }
   };
   const timer = setInterval(pass, Number(process.env.ATELIER_LEAD_KEEP_MS) || 60_000);
-  return { stop() { clearInterval(timer); pass(); } };
+  const drops = setInterval(() => ingestRun(runFolder), 500);
+  return { stop() { clearInterval(timer); clearInterval(drops); ingestRun(runFolder); pass(); } };
+}
+
+// Claude Code may put only the start of a long hook text in front of the lead (about 10,000 characters, as far as we
+// know). So when the owner's messages are in a text near that, they are also kept whole in a plain file, and the text
+// opens by naming it.
+function wholeTalk(alias, talk, text) {
+  if (!talk.length || text.length <= 8000) return text;
+  const file = path.join(leadState(alias), 'chat-waiting.txt'), tmp = `${file}.${process.pid}.tmp`;
+  try { fs.writeFileSync(tmp, chat.forLead(alias, talk)); renameRetry(tmp, file); } catch { return text; } // the hook must still speak
+  return `THE OWNER WROTE TO YOU, and this text may be cut short before you see all of it. Every word of theirs is in ${file}: read that file first.\n${text}`;
 }
 
 // SessionStart hook for the lead: hands it the decision layer and ledger as fresh context.
@@ -2016,6 +2110,7 @@ function leadContext(alias) {
   const repo = AGENT ? process.env.ATELIER_ROOT || process.cwd() : resolveRepo(alias);
   const p = project.load(alias);
   const crit = decisions.loadCriteria(alias).criteria;
+  const talk = chat.mayRead(alias) ? chat.unanswered(alias) : [];
   const parts = [
     `You are the lead for ${alias}. Your memory may have just been reset. The files are the source of truth; re-read them before acting.`,
     `Phase: ${project.nextPhase(p)} · trust ${p.trust} · reporting ${project.dials(p).reporting} · autonomy ${p.autonomy || 'pr'}`,
@@ -2028,11 +2123,13 @@ function leadContext(alias) {
     (n => n ? `The auditor has ${n} item(s) for you to fix: \`atelier audit ${alias} findings --lead\`. Fix or delegate them, then \`atelier audit ${alias} fixed F-n --note "what changed"\`.` : '')(auditor.loadFindings(alias).filter(f => ['confirmed', 'sent-to-lead'].includes(f.status)).length),
     (o => o.length ? `In the owner's Inbox from you, unanswered: ${o.map(x => `${x.id} ${x.title}`).join('; ')}. Their answers arrive on your watch as ask-answered.` : '')(asks.forOwner(alias).filter(x => x.status === 'open')),
     (n => n.length ? `The owner wrote to you and is waiting for a reply: ${n.map(x => `${x.id} "${x.body.slice(0, 200)}"`).join('; ')}. Reply with atelier ask ${alias} reply <A-n> "...".` : '')(asks.forLead(alias)),
+    talk.length ? chat.forLead(alias, talk) : '',
     (r => r ? `Current checklist: round ${r.n} (${r.status}), target ${r.by}: ${r.goal}. Lines: ${r.items.map(i => `${i.id} ${i.status}`).join(', ')} (atelier checklist ${alias}). Build only these; no new checklist until the owner has reviewed this one.` : `No checklist is open, so no new work can start. Propose the next small round now: atelier checklist ${alias} propose (see Small rounds in your instructions).`)(checklist.current(alias)),
     `Criteria: ${crit.length ? crit.map(c => `${c.id} ${c.status}`).join(', ') : 'none yet'} (atelier criteria ${alias} list)`,
     'Read now: atelier/CHARTER.md, atelier/RULINGS.md, atelier/PLAN.md, atelier/LEDGER.md. Then run `atelier digest` and `atelier board ' + alias + '`.',
   ].filter(Boolean);
-  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: parts.join('\n') } }));
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: wholeTalk(alias, talk, parts.join('\n')) } }));
+  chat.markHanded(leadState(alias), talk);
 }
 
 // Stop hook for the lead. It may go idle when nothing is waiting on it; its live watch wakes it for
@@ -2051,19 +2148,23 @@ async function leadStopHook(alias) {
   if (input.transcript_path && !AGENT) fs.writeFileSync(path.join(project.dir(alias), 'lead-transcript.txt'), input.transcript_path);
   // Going idle with no watch running means the owner's answers reach nobody until a restart. The watch costs
   // nothing while it waits, so this holds even when the day's budget is spent.
+  const talk = chat.mayRead(alias) ? chat.unanswered(alias) : [];
   if (!input.stop_hook_active && !watching(alias)) {
     if (wakeOnItsWay(alias, input.transcript_path)) return;
-    return console.log(JSON.stringify({ decision: 'block', reason: `Your watch isn't running, so the owner's answers and your team's news would not reach you. Start it now as a background command (Bash or PowerShell, with run_in_background): atelier watch ${alias} --once. It costs nothing while it waits and wakes you when something arrives. Then stop.` }));
+    chat.markHanded(leadState(alias), talk);
+    return console.log(JSON.stringify({ decision: 'block', reason: wholeTalk(alias, talk, `Your watch isn't running, so the owner's answers and your team's news would not reach you. Start it now as a background command (Bash or PowerShell, with run_in_background): atelier watch ${alias} --once. It costs nothing while it waits and wakes you when something arrives. ${talk.length ? `Then answer the owner:\n${chat.forLead(alias, talk)}` : 'Then stop.'}`) }));
   }
   const day = budget.today(alias);
-  if (day.over || limits.waitUntil()) return;
-  const asked =!input.stop_hook_active && chatAsk(alias, input);
+  // An owner waiting for an answer is worth a turn even then; the rest of the list isn't.
+  const hold = day.over || !!limits.waitUntil();
+  if (hold && !talk.length) return;
+  const asked = !hold && !input.stop_hook_active && chatAsk(alias, input);
   if (asked) return console.log(JSON.stringify({ decision: 'block', reason: `You asked the owner something in the chat ("${asked}"). The owner decides in the dashboard, not the chat: send it with atelier ask ${alias} approval|question|feedback "<title>" --body "..." (attach screenshots or recordings with --attach or --task), then say in one line that it's in their Inbox. If the owner has to run something on their PC (copy files, write a ticket, start a paid run), don't ask them to paste it: add --run "<command>" to the approval and the dashboard runs it when they approve, with the result coming back to you. If it was only a rhetorical line and nothing waits on the owner, just stop.` }));
   const p = project.load(alias);
   const mine = cards.all().map(c => c.meta).filter(m => m.project === alias);
   // [key, line]: each waiting item is raised once, and again only if it still waits 12 hours later, so the lead
   // isn't made to re-explain the same items (and spend on it) every time it goes idle.
-  const items = [
+  let items = [
     ...mine.filter(m => m.status === 'requested').map(m => [`req:${m.id}`, `request ${m.id} (${m.title}) is waiting for your ruling`]),
     ...mine.filter(m => m.status === 'paused' && /^for the lead:/.test(m.reason || '')).map(m => [`paused:${m.id}`, `task ${m.id} ${m.reason.replace(/^for the lead: /, '').split(';')[0]}: extend, land or cancel it`]),
     ...mine.filter(m => m.status === 'stalled').map(m => [`stalled:${m.id}`, `task ${m.id} stalled: resume or replan it`]),
@@ -2078,6 +2179,8 @@ async function leadStopHook(alias) {
   const idle = checklist.idleLines(round, mine);
   if (idle.length) items.push([`idle:${idle.map(i => i.id).join(',')}`, `your team is idle: round ${round.n} still has ${idle.map(i => `${i.id} ("${i.text}")`).join(', ')} with no task working on it. Start the work now. If it can't be built yet (it waits on another team, or on something only the owner can do), tell the owner in the Inbox now with options: wait, a cheaper partial step, or move it to the next round so they can review the rest (with their agreement: atelier checklist ${alias} move <C-n> --owner "<their words>"). Never wait silently. If they already have that question in their Inbox, just stop.`]);
   for (const n of asks.forLead(alias)) items.push([`note:${n.id}:${n.thread.length}`, `the owner wrote to you (${n.id}): "${n.body.slice(0, 160)}". Act on it, then answer with atelier ask ${alias} reply ${n.id} "..."`]);
+  if (hold) items = [];
+  if (talk.length) items.unshift([`chat:${talk.at(-1).id}`, chat.forLead(alias, talk)]);
   if (!items.length) return;
   const stateFile = path.join(leadState(alias), 'lead-continue.json');
   let st = {}; try { st = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* first time */ }
@@ -2087,7 +2190,9 @@ async function leadStopHook(alias) {
   for (const [k] of fresh) told[k] = now;
   for (const k of Object.keys(told)) if (now - told[k] > 24 * 3600_000) delete told[k];
   fs.writeFileSync(stateFile, JSON.stringify({ told }));
-  console.log(JSON.stringify({ decision: 'block', reason: `Before going idle, these are waiting on you (today's spend $${day.spent} of $${day.limit}):\n- ${fresh.map(([, t]) => t).join('\n- ')}\nHandle each, or note in LEDGER.md why it waits, then stop. You won't be asked about these again for 12 hours; your watch wakes you for anything new.` }));
+  const withTalk = fresh.some(([k]) => k.startsWith('chat:'));
+  if (withTalk) chat.markHanded(leadState(alias), talk);
+  console.log(JSON.stringify({ decision: 'block', reason: wholeTalk(alias, withTalk ? talk : [], `Before going idle, these are waiting on you (today's spend $${day.spent} of $${day.limit}):\n- ${fresh.map(([, t]) => t).join('\n- ')}\nHandle each, or note in LEDGER.md why it waits, then stop. You won't be asked about these again for 12 hours; your watch wakes you for anything new.`) }));
 }
 
 // The lead's last chat message, when it asks the owner to approve or choose something and no Inbox message
