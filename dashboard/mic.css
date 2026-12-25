@@ -19,12 +19,13 @@ textarea.has-mic { padding-right: 40px; }
 .mic:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 1px; }
 .mic .icon { width: 18px; height: 18px; }
 .mic .mic-off { display: none; }
-.mic.is-on { color: #fff; background: var(--needs, #c2372b); box-shadow: 0 0 0 calc(2px + var(--lvl) * 8px) color-mix(in srgb, var(--needs, #c2372b) 28%, transparent); transition: box-shadow 80ms linear; }
+/* Listening is something happening, so it wears the working colour. Red only ever means "needs you" (DESIGN, colour). */
+.mic.is-on { color: var(--surface); background: var(--active); box-shadow: 0 0 0 calc(2px + var(--lvl) * 8px) color-mix(in srgb, var(--active) 28%, transparent); transition: box-shadow 80ms linear; }
 .mic.is-on .mic-on { display: none; }
 .mic.is-on .mic-off { display: block; width: 14px; height: 14px; fill: currentColor; }
 .mic[data-state="warming"], .mic[data-state="finishing"] { animation: mic-wait 1s ease-in-out infinite alternate; }
 @keyframes mic-wait { to { opacity: .55; } }
-textarea.is-dictating { outline: 2px solid color-mix(in srgb, var(--needs, #c2372b) 55%, transparent); outline-offset: 1px; }
+textarea.is-dictating { outline: 2px solid color-mix(in srgb, var(--active) 55%, transparent); outline-offset: 1px; }
 textarea:disabled + .mic { display: none; }
 @media (max-width: 767px) { .mic { width: 36px; height: 36px; } textarea.has-mic { padding-right: 48px; } }
 /* Drawn at 36 so it sits inside a one-line box; a finger gets the full 44 (F-34). */

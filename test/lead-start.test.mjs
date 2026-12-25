@@ -22,7 +22,7 @@ const project = await import('../lib/project.mjs');
 const { isLeadProcess } = await import('../lib/tick.mjs');
 const { leadSettings } = await import('../lib/agentcli.mjs');
 
-// Stand-ins for other programs: each only stays alive.
+// Stand-ins for other programs: each only stays alive, well past the longest a start may take (180 s); `after` ends them.
 const running = [];
 const sleeper = (...args) => {
   const p = spawn(process.execPath, args, { stdio: 'ignore', windowsHide: true });
@@ -31,7 +31,7 @@ const sleeper = (...args) => {
 };
 const fakeCli = path.join(tmp, 'other', 'atelier.mjs');
 fs.mkdirSync(path.dirname(fakeCli), { recursive: true });
-fs.writeFileSync(fakeCli, 'setTimeout(() => {}, 120000);\n');
+fs.writeFileSync(fakeCli, 'setTimeout(() => {}, 600000);\n');
 after(async () => {
   await Promise.all(running.map(p => new Promise(done => { if (p.exitCode !== null || p.signalCode) return done(); p.once('exit', done); p.kill(); })));
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
@@ -54,15 +54,19 @@ fs.writeFileSync(stub, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stri
 function lead(pid) {
   fs.rmSync(seen, { force: true });
   fs.writeFileSync(path.join(home, 'projects', 'demo', 'lead.loop'), String(pid));
+  // A start takes 10 to 19 s with the PC at full load and has passed 60 s. The limit only stops a hang.
+  const t0 = Date.now();
   const r = spawnSync(process.execPath, [CLI, 'lead', 'demo'], {
-    env: { ...process.env, ATELIER_AGENT_CLONES: '1', ATELIER_LEAD_CLAUDE: stub }, windowsHide: true, encoding: 'utf8', timeout: 60_000,
+    env: { ...process.env, ATELIER_AGENT_CLONES: '1', ATELIER_LEAD_CLAUDE: stub }, windowsHide: true, encoding: 'utf8', timeout: 180_000,
   });
+  // A cut-off start has no exit status, so without this it reads only as "null !== 0".
+  assert.notEqual(r.error?.code, 'ETIMEDOUT', `\`atelier lead\` timed out after ${Math.round((Date.now() - t0) / 1000)} s and was cut off\n${r.stdout}${r.stderr}`);
   assert.equal(r.status, 0, r.stderr);
   return { out: r.stdout, launched: fs.existsSync(seen) ? fs.readFileSync(seen, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [] };
 }
 
 test('a saved number now belonging to another program does not stop the lead starting', () => {
-  const { out, launched } = lead(sleeper('-e', 'setTimeout(() => {}, 120000)').pid);
+  const { out, launched } = lead(sleeper('-e', 'setTimeout(() => {}, 600000)').pid);
   assert.doesNotMatch(out, /already running/);
   assert.equal(launched.length, 1, out);
   const args = launched[0];

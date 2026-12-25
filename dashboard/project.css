@@ -320,9 +320,6 @@
 .m-cmd { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--surface-sunken); font: var(--text-xs)/var(--leading-sm) var(--font-mono); color: var(--text-1, inherit); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* On a PC the page is the only scroll (owner, 23 Dec); the phone keeps the short box. */
 @media (max-width: 767px) { .m-cmd { max-height: 240px; overflow: auto; } }
-.m-reply { display: flex; gap: var(--space-2); align-items: flex-start; }
-.m-reply .field { flex: 1; min-width: 0; }
-.m-new textarea { width: 100%; }
 .m-thread .frames { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .m-thread .frame-img { max-height: 200px; overflow: hidden; }
 .m-thread .frame-img img { object-fit: cover; object-position: top; }

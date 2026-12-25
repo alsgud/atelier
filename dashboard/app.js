@@ -1,7 +1,7 @@
 // Atelier dashboard. Plain JS, no build step, hash routes:
 //   #/inbox[/<key>]  #/office  #/activity  #/projects  #/new  #/settings
 //   #/p/<project>/<tab>[/<doc>]   tabs: overview tasks criteria audits docs activity settings
-//   #/t/<task>
+//   #/t/<task>   #/see/<project>/<file>: a picture, video or page to look at beside the talk (talk.js)
 // The shell (sidebar ≥ 1280, 64 px rail 768–1279, top bar + tab bar < 768), the sign in page and the Inbox follow
 // atelier/design/screens2 (D6) and the Flow feel (design/feel/shared/inbox.js); the other screens are the old ones
 // inside the new shell until slices 2 and 3 rebuild them. Every count and money figure comes from the server's one
@@ -132,10 +132,19 @@ const ICON = {
   back: '<path d="M14.5 6 8.5 12l6 6"/>',
   mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+  // the talk with a lead (atelier/design/talk)
+  talk: '<path d="M5.5 18.5 4 21l3.6-1.6c1.3.6 2.8 1 4.4 1 4.7 0 8.5-3.4 8.5-7.7S16.7 5 12 5 3.5 8.4 3.5 12.7c0 2.2 1 4.2 2 5.8z"/>',
+  send: '<path d="M12 19V5.5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v13.5M6 13l6 6 6-6"/>',
+  wide: '<path d="M14 4.5h5.5V10M10 19.5H4.5V14M19.5 4.5 13.5 10.5M4.5 19.5l6-6"/>',
+  side: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14.5 4.5v15"/>',
 };
 document.body.insertAdjacentHTML('afterbegin', `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${Object.entries(ICON).map(([k, v]) =>
   `<symbol id="i-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${v}</symbol>`).join('')}</svg>`);
 const I = (name, cls = '') => `<svg class="icon ${cls}" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`;
+// The ways into the talk with a lead, drawn by talk.js (a page still draws where that file isn't loaded).
+const talkBtn = (...of) => (typeof Talk === 'undefined' ? '' : Talk.button(...of));
+const talkAbout = (...of) => (typeof Talk === 'undefined' ? '' : Talk.about(...of));
 const icon = (name, cls = '') => `<svg class="${cls}" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`;
 // Audio proof (voice projects): a player in a proof frame's box, captioned Clip 1, Clip 2… in the order given (F-18:
 // file names like t10_A.wav are the agent's, not the owner's). src is a view-port URL.
@@ -148,9 +157,9 @@ function askMedia(a, { hero = true } = {}) {
   const files = (a.files || []).filter(f => url(f));
   const cap = f => a.captions?.[f.name] || f.name.replace(/\.\w+$/, '').replace(/^[a-z0-9]{4}-/, '').replace(/[-_]+/g, ' ');
   const pics = files.filter(f => f.image || f.video), heard = files.filter(f => f.audio), other = files.filter(f => !f.image && !f.video && !f.audio);
-  const frame = f => `<a href="${esc(url(f))}" target="_blank" rel="noopener" class="frame${/(390|360|phone)/i.test(f.name) ? ' is-phone' : ''}" aria-label="${esc(cap(f))}, opens full size in a new tab">
+  const frame = f => `<a href="${esc(url(f))}" target="_blank" rel="noopener" class="frame${/(390|360|phone)/i.test(f.name) ? ' is-phone' : ''}" aria-label="${esc(cap(f))}, opens full size">
       <span class="frame-img">${f.video ? `<video src="${esc(url(f))}" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video><span class="play">${I('play')}Recording</span>` : `<img src="${esc(url(f))}" alt="" decoding="async" loading="lazy">`}</span>
-      <span class="frame-cap"><b>${esc(cap(f))}</b><span>Open ${I('external')}</span></span></a>`;
+      <span class="frame-cap"><b>${esc(cap(f))}</b><span>Open</span></span></a>`;
   // Pages, and the team's servers on this PC, open inside the item: trying something never needs a new browser tab.
   // A server an approval starts shows once it has run (its address from --link, or from what the run printed).
   const live = !a.run || a.run.state === 'done';
@@ -371,9 +380,12 @@ async function refresh(wait) {
       if (wait && busy()) return refreshSoon(); // the owner started typing while we waited
       state = s; failedAt = 0; lastOk = Date.now(); graceSaw(s);
       // A new version of the dashboard was installed: reload so the owner always sees the latest.
-      if (loadedVersion && state.version && state.version !== loadedVersion && !Inbox.pending()) return location.reload();
+      // (not while they write to a lead: that would drop the caret; the next refresh after it does).
+      const writing = typeof Talk !== 'undefined' && Talk.holds(document.activeElement);
+      if (loadedVersion && state.version && state.version !== loadedVersion && !Inbox.pending() && !writing) return location.reload();
       loadedVersion = loadedVersion || state.version;
       await route({ refreshing: true, wait });
+      if (typeof Talk !== 'undefined') Talk.resume();
     } catch (e) {
       if (e.message === 'signed out') throw e;
       failedAt = Date.now();
@@ -402,7 +414,7 @@ function counts() {
 // ---------- shell: sidebar, rail, top bar, tab bar ----------
 function place() {
   const [, kind, a] = (location.hash || '#/inbox').split('?')[0].split('/');
-  if (kind === 'p' && a) return decodeURIComponent(a);
+  if ((kind === 'p' || kind === 'see') && a) return decodeURIComponent(a);
   const sp = kind === 'settings' && new URLSearchParams(location.hash.split('?')[1] || '').get('p');
   if (sp) return sp; // one project's settings sit under that project in the sidebar (D6)
   return kind || 'inbox';
@@ -413,34 +425,6 @@ function place() {
 const lastAt = p => Math.max(0, ...[p.events?.[0]?.ts, ...(p.tasks || []).map(t => t.updated)].map(t => Date.parse(t) || 0));
 // Closed projects go last, wherever they still show.
 const byRecent = list => [...list].sort((a, b) => (+!!a.closed - +!!b.closed) || (+!!b.lead?.running - +!!a.lead?.running) || (lastAt(b) - lastAt(a)));
-
-// Writing to a lead without leaving Atelier (the Inbox's "Write to a lead"): it reaches the lead as an owner note,
-// wakes it, and its reply comes back to the Inbox. The dialog sits outside #view, so a live refresh never clears it.
-function writeLead(to) {
-  const P = byRecent((state?.projects || []).filter(p => !p.error && !p.closed));
-  if (!P.length) return;
-  let d = $('writeLead');
-  if (!d) { document.body.insertAdjacentHTML('beforeend', '<dialog id="writeLead" class="wl" aria-labelledby="wl-h"></dialog>'); d = $('writeLead'); }
-  const pick = P.some(p => p.alias === to) ? to : P[0].alias;
-  d.innerHTML = `<form method="dialog" class="wl-form"><h2 id="wl-h">Write to a lead</h2>
-    <div class="field"><label class="field-label" for="wl-to">To</label><select class="input" id="wl-to">${P.map(p => `<option value="${esc(p.alias)}"${p.alias === pick ? ' selected' : ''}>${esc(p.alias)}${p.lead?.running ? '' : ' (lead off: reads it when it starts)'}</option>`).join('')}</select></div>
-    <div class="field"><label class="field-label" for="wl-text">Message</label><textarea class="input" id="wl-text" rows="5" placeholder="An instruction, a correction, or a question"></textarea><span class="field-error" id="wl-err" hidden>${I('alert')}Write something first.</span></div>
-    <p class="wl-hint">The lead is woken straight away, and its reply comes to your Inbox.</p>
-    <div class="dock-row"><button class="btn btn-primary" value="send">Send</button><button class="btn btn-ghost" value="cancel">Cancel</button></div></form>`;
-  d.querySelector('form').addEventListener('submit', async e => {
-    if (e.submitter?.value !== 'send') return;
-    e.preventDefault();
-    const text = $('wl-text').value.trim(), project = $('wl-to').value;
-    if (!text) { $('wl-err').hidden = false; return $('wl-text').focus(); }
-    e.submitter.disabled = true;
-    try { await post({ action: 'lead-note', project, text }); d.close(); toast(`Sent to the ${project} lead`); refresh(); }
-    catch (err) { toast(/fetch|network/i.test(err.message) ? 'Couldn’t reach Atelier. Nothing was sent.' : err.message, { error: true }); }
-    e.submitter.disabled = false;
-  });
-  d.showModal();
-  $('wl-text').focus();
-}
-document.addEventListener('click', e => { const b = e.target.closest('[data-write-lead]'); if (b) { e.preventDefault(); writeLead(b.dataset.writeLead); } });
 
 function renderChrome() {
   const cur = place();
@@ -497,6 +481,7 @@ function renderChrome() {
     <a href="#/office"${tabIs('office')}>${I('office')}Office</a>
     <a href="#/projects"${tabIs('projects')}>${I('projects')}Projects</a>
     <a href="#/activity"${tabIs('activity')}>${I('activity')}Activity</a>`;
+  if (typeof Talk !== 'undefined') Talk.marks(); // new messages from leads, and the phone's Talk tab
   const title = { inbox: 'Inbox', office: 'Office', activity: 'Activity', effectiveness: 'Effectiveness', projects: 'Projects', new: 'New project', settings: 'Settings', t: 'Task' }[cur] || cur;
   document.title = `${k && now.waiting ? `(${now.waiting}) ` : ''}${title} · Atelier`; // the waiting count in the browser tab, as today
 }
@@ -546,7 +531,7 @@ async function route({ refreshing = false, wait = false } = {}) {
   const [, kind, a, b, c] = (location.hash || '#/inbox').split('?')[0].split('/');
   const tab = tabOf(place());
   const prev = shownTab;
-  const moved = prev && prev !== tab && !refreshing;
+  const moved = prev && prev !== tab && !refreshing && kind !== 'see'; // a picture flies to its place; the page doesn't slide as well
   const screen = screenOf(location.hash), y0 = scrollY;
   const newScreen = !refreshing && shownScreen !== null && screen !== shownScreen;
   const wantY = newScreen ? (traverse && scrollAt.get(screen)) || 0 : null;
@@ -565,6 +550,7 @@ async function route({ refreshing = false, wait = false } = {}) {
       if (kind === 'p' && a && b === 'activity') { history.replaceState(null, '', `#/activity?p=${a}`); return await Activity.show(false); }
       if (kind === 'p' && a && b === 'settings') { history.replaceState(null, '', `#/settings?p=${a}`); renderChrome(); return Settings.show(); }
       if (kind === 'p' && a) return await Project.show(decodeURIComponent(a), b || 'overview', c ? decodeURIComponent(c) : c, refreshing, wait);
+      if (kind === 'see' && a && b) return await Talk.show(decodeURIComponent(a), decodeURIComponent(b), refreshing);
       if (kind === 't' && a) return await Task.show(decodeURIComponent(a), refreshing);
       if (kind === 'new') return New.show();
       if (kind === 'projects') return Projects.show();
@@ -691,9 +677,9 @@ const Inbox = (() => {
   const nums = ['no', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
   const viewUrl = (port, p) => port && p ? `${location.protocol}//${location.hostname}:${vport(port)}${p}` : '';
   const frame = (url, cap, cls = '', play = '') => url
-    ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="frame ${cls}" aria-label="${esc(cap)}, opens full size in a new tab">
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="frame ${cls}" aria-label="${esc(cap)}, opens full size">
         <span class="frame-img"><img src="${esc(url)}" alt="" decoding="async" loading="lazy" onerror="this.closest('.frame').classList.add('is-broken');this.parentNode.innerHTML='Couldn’t load this picture. Open it instead'">${play ? `<span class="play">${I('play')}${esc(play)}</span>` : ''}</span>
-        <span class="frame-cap"><b>${esc(cap)}</b><span>Open ${I('external')}</span></span></a>` : '';
+        <span class="frame-cap"><b>${esc(cap)}</b><span>Open</span></span></a>` : '';
   const quote = (text, who) => `<blockquote class="quote" style="margin:0">${text}${who ? `<footer>${who}</footer>` : ''}</blockquote>`;
   const para = s => String(s || '').split(/\n\s*\n/)[0];
   // The thing itself, inline (AC-15, F-8): a document through md(), folded to about 8 lines with Show all when longer.
@@ -817,7 +803,7 @@ const Inbox = (() => {
           // the proof's first plain sentence leads; the agent's own notes (commands, ports, paths) wait under Details (F-18)
           body: () => `<p class="lede">${(s => s ? `Shown working: ${esc(s)} ` : pr?.notes ? 'The team showed it working; its notes are below. ' : '')(planLede(pr?.notes, true))}Try it yourself, then say whether it holds.</p>
             ${pr?.notes ? `<details class="details"><summary>${I('chevron-down')}How it was shown</summary><div class="details-body">${md(pr.notes)}</div></details>` : ''}
-            ${pics.length ? `<div class="frames is-hero">${pics.slice(0, 3).map((f, i) => f.video ? `<a href="${esc(f.url)}" target="_blank" rel="noopener" class="frame" aria-label="Recording ${esc(f.name)}, opens in a new tab"><span class="frame-img"><video src="${esc(f.url)}" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video><span class="play">${I('play')}Recording</span></span><span class="frame-cap"><b>Recording</b><span>Open ${I('external')}</span></span></a>` : frame(f.url, f.name.replace(/\.\w+$/, '').replace(/[-_]+/g, ' '), /(390|360|phone)/i.test(f.name) && i ? 'is-phone' : '')).join('')}</div>` : ''}
+            ${pics.length ? `<div class="frames is-hero">${pics.slice(0, 3).map((f, i) => f.video ? `<a href="${esc(f.url)}" target="_blank" rel="noopener" class="frame" aria-label="Recording ${esc(f.name)}, opens full size"><span class="frame-img"><video src="${esc(f.url)}" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video><span class="play">${I('play')}Recording</span></span><span class="frame-cap"><b>Recording</b><span>Open</span></span></a>` : frame(f.url, f.name.replace(/\.\w+$/, '').replace(/[-_]+/g, ' '), /(390|360|phone)/i.test(f.name) && i ? 'is-phone' : '')).join('')}</div>` : ''}
             ${sounds(heard, f => f.url)}
             ${pr ? `<div class="links"><a href="#/t/${encodeURIComponent(pr.task)}">${I('log')}Open the task</a></div>` : ''}`,
           dock: { note: 'If you reject it, say what’s wrong', rejectNeedsNote: true, primaryNoNote: true, required: 'Say what’s wrong so the team can fix it.', primary: 'Accept', secondary: 'Reject',
@@ -1127,6 +1113,12 @@ const Inbox = (() => {
       ${W.length ? `<div class="queue-group"><div class="queue-head"${g('h-work')}><span>Working now</span><span class="n">${C.working}</span></div>${W.map(a => agent(a, true)).join('')}</div>` : ''}
     </aside>`;
   }
+  // What "Talk about this" puts in your message to the lead: the item, the task it is about, or the document.
+  const talkOf = q => (q.kind === 'ask' ? ['ask', q.ask.id, q.title] : q.kind === 'question' || q.kind === 'plan' ? ['task', q.id, q.taskTitle || q.title]
+    : /^gate/.test(q.kind) && q.phase && q.phase !== 'build' ? ['doc', q.phase === 'contracts' ? 'atelier/contracts' : `atelier/${q.phase.toUpperCase()}.md`]
+    : /^charter/.test(q.kind) ? ['doc', 'atelier/CHARTER.md'] : null);
+  // It sits with the item's title, not in the dock: the dock is for deciding, and on a phone its buttons need the room.
+  const talkItem = x => { const of = talkOf(x.q); return of ? talkAbout(x.project, of[0], of[1], of[2] || '', 'btn-ghost btn-sm') : ''; };
   function dock(x) {
     const d = x.dock, st = S.dock, alt = S.which === 'secondary';
     if (S.ghost && x.id === S.ghost.id) return `<div class="dock is-sent" role="status"${vt('dock')}><div class="dock-row"><span class="dock-msg is-done"><span class="tick">${I('check')}</span>You decided this on another device.</span></div></div>`;
@@ -1158,7 +1150,7 @@ const Inbox = (() => {
       <span class="hint"><span class="kbd">J</span><span class="kbd">K</span> to move</span></div>` : '';
     const summary = !state ? '' : n ? `${n} waiting${u ? ` · <span class="is-needs">${u} need${u === 1 ? 's' : ''} you now</span>` : ''}` : 'Nothing waiting';
     const to = L.find(x => x.id === S.open)?.project || '';
-    return `<header class="page-head"${vt('head')}><h1>Inbox</h1><span class="summary num">${summary}</span>${pager}${liveLine()}<button type="button" class="btn btn-secondary btn-sm wl-open" data-write-lead="${esc(to)}">${I('plus')}Write to a lead</button></header>`;
+    return `<header class="page-head"${vt('head')}><h1>Inbox</h1><span class="summary num">${summary}</span>${pager}${liveLine()}${talkBtn(to, true)}</header>`;
   }
   function draw() {
     if (!state) { return `<header class="page-head"><h1>Inbox</h1>${liveLine()}</header><div class="hf-body">${loadError('The Inbox')}<aside class="faint" style="font-size:var(--text-sm)">The list comes back when the Inbox loads.</aside></div>`; }
@@ -1185,6 +1177,7 @@ const Inbox = (() => {
           ${(T => `<p class="typebar is-${typeOf(x.q)}"><b class="typebar-word">${esc(T.word)}</b><span class="typebar-do">${esc(x.todo || T.todo)}</span></p>`)(ITEM_TYPE[typeOf(x.q)])}
           <div class="eyebrow">${x.needs ? `<span class="is-needs"><span class="dot dot-needs"></span>Needs you now</span>` : ''}<span class="grp">${x.needs ? '<span class="sep">·</span>' : ''}<span class="kind">${esc(x.kind)}</span></span>${x.ageLong ? `<span class="grp"><span class="sep">·</span><span>${esc(x.ageLong)}</span></span>` : ''}</div>
           <h2 class="title-display" id="ttl" tabindex="-1"${t ? vt(t, 'title') : ''}>${esc(x.title)}</h2>
+          ${talkItem(x)}
         </div>
         <div class="focus-body"${vt('ib')}>${x.body()}</div>
         ${dock(x)}
@@ -2582,7 +2575,7 @@ const Activity = (() => {
       <label class="sr-only" for="a-proj">Project</label>
       <span class="act-select"><select class="input" id="a-proj">${options()}</select>${I('chevron-down')}</span>
       <button class="btn btn-secondary act-only" type="button" aria-pressed="${f.only}" data-act-only><span class="dot" aria-hidden="true"></span>Only problems</button><a class="btn btn-ghost act-eff" href="#/effectiveness${f.p ? `?p=${encodeURIComponent(f.p)}` : ''}">${I('outcome')}How well it’s working</a></div>`;
-  const head = d => `${f.p ? `<a class="back" href="#/p/${encodeURIComponent(f.p)}/overview">${I('chevron-left')}<span>${esc(f.p)}</span></a>` : ''}<h1>Activity</h1>${d ? `<span class="hf-sum num" data-act-sum aria-live="polite">${summary(d)}</span>` : ''}<span class="end">${liveLine()}</span>`;
+  const head = d => `${f.p ? `<a class="back" href="#/p/${encodeURIComponent(f.p)}/overview">${I('chevron-left')}<span>${esc(f.p)}</span></a>` : ''}<h1>Activity</h1>${d ? `<span class="hf-sum num" data-act-sum aria-live="polite">${summary(d)}</span>` : ''}<span class="end"><span data-act-live>${liveLine()}</span>${talkBtn(f.p)}</span>`;
   const frame = (h, body) => `<div class="scr acts"><header class="hf-head" data-act-head>${h}</header><div class="hf-body">${body}</div></div>`;
   const firstRun = () => `<div class="hf-empty"><h2>Nothing has happened yet.</h2><p>Once a project starts, everything its team does shows up here, newest first: steps, proof, checks, reviews and what you decided.</p><a class="btn btn-primary" href="#/new">${I('plus')}New project</a></div>`;
 
@@ -2606,7 +2599,7 @@ const Activity = (() => {
       if (h.dataset.html !== hh) {
         // Same project as drawn, so the same back link: only the summary (ticking when it changes) and the live line move.
         const s = h.querySelector('[data-act-sum]'), nowSum = summary(d);
-        if (s && h.dataset.p === f.p) { if (s.textContent !== nowSum) { s.textContent = nowSum; tick(s); } h.querySelector('.end').innerHTML = liveLine(); }
+        if (s && h.dataset.p === f.p) { if (s.textContent !== nowSum) { s.textContent = nowSum; tick(s); } h.querySelector('[data-act-live]').innerHTML = liveLine(); }
         else h.innerHTML = hh;
         h.dataset.html = hh; h.dataset.p = f.p;
       }
@@ -3072,7 +3065,7 @@ const Settings = (() => {
   const dialog = a => `<dialog class="p-dialog" id="s-stop" aria-labelledby="sstop-t" aria-describedby="sstop-d"><h2 id="sstop-t">Stop the lead for ${esc(a)}?</h2>
       <p id="sstop-d">Nothing new starts until you start it again. Running tasks finish the try they are on.</p>
       <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Keep it running</button><button class="btn btn-danger" type="button" value="go">Stop the lead</button></div></dialog>`;
-  const head = a => `<header class="hf-head" data-r="head">${a ? `<a class="back" href="#/p/${encodeURIComponent(a)}/overview">${I('chevron-left')}<span>${esc(a)}</span></a>` : ''}<h1>Settings</h1><span class="hf-sum">${a ? `${esc(a)} only` : 'For every project'}</span><span class="end">${liveLine()}</span></header>`;
+  const head = a => `<header class="hf-head" data-r="head">${a ? `<a class="back" href="#/p/${encodeURIComponent(a)}/overview">${I('chevron-left')}<span>${esc(a)}</span></a>` : ''}<h1>Settings</h1><span class="hf-sum">${a ? `${esc(a)} only` : 'For every project'}</span><span class="end">${liveLine()}${talkBtn(a)}</span></header>`;
 
   function show() {
     const a = q().get('p') || '';
@@ -3372,7 +3365,7 @@ const Project = (() => {
     if (top && S.waiting) return [S.needsNow ? (S.needsNow === 1 ? 'Something here needs you now.' : `${S.needsNow} things here need you now.`) : S.waiting === 1 ? 'One decision waits for you.' : `${S.waiting} decisions wait for you.`,
       `First: ${Inbox.describe(top).title.replace(/([^.?!…])$/, '$1.')} The team keeps going on anything that doesn’t depend on it.`, [S.waiting === 1 ? 'Open it in the Inbox' : 'Open the first in the Inbox', `#/inbox/${encodeURIComponent(top.key)}`]];
     if (!S.lead) return S.working ? ['The lead is off; the work already started carries on.', 'Nothing new starts until you start the lead again.', null]
-      : ['The lead is off, so nothing new starts.', `Start it with the button above, then talk to “${a} lead” in the Claude app.`, null];
+      : ['The lead is off, so nothing new starts.', 'Start it with the button above, then talk with it right here.', null];
     if (!p.charter && p.phase === 'brief') return ['The lead is reading your description.', 'It drafts a charter next. You approve it in the Inbox; nothing else to do now.', null];
     const PH = { brief: 'The lead is shaping the brief.', spec: 'The spec is being written.', design: 'The design is being drawn.', contracts: 'The contracts are being drafted.' };
     if (PH[p.phase]) return [PH[p.phase], 'It comes to your Inbox for your OK when it is ready.', null];
@@ -3392,7 +3385,7 @@ const Project = (() => {
     if (S.paced) return ['The team is waiting for your plan window.', `${S.paced === 1 ? 'Its task carries' : `${S.paced} tasks carry`} on by ${S.paced === 1 ? 'itself' : 'themselves'} when the window has room. Nothing needs you right now.`, null];
     if (queued) return ['Work is queued.', `${queued} task${queued === 1 ? '' : 's'} start${queued === 1 ? 's' : ''} as soon as a teammate is free.`, null];
     if (S.tasks?.paused) return ['Work is paused.', `${S.tasks.paused === 1 ? 'One task is' : `${S.tasks.paused} tasks are`} paused. The lead decides what happens next.`, null];
-    if (p.tasks.length) return ['All current work is finished.', `Tell the lead what’s next: talk to “${a} lead” in the Claude app.`, null];
+    if (p.tasks.length) return ['All current work is finished.', 'Tell the lead what’s next, right here.', null];
     return ['The lead is planning the build.', 'Task plans come to your Inbox for your OK.', null];
   }
 
@@ -3564,7 +3557,7 @@ const Project = (() => {
   }
 
   // ── Audits: the running audit, when the next one starts, the findings by who has them, past audits ──
-  // ── Messages: everything between the owner and the lead (lib/asks.mjs), newest first, with a box to write to it ──
+  // ── Messages: everything between the owner and the lead (lib/asks.mjs), newest first. Writing to it is the talk's (talk.js) ──
   const ASK_STATE = { open: 'Waiting for you', unread: 'New', answered: 'Answered', seen: 'Read', withdrawn: 'Withdrawn by the lead', 'for-lead': 'Waiting for the lead', replied: 'The lead replied' };
   function messagesTab(p) {
     const a = esc(p.alias), list = p.asks || [];
@@ -3576,13 +3569,11 @@ const Project = (() => {
       <div class="details-body">
         ${m.from === 'owner' ? line({ from: 'owner', at: m.at, text: m.body }) : `${m.body ? md(m.body) : ''}${askMedia(m, { hero: false })}${m.options?.length ? `<p class="p-quiet">Options: ${m.options.map(esc).join(' · ')}${m.recommend ? ` (the lead suggested ${esc(m.recommend)})` : ''}</p>` : ''}${askRun(m)}`}
         ${(m.thread || []).map(line).join('')}
-        ${waiting ? `<p class="p-quiet"><a class="link" href="#/inbox/${encodeURIComponent(`ask:${p.alias}:${m.id}`)}">Answer it in the Inbox</a></p>` : m.status === 'withdrawn' ? '' : `<form class="m-reply" data-pa-form="lead-note" data-re="${esc(m.id)}"><div class="field"><label class="sr-only" for="mr-${esc(m.id)}">Reply to the lead</label><textarea class="input" id="mr-${esc(m.id)}" rows="1" placeholder="Reply to the lead"></textarea></div><button class="btn btn-secondary" type="submit">Reply</button></form>`}
+        ${waiting ? `<p class="p-quiet"><a class="link" href="#/inbox/${encodeURIComponent(`ask:${p.alias}:${m.id}`)}">Answer it in the Inbox</a></p>` : m.status === 'withdrawn' ? '' : `<p>${talkAbout(p.alias, 'ask', m.id, m.title)}</p>`}
       </div></details>`;
     };
     const compose = `<section class="p-sec"><h2 class="p-h">Messages</h2>
-      <p class="p-quiet">The lead brings you approvals, questions, requests for feedback and updates here, with pictures attached, instead of in the chat. Anything waiting for you is also in your Inbox. Write to the lead here; it’s woken straight away.</p>
-      <form class="m-new" data-pa-form="lead-note"><div class="field"><label class="field-label" for="m-new">Write to the ${a} lead</label><textarea class="input" id="m-new" rows="3" placeholder="An instruction, a correction, or a question"></textarea></div>
-        <div class="p-act"><button class="btn btn-primary" type="submit">Send to the lead</button>${p.lead?.running ? '' : '<span class="p-quiet">The lead is off; it reads this when it starts.</span>'}</div></form></section>`;
+      <p class="p-quiet">What the lead brought you to decide, answer or see, with your replies. Anything still waiting is also in your Inbox. To ask or tell the ${a} lead something, use Talk.</p></section>`;
     if (!list.length) return compose + '<p class="p-empty"><b>Nothing yet</b><span>When the lead needs you, or has something to show you, it appears here and in your Inbox.</span></p>';
     const waiting = list.filter(m => ['open', 'unread', 'for-lead'].includes(m.status)), rest = list.filter(m => !waiting.includes(m));
     return compose + (waiting.length ? `<section class="p-sec"><h3 class="p-h3">Open <span class="n">${waiting.length}</span></h3><div class="p-docs">${waiting.map(fold).join('')}</div></section>` : '')
@@ -3627,7 +3618,10 @@ const Project = (() => {
   const lazy = new Map(); // fold key → body html, made when the fold opens
   function docsTab(p, sub) {
     const a = esc(p.alias);
-    const doc = (key, t, s, body, { red = false, big = false } = {}) => {
+    const FILE = { charter: 'CHARTER.md', rulings: 'RULINGS.md', brief: 'BRIEF.md', spec: 'SPEC.md', design: 'DESIGN.md', contracts: 'contracts', plan: 'PLAN.md', ledger: 'LEDGER.md' };
+    const doc = (key, t, s, inner, { red = false, big = false } = {}) => {
+      const about = FILE[key] && !p.closed ? `<div class="d-talk">${talkAbout(p.alias, 'doc', `atelier/${FILE[key]}`)}</div>` : '';
+      const body = typeof inner === 'function' ? () => about + inner() : about + inner;
       if (big) lazy.set(`doc-${key}`, body);
       const open = sub === key;
       return `<details class="details p-doc" data-doc="${key}" data-key="doc-${key}"${open ? ' open' : ''}><summary><span class="t"><b>${t}</b><span class="s${red ? ' is-needs' : ''}">${s}</span></span>${I('chevron-down')}</summary><div class="details-body"${big ? ' data-lazy' : ''}>${big && !open ? '' : typeof body === 'function' ? body() : body}</div></details>`;
@@ -3681,7 +3675,7 @@ const Project = (() => {
          <div class="p-menu"><button class="btn btn-secondary" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lead-menu" data-pa="menu">Lead${I('chevron-down')}</button>
            <div class="p-pop" id="lead-menu" hidden><button type="button" data-pa="restart">${I('refresh')}<span>Restart the lead<small>It picks up where it left off</small></span></button><button type="button" data-pa="stop">${I('x')}<span>Stop the lead…<small>Running tasks finish first</small></span></button></div></div>`
       : `<span class="p-lead is-off">${dot('', 'Lead off')}<span>Lead off</span></span><button class="btn btn-secondary" type="button" data-pa="start">${I('play')}Start the lead</button>`;
-    return `<header class="hf-head" data-r="head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${a}</h1>${gh}${lead}<span class="end">${liveLine()}</span></header>`;
+    return `<header class="hf-head" data-r="head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${a}</h1>${gh}${lead}<span class="end">${liveLine()}${talkBtn(p.alias)}</span></header>`;
   };
   const tabs = (a, tab, S) => `<nav class="tabs p-tabs" aria-label="${esc(a)}" data-r="tabs">${[
     ['overview', 'Overview'], ['messages', 'Messages', S?.asksOpen || ''], ['tasks', 'Tasks', S?.tasksOpen || ''], ['outcomes', 'Outcomes', S?.outcomes?.of ? `${S.outcomes.met}/${S.outcomes.of}` : ''], ['audits', 'Audits', S?.findingsOpen || ''], ['docs', 'Docs'], ['activity', 'Activity'], ['settings', 'Settings'],
@@ -3729,7 +3723,7 @@ const Project = (() => {
   // Before the first read: Now, facts and two sections as skeletons, counts hidden (States).
   function loading(a, tab) {
     const sk = (w, h) => `<span class="skeleton" style="width:${w};height:${h}px"></span>`;
-    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}</span></header>${tabs(a, tab, null)}
+    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}
       <div class="hf-body"><div class="p-grid" aria-busy="true" aria-label="Loading ${esc(a)}">
         <section class="p-now">${sk('48px', 12)}${sk('70%', 28)}${sk('90%', 16)}${sk('100%', 28)}</section>
         <aside class="p-facts"><div class="p-facts-in p-skel">${sk('100%', 120)}${sk('100%', 72)}</div></aside>
@@ -3737,7 +3731,7 @@ const Project = (() => {
     pageKey = '';
   }
   function error(a, tab) {
-    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}</span></header>${tabs(a, tab, null)}<div class="hf-body">${loadError(`The ${a} page`)}</div></div>`;
+    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}<div class="hf-body">${loadError(`The ${a} page`)}</div></div>`;
     pageKey = '';
   }
   // The server doesn't know this project (404): say so with a way back, and don't retry (Settings' unknown project).
@@ -3821,8 +3815,8 @@ const Project = (() => {
     if (!v) return;
     const body = f.dataset.paForm === 'charter-save' ? { action: 'charter-save', project: a, text: ta.value }
       : f.dataset.paForm === 'charter-approve' ? { action: 'charter-approve', project: a, quote: v }
-      : f.dataset.paForm === 'lead-note' ? { action: 'lead-note', project: a, text: v, re: f.dataset.re || '' } : { action: 'ruling', project: a, text: v };
-    const done = { 'charter-save': 'Saved the charter', 'charter-approve': `Approved the charter for ${a}`, ruling: `Added the ruling for ${a}`, 'lead-note': `Sent to the ${a} lead` }[f.dataset.paForm];
+      : { action: 'ruling', project: a, text: v };
+    const done = { 'charter-save': 'Saved the charter', 'charter-approve': `Approved the charter for ${a}`, ruling: `Added the ruling for ${a}` }[f.dataset.paForm];
     ta.blur();
     // Approving with unsaved charter text (the lead's draft, or the owner's edits) saves it first, then approves: the
     // same two actions, in order (F-2).
@@ -3846,7 +3840,7 @@ const Project = (() => {
 // proof, review and history. Agent text goes through esc() or md(); pictures and recordings come from the view port.
 const Task = (() => {
   const seen = new Map(); // task id → the last read, so switching to the page paints at once
-  let parts = new Map(), pageId = '', shots = [];
+  let parts = new Map(), pageId = '', shots = [], shotsOf = null; // the pictures in the viewer, and the task they prove
   const lazy = new Map(); // fold key → body, made when the fold opens (the brief and notes can be long)
   const dot = (k, word) => Office.dotOf(k, word);
   const viewAt = (port, u) => port && u ? `${location.protocol}//${location.hostname}:${vport(port)}${u}` : '';
@@ -3926,7 +3920,7 @@ const Task = (() => {
   // first recording second, because it shows the most.
   function media(ev) {
     const cap = name => cap1(name.replace(/\.\w+$/, '').replace(/[-_]+/g, ' '));
-    const list = (ev?.files || []).filter(f => (f.image || f.video) && f.url).map(f => ({ src: viewAt(ev.viewPort, f.url), cap: cap(f.name), kind: f.video ? 'rec' : /(^|[-_])(360|390|phone)([-_.]|$)/i.test(f.name) ? 'phone' : 'shot' }));
+    const list = (ev?.files || []).filter(f => (f.image || f.video) && f.url).map(f => ({ src: viewAt(ev.viewPort, f.url), name: f.name, cap: cap(f.name), kind: f.video ? 'rec' : /(^|[-_])(360|390|phone)([-_.]|$)/i.test(f.name) ? 'phone' : 'shot' }));
     const pic = list.findIndex(x => x.kind !== 'rec');
     if (pic > 0) list.unshift(...list.splice(pic, 1));
     const r = list.findIndex(x => x.kind === 'rec');
@@ -3937,7 +3931,7 @@ const Task = (() => {
   // ── Head: back to the project, the title, its status, and the one task action (R20) ──
   const statusChip = v => `<span class="p-lead t-status" data-k="${v.k}">${dot(v.k, v.word)}<span>${esc(v.word)}</span></span>`;
   const back = a => `<a class="back" href="${a ? `#/p/${encodeURIComponent(a)}/overview` : '#/projects'}">${I('chevron-left')}<span>${esc(a || 'Projects')}</span></a>`;
-  const head = v => `<header class="hf-head" data-r="head">${back(v.a)}<h1>${esc(v.title)}</h1>${statusChip(v)}${v.stop ? `<button class="btn btn-secondary" type="button" data-ta="stop">${v.stop.endsWith('…') ? I('x') : ''}${v.stop}</button>` : ''}<span class="end">${liveLine()}</span></header>`;
+  const head = v => `<header class="hf-head" data-r="head">${back(v.a)}<h1>${esc(v.title)}</h1>${statusChip(v)}${v.stop ? `<button class="btn btn-secondary" type="button" data-ta="stop">${v.stop.endsWith('…') ? I('x') : ''}${v.stop}</button>` : ''}<span class="end">${liveLine()}${v.a ? talkAbout(v.a, 'task', v.t.id, v.title, 'btn-ghost btn-sm') + talkBtn(v.a) : ''}</span></header>`;
 
   // ── Now (R17): the latest step is the headline; why and what next; last active or the stuck signal; the stage ──
   const pulse = v => {
@@ -4080,6 +4074,7 @@ const Task = (() => {
       <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Keep it running</button><button class="btn btn-danger" type="button" value="go">Stop the task</button></div></dialog>
     <dialog class="t-lb" id="t-lb" aria-labelledby="lb-cap">
       <div class="t-lb-bar"><span id="lb-cap" class="t-lb-cap"></span><span class="t-lb-n num" data-n></span>
+        <span data-lb-talk></span>
         <a class="btn btn-ghost btn-sm" href="#" target="_blank" rel="noopener" data-full>${I('external')}Full size</a>
         <button class="btn btn-ghost btn-icon" type="button" data-ta="lb-close" aria-label="Close" autofocus>${I('x')}</button></div>
       <figure class="t-lb-fig"><span class="t-lb-media"></span></figure>
@@ -4090,7 +4085,7 @@ const Task = (() => {
   function draw(t) {
     const v = view(t);
     const regions = [['head', head(v)], ['now', now(v)], ['facts', facts(v)], ['ask', ask(v)], ['proof', proof(v)], ['steps', steps(v)], ['review', review(v)], ['folds', folds(v)]];
-    shots = v.shots;
+    shots = v.shots; shotsOf = v;
     const box = $('view'), root = box.querySelector(':scope > .task');
     const cls = `p-grid t-grid${failedAt ? ' is-stale' : ''}${v.dock ? ' has-dock' : ''}`;
     if (root && root.dataset.id === v.id) {
@@ -4233,6 +4228,9 @@ const Task = (() => {
     lb.querySelector('.t-lb-media').innerHTML = x.kind === 'rec' ? `<video src="${esc(x.src)}" controls playsinline preload="metadata" aria-label="${esc(x.cap)}"></video>` : `<img src="${esc(x.src)}" alt="${esc(x.cap)}">`;
     lb.querySelector('[data-full]').href = x.src;
     lb.querySelector('.t-lb-cap').textContent = x.cap;
+    const talk = lb.querySelector('[data-lb-talk]');
+    talk.innerHTML = shotsOf?.a ? talkAbout(shotsOf.a, 'picture', `${shotsOf.id}/${x.name}`, x.cap, 'btn-ghost btn-sm') : '';
+    if (talk.firstElementChild) talk.firstElementChild.dataset.src = x.src; // talk.js learns where the picture is
     lb.querySelector('[data-n]').textContent = `${at + 1} of ${shots.length}`;
     lb.classList.toggle('is-phone', x.kind === 'phone');
     lb.querySelectorAll('[data-ta="lb-prev"],[data-ta="lb-next"]').forEach(b => { b.hidden = shots.length < 2; });
@@ -4275,7 +4273,7 @@ const Task = (() => {
   document.addEventListener('keydown', e => {
     if ($('t-lb')?.open && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); showShot(at + (e.key === 'ArrowLeft' ? -1 : 1)); }
   });
-  document.addEventListener('close', e => { if (e.target.id === 't-lb') { e.target.querySelector('video')?.pause(); opener?.focus(); } }, true);
+  document.addEventListener('close', e => { if (e.target.id === 't-lb') { e.target.querySelector('video')?.pause(); if (typeof Talk === 'undefined' || !Talk.holds(document.activeElement)) opener?.focus(); } }, true);
   document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('.task details[open]')) fillLazy(d.parentElement); }, true);
   // A recording's pill shows its length once the browser knows it.
   document.addEventListener('loadedmetadata', e => {
@@ -4436,6 +4434,7 @@ const Keys = (() => {
     for (const p of (state?.projects || []).filter(p => !p.error)) {
       const a = p.alias, h = `#/p/${encodeURIComponent(a)}`;
       out.push({ g: 1, t: a, href: `${h}/overview`, ic: 'projects', sub: `${cap1(p.phase || '')} · Lead ${p.lead?.running ? 'on' : 'off'}`, find: '', top: true });
+      if (!p.closed && typeof Talk !== 'undefined') out.push({ g: 1, t: `${a} · Talk with the lead`, href: `${h}/overview`, run: () => Talk.open(a), ic: 'talk', find: 'message chat write' });
       for (const [k, t, w] of TABS.slice(1)) out.push({ g: 1, t: `${a} · ${t}`, href: `${h}/${k}`, ic: 'projects', find: w || '' });
       out.push({ g: 1, t: `${a} · Activity`, href: `#/activity?p=${encodeURIComponent(a)}`, ic: 'activity', find: 'events' });
       for (const t of p.tasks || []) {
@@ -4493,6 +4492,7 @@ const Keys = (() => {
   function go(x) {
     back = null;
     $('k-pal').close();
+    if (x.run) return x.run();
     if (location.hash !== x.href) location.hash = x.href;
     if (!x.sec) return $('view')?.focus({ preventScroll: true });
     // A settings section: wait for the page to draw (it draws from the overview, so within a frame or two), then use its own nav.
@@ -4511,6 +4511,7 @@ const Keys = (() => {
     <dialog class="p-dialog k-keys" id="k-keys" aria-labelledby="k-keys-t"><h2 id="k-keys-t">Keys</h2>
       <dl class="k-dl">
         <dt><span class="kbd">Ctrl</span><span class="kbd">K</span></dt><dd>Go anywhere: a project, task, document or setting (⌘ K on a Mac)</dd>
+        <dt><span class="kbd">T</span></dt><dd>Talk with the lead of the project you’re looking at, or close the talk</dd>
         <dt><span class="kbd">J</span> <span class="kbd">K</span></dt><dd>Next and previous item in the Inbox</dd>
         <dt><span class="kbd">Enter</span></dt><dd>Open the selected row; in the Inbox, move to the dock</dd>
         <dt><span class="kbd">Ctrl</span><span class="kbd">Enter</span></dt><dd>Send the dock’s main action (with your note)</dd>
@@ -4948,6 +4949,7 @@ document.addEventListener('click', async e => {
 // The owner is typing or reading an open fold: don't redraw under them.
 function busy() {
   const el = document.activeElement;
+  if (el?.closest?.('#tk')) return false; // the talk isn't part of the page: writing there never stops the news
   return (el && ['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName)) || !!document.querySelector('.legacy details[open]:not([data-auto])');
 }
 
@@ -4963,4 +4965,4 @@ document.addEventListener('visibilitychange', () => { refreshSoon.tries = 0; if 
 
 // Signed out: the server marks the page, so the sign in screen shows without a failed read in the console.
 if (document.body.hasAttribute('data-signed-out')) renderLogin();
-else { renderLoading(); refresh().catch(() => {}); }
+else { if (typeof Talk !== 'undefined') Talk.start(); renderLoading(); refresh().catch(() => {}); }

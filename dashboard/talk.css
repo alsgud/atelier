@@ -1,0 +1,335 @@
+/* Talking with a project's lead (C-49): the conversation (tk-*) and looking at something (vw-*), lifted from the
+   approved design (atelier/design/talk/talk.css part 1; the hand-off is its README). Built only from tokens.css roles
+   and components.css parts. How it sits on the page is one attribute, set by talk.js on .hf:
+     data-talk="panel"   a second sheet beside the page
+     data-talk="full"    the leads on the left, the conversation down the middle
+     data-talk="screen"  a full screen over everything: a phone, also one held sideways (wider than 768, so a width
+                         query alone would give it the sheet) */
+:root { --tk-w: 400px; --tk-hit: 36px; --tk-font: var(--text-base); --tk-lead: var(--leading-base); --tk-pad: var(--space-4); }
+
+.tk { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); position: relative; }
+.tk[hidden] { display: none; }
+.tk :is(h2, p) { margin: 0; }
+
+/* The lead's window: the N1 arch, small. Its light says what the lead is doing, the same way on every screen. */
+.tk-win { flex: none; display: block; width: 18px; height: 22px; color: var(--text-3); overflow: visible; }
+.tk-win .glass { fill: transparent; }
+.tk-win .bars { stroke: currentColor; }
+.tk-win[data-s="idle"] { color: var(--text-2); }
+.tk-win[data-s="reading"], .tk-win[data-s="working"] { color: var(--active); }
+.tk-win[data-s="reading"] .glass, .tk-win[data-s="working"] .glass { fill: var(--active); opacity: .38; }
+.tk-win[data-s="working"] .glass { animation: tk-breathe var(--dur-pulse) var(--ease-in-out) infinite alternate; }
+.tk-win[data-s="off"] { opacity: .7; }
+@keyframes tk-breathe { from { opacity: .22; } to { opacity: .6; } }
+[data-motion="reduce"] .tk-win .glass { animation: none !important; }
+
+/* Head */
+.tk-head { flex: none; display: flex; align-items: center; gap: var(--space-1); min-height: var(--size-topbar); padding: 0 var(--space-2); box-shadow: inset 0 calc(-1 * var(--border-width)) var(--border); }
+.tk .tk-who { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; min-height: 44px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; text-align: left; transition: background-color var(--dur-fast); }
+.tk .tk-who:hover, .tk .tk-who[aria-expanded="true"] { background: var(--surface-hover); }
+.tk-who .n { display: flex; align-items: center; gap: var(--space-1); font-weight: var(--weight-semibold); }
+.tk-who .n .icon { width: 14px; height: 14px; color: var(--text-3); }
+.tk-who .n span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Another lead has something new: the mark sits on the arrow that shows them, so it never reads as this lead’s state */
+.tk-who .n .sw { position: relative; display: inline-flex; overflow: visible; }
+.tk-who .sw .tk-new { position: absolute; top: -1px; right: -4px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--surface); }
+.tk-who .s { display: block; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-2); }
+.tk-who .s.is-active { color: var(--active); }
+.tk-head .end { margin-left: auto; display: flex; }
+.tk-ib { display: grid; place-items: center; flex: none; width: var(--tk-hit); height: var(--tk-hit); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-instant) var(--ease-press); }
+.tk .tk-ib { color: var(--text-2); }
+.tk .tk-ib:hover, .vw-over .tk-ib:hover { background: var(--surface-hover); color: var(--text); }
+.tk-ib:active { transform: scale(var(--press-scale)); }
+.tk-ib .icon { width: 18px; height: 18px; }
+.tk .tk-back { display: none; }
+
+/* The list of conversations: a menu from the head; a column in the full view */
+.tk-list { display: grid; align-content: start; gap: var(--space-0-5); padding: var(--space-1); }
+.tk-menu { position: absolute; z-index: 8; top: calc(var(--size-topbar) + var(--space-1)); left: var(--space-2); right: var(--space-2); max-width: 360px; background: var(--surface); border: var(--border-width) solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-3); transform-origin: top left; animation: tk-menu var(--dur-base) var(--ease-enter); }
+.tk-menu[hidden] { display: none; }
+@keyframes tk-menu { from { opacity: 0; transform: translateY(calc(-1 * var(--shift-sm))); } }
+.tk .tk-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 52px; padding: var(--space-1-5) var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; text-align: left; transition: background-color var(--dur-fast); }
+.tk .tk-row:hover { background: var(--surface-hover); }
+.tk .tk-row[aria-current="true"] { background: var(--surface-selected); }
+.tk-row b { display: block; font-weight: var(--weight-medium); }
+.tk-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); }
+.tk-row.is-new b, .tk-row.is-new small { color: var(--text); font-weight: var(--weight-semibold); }
+.tk-row small i { font-style: normal; color: var(--text); font-weight: var(--weight-medium); }
+/* Unread: ink, never red. A message is not something that needs you. */
+.tk-new { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--ink); }
+
+/* Thread: the panel's one scroll. talk.js keeps the place itself, so the browser's own anchoring stays out of it. */
+.tk-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.tk-thread { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: 100%; padding: var(--space-5) var(--tk-pad) var(--space-3); font-size: var(--tk-font); line-height: var(--tk-lead); }
+.tk-m { display: grid; gap: var(--space-2); min-width: 0; margin-top: var(--space-5); }
+.tk-m.is-more { margin-top: var(--space-1-5); }
+.tk-m:has(> .tk-pics, > .tk-ask) + .tk-m.is-more { margin-top: var(--space-4); } /* a caption belongs to its picture, not to the next words */
+.tk-t { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; transition: opacity var(--dur-base); }
+.tk-m.me { justify-items: end; padding-left: 15%; }
+.tk-m.me .tk-t { background: var(--surface-selected); padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg); }
+.tk-m.me.is-last .tk-t { border-bottom-right-radius: var(--radius-xs); }
+.tk-m.lead { justify-items: start; }
+.tk-m.lead .tk-t { max-width: var(--measure); }
+.tk-m.lead .tk-t.is-long { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 9; overflow: hidden; }
+.tk .tk-text { padding: 0; border: 0; background: transparent; color: var(--text); font-weight: var(--weight-medium); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; min-height: 28px; border-radius: var(--radius-xs); justify-self: start; }
+.tk .tk-text:hover { text-decoration-color: currentColor; }
+.tk-time { align-self: center; margin-top: var(--space-6); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.tk-thread > :first-child { margin-top: 0; }
+.tk-time + .tk-m { margin-top: var(--space-3); }
+.tk-newline { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-5); font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-medium); color: var(--text); }
+.tk-newline::before, .tk-newline::after { content: ""; flex: 1; height: 1px; background: var(--border-strong); }
+
+/* What a message is about: a small thing you can open again */
+.tk .tk-about { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2-5); max-width: 100%; min-height: 44px; padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1); border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: transparent; text-align: left; font-size: var(--text-sm); line-height: var(--leading-sm); transition: border-color var(--dur-fast), background-color var(--dur-fast); }
+.tk button.tk-about:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.tk-about .th { width: 52px; height: 34px; border-radius: var(--radius-sm); object-fit: cover; object-position: top; background: var(--surface-sunken); display: grid; place-items: center; color: var(--text-2); }
+.tk-about span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-about small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-2); }
+
+/* Pictures and video */
+.tk-pics { display: grid; gap: var(--space-2); width: 100%; }
+.tk-pics.n2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.tk .tk-pic { display: grid; gap: var(--space-1-5); min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; border-radius: var(--radius-md); }
+.tk-pic .im { position: relative; display: block; overflow: hidden; border-radius: var(--radius-md); background: var(--surface-sunken); aspect-ratio: 16 / 10; transition: transform var(--spring-snappy-dur) var(--spring-snappy); }
+.tk-pic:hover .im { transform: translateY(-2px); }
+.tk-pic:active .im { transform: scale(.985); }
+.tk-pic :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tk-pic .im::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent); }
+.tk-pic .cap { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); }
+.tk-pic .play { position: absolute; left: var(--space-2); bottom: var(--space-2); display: inline-flex; align-items: center; gap: var(--space-1-5); height: 28px; padding: 0 var(--space-3) 0 var(--space-2); border-radius: var(--radius-full); background: var(--overlay-media); color: var(--text-on-media); font-size: var(--text-sm); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.tk-pic .play .icon { width: 14px; height: 14px; fill: currentColor; }
+.tk-m.me .tk-pics { width: min(100%, 240px); }
+.tk-m.me .tk-pic.tall .im { aspect-ratio: 3 / 4; }
+.tk-m.me .tk-pic.tall { width: min(100%, 168px); justify-self: end; }
+.tk-m audio { width: 100%; }
+
+/* A decision, shown but not taken here: it opens the Inbox item */
+.tk-ask { display: grid; gap: var(--space-3); box-sizing: border-box; width: 100%; max-width: 480px; padding: var(--space-4); border: var(--border-width) solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-sunken); transition: background-color var(--dur-slow), border-color var(--dur-slow); }
+.tk-ask .k { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--needs); }
+.tk-ask b { font-weight: var(--weight-semibold); text-wrap: pretty; overflow-wrap: anywhere; }
+.tk-ask .btn { justify-self: start; }
+.tk-ask.is-gone { border-color: var(--border); }
+.tk-ask.is-gone :is(.k, b) { color: var(--text-2); }
+.tk-ask.is-done { background: var(--done-soft); border-color: transparent; }
+.tk-ask.is-done .k { color: var(--done); }
+.tk-ask.is-done .k .icon { flex: none; animation: tk-tick var(--spring-snappy-dur) var(--spring-snappy); }
+@keyframes tk-tick { from { opacity: 0; transform: scale(.5); } }
+
+/* Receipt: only under your latest message; it goes when the answer is there */
+.tk-rc { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--space-3); min-height: 16px; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-2); }
+.tk-rc > span { animation: tk-fade var(--dur-base) var(--ease-enter); }
+.tk-rc.is-bad { color: var(--needs); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.tk-rc.is-bad > span { display: inline-flex; align-items: center; gap: var(--space-1-5); text-align: right; }
+.tk-rc.is-bad .icon { flex: none; }
+.tk-rc .tk-text { font-size: var(--text-sm); }
+.tk-m.is-wait .tk-t { opacity: .78; }
+.tk-m.is-bad .tk-t { box-shadow: inset 0 0 0 1px var(--needs); }
+@keyframes tk-fade { from { opacity: 0; } }
+
+/* Now: what the lead is doing, one sentence at the foot of the thread */
+.tk-now { display: flex; align-items: center; gap: var(--space-2-5); min-height: 24px; margin-top: var(--space-5); color: var(--active); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.tk-now .tm { flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.tk-now .ln { animation: tk-line var(--dur-base) var(--ease-enter); }
+@keyframes tk-line { from { opacity: 0; transform: translateY(var(--shift-sm)); } }
+
+/* Scrolled up: one way back down */
+.tk .tk-jump { position: absolute; z-index: 4; left: 50%; bottom: calc(100% + var(--space-3)); transform: translateX(-50%); display: inline-flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-4) 0 var(--space-3); border: var(--border-width) solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); box-shadow: var(--shadow-2); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; }
+.tk .tk-jump[hidden] { display: none; }
+.tk .tk-jump:hover { background: var(--surface-hover); }
+
+/* First time */
+.tk-empty { display: grid; gap: var(--space-3); margin: auto 0 0; }
+.tk .tk-empty h2 { font-family: var(--font-display); font-weight: var(--weight-regular); font-size: var(--text-xl-phone); line-height: var(--leading-xl-phone); letter-spacing: var(--tracking-display); text-wrap: balance; }
+.tk-empty p { color: var(--text-2); max-width: 44ch; }
+.tk-starts { display: grid; margin: var(--space-2) calc(-1 * var(--space-3)) 0; }
+.tk .tk-starts button { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; text-align: left; transition: background-color var(--dur-fast); }
+.tk-starts button + button { box-shadow: 0 -1px 0 var(--border); }
+.tk .tk-starts button:hover { background: var(--surface-hover); }
+.tk-starts .icon { color: var(--text-3); }
+
+/* Foot: a notice when there is one, then the box */
+.tk-foot { flex: none; position: relative; display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-3); }
+.tk-notes { display: contents; }
+.tk-note { display: flex; align-items: center; gap: var(--space-2) var(--space-3); flex-wrap: wrap; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); box-sizing: border-box; min-height: 44px; animation: tk-line var(--dur-base) var(--ease-enter); }
+.tk-note span { flex: 1 1 180px; overflow-wrap: anywhere; }
+.tk-note b { color: var(--text); font-weight: var(--weight-medium); }
+.tk-note.is-bad b { color: var(--needs); }
+.tk-box { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: end; border: var(--border-width) solid var(--border-field); border-radius: var(--radius-lg); background: var(--surface); padding: 3px; transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
+.tk-box:hover { border-color: var(--text-3); }
+.tk-box:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 var(--focus-width) color-mix(in srgb, var(--focus-ring) 35%, transparent); }
+.tk-box textarea.has-mic, .tk-box textarea { grid-column: 2; box-sizing: border-box; min-width: 0; width: 100%; min-height: var(--tk-hit); max-height: min(40vh, 220px); margin: 0; padding: calc((var(--tk-hit) - var(--tk-lead)) / 2) var(--space-1); border: 0; outline: 0; resize: none; background: transparent; color: var(--text); font-family: inherit; font-size: var(--tk-font); line-height: var(--tk-lead); field-sizing: content; scrollbar-width: thin; }
+.tk-box textarea:is(:focus, :focus-visible, :hover) { outline: 0; box-shadow: none; } /* the whole row shows the focus */
+.tk-box textarea::placeholder { color: var(--text-3); opacity: 1; }
+.tk-box .tk-ib { border-radius: var(--radius-md); }
+.tk .tk-send { grid-column: 4; background: var(--ink); color: var(--text-on-ink); margin-left: 2px; animation: tk-pop var(--spring-snappy-dur) var(--spring-snappy); }
+.tk .tk-send:hover { background: var(--ink-hover); color: var(--text-on-ink); }
+.tk .tk-send[aria-disabled="true"], .tk .tk-send[aria-disabled="true"]:hover { background: var(--surface-selected); color: var(--text-3); cursor: not-allowed; }
+.tk .tk-send[hidden] { display: none; }
+@keyframes tk-pop { from { opacity: 0; transform: scale(.7); } }
+.tk-with { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-1-5) var(--space-1-5) var(--space-1); }
+.tk-with:empty { display: none; }
+.tk .tk-with .tk-about { padding-right: 0; grid-template-columns: auto minmax(0, 1fr) auto; background: var(--surface-sunken); flex: 1 1 100%; }
+.tk-file { position: relative; width: 64px; height: 64px; border-radius: var(--radius-md); overflow: hidden; background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border); }
+.tk-file :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tk-file .pdf { display: grid; align-content: end; justify-items: start; gap: 2px; box-sizing: border-box; height: 100%; padding: var(--space-2); color: var(--text-2); font-size: var(--text-xs); line-height: var(--leading-xs); }
+.tk .tk-file button { position: absolute; top: 0; right: 0; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; }
+.tk-file button i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-full); background: var(--overlay-media); color: var(--text-on-media); }
+.tk-file button .icon { width: 12px; height: 12px; }
+.tk-file .up { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 4px; border-radius: var(--radius-full); background: var(--overlay-media); overflow: hidden; }
+.tk-file .up i { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(var(--v, .5)); background: var(--text-on-media); transition: transform var(--dur-base); }
+.tk-file.is-up img { opacity: .5; }
+
+/* The mic is the dashboard's own (mic.css, app.js Mic), sat in the row instead of over the text's corner. */
+.tk-box .mic { position: relative; left: auto !important; top: auto !important; grid-column: 3; width: var(--tk-hit); height: var(--tk-hit); border-radius: var(--radius-md); color: var(--text-2); }
+.tk-box .mic::before { inset: 0; }
+.tk-box .mic-note { grid-column: 1 / -1 !important; padding: 0 var(--space-2) var(--space-1); }
+.tk-box textarea.is-dictating { outline: 0; }
+.tk-box:has(.is-dictating) { border-color: var(--active); box-shadow: 0 0 0 2px color-mix(in srgb, var(--active) 30%, transparent); }
+.tk-hear { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--active); }
+
+/* Drop a file anywhere on the conversation */
+.tk.is-drop::after { content: "Drop it here to add it to your message"; position: absolute; inset: var(--space-2); z-index: 9; display: grid; place-items: center; padding: var(--space-6); text-align: center; border: 2px dashed var(--border-field); border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface) 92%, transparent); font-weight: var(--weight-medium); }
+
+/* Loading */
+.tk-sk { height: 14px; border-radius: var(--radius-xs); background: var(--skeleton); margin-top: var(--space-2); }
+
+/* ── PC: a second sheet beside the page ── */
+.hf:not([data-talk="screen"]) .tk { position: sticky; top: var(--space-2); box-sizing: border-box; height: calc(100vh - 2 * var(--space-2)); margin: var(--space-2) var(--space-2) var(--space-2) 0; border: var(--border-width) solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
+.hf:not([data-talk="screen"]) .tk.is-in { animation: tk-sheet var(--spring-glide-dur) var(--spring-glide); }
+@keyframes tk-sheet { from { opacity: 0; transform: translateX(var(--shift-lg)); } }
+.tk-grip { position: absolute; z-index: 9; left: calc(-1 * var(--space-2) - 1px); top: var(--radius-lg); bottom: var(--radius-lg); width: var(--space-2); cursor: col-resize; border-radius: var(--radius-full); touch-action: none; }
+.tk-grip::after { content: ""; position: absolute; inset: 0 3px; border-radius: inherit; background: var(--border-field); opacity: 0; transition: opacity var(--dur-fast); }
+.tk-grip:hover::after, .tk-grip.is-drag::after { opacity: 1; }
+.hf[data-talk="panel"] { grid-template-columns: var(--size-sidebar) minmax(0, 1fr) var(--tk-w); }
+.hf[data-talk="full"] { grid-template-columns: var(--size-sidebar) minmax(0, 1fr); }
+.hf[data-talk="full"] .hf-main { display: none; }
+/* Full view: the list on the left, the talk down the middle, in the bigger reading size */
+.tk-side { display: none; }
+.hf[data-talk="full"] .tk { display: grid; grid-template: auto minmax(0, 1fr) auto / 280px minmax(0, 1fr); --tk-font: var(--text-md); --tk-lead: var(--leading-md); --tk-hit: 44px; }
+.hf[data-talk="full"] .tk-head { grid-column: 2; padding: 0 var(--space-3) 0 var(--space-6); }
+.hf[data-talk="full"] .tk-who { pointer-events: none; }
+.hf[data-talk="full"] :is(.tk-who .sw, .tk-menu, .tk-grip) { display: none; }
+.hf[data-talk="full"] .tk-side { display: block; grid-area: 1 / 1 / -1; overflow-y: auto; border-right: var(--border-width) solid var(--border); padding: var(--space-2); }
+.hf[data-talk="full"] .tk-side h2 { display: flex; align-items: center; min-height: 36px; padding: 0 var(--space-3); font-size: var(--text-base); font-weight: var(--weight-semibold); }
+.hf[data-talk="full"] .tk-scroll { grid-area: 2 / 2; }
+.hf[data-talk="full"] .tk-thread { width: 100%; max-width: 760px; margin: 0 auto; padding: var(--space-8) var(--space-8) var(--space-4); }
+.hf[data-talk="full"] .tk-foot { grid-area: 3 / 2; box-sizing: border-box; width: 100%; max-width: 760px; margin: 0 auto; padding: var(--space-2) var(--space-6) var(--space-6); }
+.hf[data-talk="full"] .tk-m.lead .tk-pics:not(.n2) { max-width: 520px; }
+/* Room: the sidebar becomes the rail before the page gets cramped; below 1024 the talk lies over the page's edge */
+@media (min-width: 1280px) and (max-width: 1359px) {
+  .hf[data-talk="panel"] { grid-template-columns: 64px minmax(0, 1fr) var(--tk-w); }
+  .hf[data-talk="panel"] .hf-side { display: none; }
+  .hf[data-talk="panel"] .hf-rail { display: flex; }
+}
+@media (max-width: 1279px) { .hf[data-talk="full"] { grid-template-columns: 64px minmax(0, 1fr); } }
+@media (min-width: 1024px) and (max-width: 1279px) { .hf[data-talk="panel"] { grid-template-columns: 64px minmax(0, 1fr) min(var(--tk-w), 380px); } }
+@media (max-width: 1023px) {
+  .hf[data-talk="panel"] { grid-template-columns: 64px minmax(0, 1fr); }
+  .hf[data-talk="panel"] .tk { position: fixed; z-index: 30; right: 0; top: 0; bottom: 0; height: auto; width: 400px; margin: 0; border-radius: var(--radius-lg) 0 0 var(--radius-lg); box-shadow: var(--shadow-3); }
+  .hf[data-talk="panel"] .tk-grip { display: none; }
+  .hf[data-talk="full"] .tk { grid-template-columns: 0 minmax(0, 1fr); }
+  .hf[data-talk="full"] .tk-side { display: none; }
+}
+
+/* ── The page beside the sheet is narrower than the window, so its one-column layouts follow the page's own width.
+   The same rules the screens already have for a window under 1280 (project.css, task.css, settings.css, components.css),
+   as a container query. Only while the sheet takes room: a container is a containing block, so not on the phone. ── */
+@media (min-width: 1024px) { .hf[data-talk="panel"] .hf-main { container: page / inline-size; } }
+@container page (max-width: 1039px) {
+  .inbox { grid-template-columns: minmax(0, 1fr); }
+  .queue { border-left: 0; border-top: var(--border-width) solid var(--border); padding: var(--space-6) var(--space-5) var(--space-10); align-self: stretch; }
+  .focus { padding: var(--space-8) var(--space-8) var(--space-6); }
+  .p-grid { grid-template-columns: minmax(0, var(--size-focus-max)); grid-template-areas: "now" "facts" "rest"; gap: var(--space-8); }
+  .t-grid.has-dock { grid-template-areas: "now" "rest" "facts"; }
+  .p-facts { position: static; padding: var(--space-5) 0; border-top: var(--border-width) solid var(--border); border-bottom: var(--border-width) solid var(--border); }
+  .p-facts-in { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-8); }
+  .p-fact, .p-fact:last-child { border-bottom: 0; padding-bottom: 0; }
+  .s-grid { grid-template-columns: minmax(0, 640px); gap: 0; }
+  .s-nav { display: none; }
+  .page-head .pager .hint { display: none; }
+}
+
+/* ── Phone: a full screen. It is exactly as tall as what the keyboard leaves (--vvh, from visualViewport). ── */
+@media (max-width: 767px), (pointer: coarse) {
+  :root { --tk-hit: 44px; --tk-font: var(--text-md); --tk-lead: var(--leading-md); }
+  .tk .tk-text { min-height: 44px; min-width: 44px; }
+  .tk-rc .tk-text { margin: -6px 0; }
+  .tk-ask .btn, .tk-note .btn, .tk .tk-jump { height: 44px; }
+  .tk .tk-file button { width: 44px; height: 44px; margin: -6px -6px 0 0; padding: 0 0 8px 8px; }
+}
+.hf[data-talk="screen"] .tk { position: fixed; z-index: 40; left: 0; right: 0; top: 0; box-sizing: border-box; height: var(--vvh, 100dvh); transform: translateY(var(--vvt, 0px)); padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.hf[data-talk="screen"] .tk.is-in { animation: tk-screen var(--spring-glide-dur) var(--spring-glide); }
+@keyframes tk-screen { from { opacity: 0; transform: translateX(var(--shift-lg)); } }
+.hf[data-talk="screen"] .tk-back { display: grid; }
+.hf[data-talk="screen"] :is(.tk-x, .tk-full, .tk-grip) { display: none; }
+/* --size-topbar grows by the phone's inset for the page's own bar; here the sheet's padding already gives that room */
+.hf[data-talk="screen"] .tk-head { min-height: 52px; padding: 0 var(--space-1); }
+.hf[data-talk="screen"] .tk-menu { top: calc(52px + env(safe-area-inset-top) + var(--space-1)); }
+.hf[data-talk="screen"] .tk-foot { padding: var(--space-2) var(--space-2) max(var(--safe-bottom), var(--space-2)); } /* --safe-bottom: phone.css */
+.hf[data-talk="screen"] .tk[data-kb] .tk-foot { padding-bottom: var(--space-2); }
+.hf[data-talk="screen"] .tk-box { border-radius: 18px; }
+.hf[data-talk="screen"] .tk-box :is(.tk-ib, .mic) { border-radius: 14px; }
+.hf[data-talk="screen"] .tk-pic:hover .im { transform: none; }
+/* The page behind keeps its place and can't be scrolled through the conversation */
+html.is-talking { overflow: hidden; }
+/* App feel: controls never select; words in the conversation do */
+.tk button, .tk-head, .tk-rc, .tk-time, .tk-now, .tk-note { user-select: none; -webkit-user-select: none; }
+.tk button:focus-visible, .tk [tabindex]:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: -2px; }
+.tk .tk-pic:focus-visible, .tk .tk-send:focus-visible { outline-offset: 2px; }
+
+/* ── Ways in: Talk in a page's head, the fifth tab on the phone, the quiet marks for something new ── */
+.tk-open .icon, .tk-this .icon { width: 16px; height: 16px; }
+.hf-head .end:has(.tk-open) { display: inline-flex; align-items: center; gap: var(--space-3); }
+.page-head .tk-open { margin-left: var(--space-2); }
+.nav-item .msg { margin-left: auto; display: inline-flex; color: var(--text); }
+.nav-item .msg + .count { margin-left: var(--space-1); }
+.nav-item .msg + .count:empty { display: none; }
+.tk-open[aria-expanded="true"] { background: var(--surface-selected); }
+.nav-item .msg .icon { width: 15px; height: 15px; }
+.hf-rail .tk-new { position: absolute; top: 7px; right: 7px; }
+.tabbar:has(.tk-tab) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tk-tab { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: var(--size-control-lg); padding: 0; border: 0; background: transparent; color: var(--text-3); font-family: inherit; font-size: 11px; line-height: 14px; font-weight: var(--weight-medium); position: relative; cursor: pointer; }
+.tk-tab .icon { width: 22px; height: 22px; }
+.tk-tab .tk-new { position: absolute; top: 6px; left: calc(50% + 8px); }
+.p-doc .details-body > .d-talk { display: flex; }
+/* An Inbox item: beside its project, at the top right of the item */
+.focus-head:has(> .tk-this) { position: relative; }
+.focus-head > .tk-this { position: absolute; top: calc((24px - var(--size-control)) / 2); right: 0; }
+.focus-head:has(> .tk-this) > .pchip { max-width: calc(100% - 170px); }
+@media (max-width: 767px) {
+  .tk-open { display: none; } /* the tab is right there */
+  .tk-this { min-height: 44px; }
+}
+
+/* ── Looking at something: beside the talk on the PC, over everything on the phone ── */
+.vw { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.vw .hf-head h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-stage { display: grid; place-items: center; box-sizing: border-box; padding: var(--space-6); flex: 1; min-height: 0; background: var(--surface-sunken); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.vw-stage :is(img, video) { max-width: 100%; max-height: calc(100vh - 140px); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+.vw-stage iframe { width: 100%; height: calc(100vh - 130px); border: 0; border-radius: var(--radius-md); background: #fff; }
+.vw-stage audio { width: min(100%, 560px); }
+/* Opened on a phone, it keeps its own screen until you close it, whatever the width becomes: a phone turned sideways is why */
+.vw-over { position: fixed; z-index: 55; inset: 0; display: flex; flex-direction: column; background: var(--bg); padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); touch-action: none; }
+.vw-over[hidden] { display: none; }
+.vw-over .bar { display: flex; align-items: center; gap: var(--space-2); min-height: 52px; padding: 0 var(--space-1) 0 var(--space-4); }
+.vw-over .bar b { flex: 1; min-width: 0; font-weight: var(--weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-over .tk-ib { width: 44px; height: 44px; }
+.vw-over .mid { flex: 1; min-height: 0; display: grid; align-items: center; overflow-y: auto; }
+.vw-over .mid.is-doc { align-items: stretch; touch-action: pan-y; }
+.vw-over .mid > :is(img, video) { width: 100%; max-height: 100%; object-fit: contain; }
+.vw-over .mid > video { box-sizing: border-box; padding: 0 var(--space-4); }
+.vw-over .mid > iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.vw-over .mid > audio { justify-self: center; width: calc(100% - 2 * var(--space-4)); }
+.vw-over .ft { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) max(var(--safe-bottom), var(--space-4)); color: var(--text-2); }
+.vw-over .ft .link { justify-self: start; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; }
+.vw-over .btn { height: 44px; }
+/* Held sideways: the picture takes the full height, its name and buttons stand beside it */
+@media (max-height: 500px) and (orientation: landscape) {
+  .vw-over { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 220px; }
+  .vw-over[hidden] { display: none; }
+  .vw-over .mid { grid-area: 1 / 1 / -1 / 2; }
+  .vw-over .mid > :is(img, video) { height: 100%; }
+  .vw-over .bar { grid-area: 1 / 2; }
+  .vw-over .ft { grid-area: 2 / 2; align-content: end; }
+}
+.fly { position: fixed; z-index: 90; margin: 0; pointer-events: none; transform-origin: 0 0; border-radius: var(--radius-md); object-fit: cover; }
