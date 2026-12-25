@@ -59,7 +59,7 @@ const cam = new Camera(view, world, {
 const home = (ms = 700) => { if (sel) choose(null, false); cam.frame(X, ms, 1); };
 function arrange() {
   if (!settle()) return; view.classList.toggle('tall', tall); Object.assign(svg.style, { left: `${X[0]}px`, top: `${X[1]}px`, width: `${X[2] - X[0]}px`, height: `${X[3] - X[1]}px` }); svg.setAttribute('viewBox', `${X[0]} ${X[1]} ${X[2] - X[0]} ${X[3] - X[1]}`);
-  D.areas.forEach((a, i) => { threads[i].setAttribute('d', a.path); tags[a.id].style.left = `${a.x}px`; tags[a.id].style.top = `${a.y + 119}px`; tags[a.id].style.setProperty('--out', `${tall && Math.abs(a.y) < 600 ? Math.sign(a.x) * 18 : 0}px`); });
+  D.areas.forEach((a, i) => { threads[i].setAttribute('d', a.path); tags[a.id].style.left = `${a.x}px`; tags[a.id].style.top = `${a.y + 119}px`; tags[a.id].style.setProperty('--out', `${tall && Math.abs(a.y) < 600 ? Math.sign(a.x) * 30 : 0}px`); });
 }
 /* What each thing is at this moment, and so where it sits. */
 const stateOf = (n) => (n.kind === 'w' ? (running(n.i) ? 'work' : 'gone') : !shown(n.i) ? 'gone' : n.kind === 'q' ? 'say' : n.back <= S.t ? 'bead' : n.kind === 'v' ? 'cur' : 'side');

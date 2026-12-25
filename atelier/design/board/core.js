@@ -183,14 +183,14 @@ function chrome(o) {
   $('.replay-open').onclick = () => startReplay();
   $('.live').onclick = endReplay;
   $('.play').onclick = () => (S.playing ? pause() : S.t >= D.end ? startReplay() : play());
-  $('.scrub').oninput = (e) => { pause(); seek(D.start + (D.end - D.start) * e.target.value / 1000); };
+  $('.scrub').oninput = (e) => { const at = e.target.value / 1000; /* read before pausing: pausing redraws the slider at the old time */ pause(); seek(D.start + (D.end - D.start) * at); };
   $('.showme').onclick = () => { const e = story[S.step]; if (e) o.show(e); };
   chrome.o = o; paintGlance();
 }
 function paintGlance() {
   const g = $('.glance'); if (!g) return;
   const w = allWork(), l = toLook();
-  g.innerHTML = `<span class="g-work">${win(w.length)}<span>${w.length ? `${w.length} working<span class="where">: ${[...new Set(w.map((x) => areaOf[x.area].name))].join(', ').replace(/, ([^,]*)$/, ' and $1')}</span>` : 'Nobody is working'}</span></span>${l.length ? `<button class="g-look"><i></i>${l.length} ${l.length > 1 ? 'changes' : 'change'} to look at</button>` : ''}`;
+  g.innerHTML = `<span class="g-work">${win(w.length)}<span>${w.length ? `${w.length} <span class="by">designer${w.length > 1 ? 's' : ''} </span>working<span class="where">: ${[...new Set(w.map((x) => areaOf[x.area].name))].join(', ').replace(/, ([^,]*)$/, ' and $1')}</span>` : 'Nobody is working'}</span></span>${l.length ? `<button class="g-look"><i></i>${l.length} ${l.length > 1 ? 'changes' : 'change'} to look at</button>` : ''}`;
   const b = $('.g-look', g); if (b) b.onclick = () => openNote(l[0].id, b);
 }
 const crumb = (html, back) => { $('.crumb').innerHTML = html; $('.back').hidden = !back; $('.back').onclick = back; };
@@ -268,7 +268,16 @@ function openPic(id, from) {
   const a = ratio(pic); V.w = 1000; V.h = 1000 / a; Object.assign(el.style, { width: '1000px', height: `${V.h}px` });
   refit(); paintPins(); reveal(W ? null : from); $('.stage', v).focus({ preventScroll: true });
 }
-function refit() { const s = $('.viewer .stage'), z = V.fit ? V.cam.k / V.fit : 1; V.fit = Math.min(s.clientWidth / V.w, s.clientHeight / V.h); if (z < 1.05 || !V.draft) V.cam.k = V.fit; V.cam.stop(); V.cam.bound(); V.cam.paint(); } // the panel's height changes, the picture stays whole
+/* The window changed size or the phone was turned: same spot, same words, same closeness. Nothing is drawn again. */
+function resized() {
+  if (V.mode === 'picture') {
+    const s = $('.viewer .stage'), z = Math.max(1, V.cam.k / V.fit), [w, h] = V.box, c = V.draft ? [V.draft.x * V.w, V.draft.y * V.h] : [(w / 2 - V.cam.x) / V.cam.k, (h / 2 - V.cam.y) / V.cam.k];
+    V.fit = Math.min(s.clientWidth / V.w, s.clientHeight / V.h); V.cam.stop(); V.cam.k = V.fit * z; V.cam.x = s.clientWidth / 2 - c[0] * V.cam.k; V.cam.y = s.clientHeight / 2 - c[1] * V.cam.k; V.cam.bound(); V.cam.paint(); V.box = [s.clientWidth, s.clientHeight];
+  }
+  layCrops($('.viewer')); const g = $('.ghost img'); if (g) g.style.cssText = $('.cmp .crop img').style.cssText;
+  const ta = $('.viewer textarea'); if (ta) ta.scrollIntoView({ block: 'nearest' });
+}
+function refit() { const s = $('.viewer .stage'), z = V.fit ? V.cam.k / V.fit : 1; V.fit = Math.min(s.clientWidth / V.w, s.clientHeight / V.h); if (z < 1.05 || !V.draft) V.cam.k = V.fit; V.cam.stop(); V.cam.bound(); V.cam.paint(); V.box = [s.clientWidth, s.clientHeight]; } // the panel's height changes, the picture stays whole
 function info() {
   const i = V.item, s = $('.viewer .side'), work = !!i.spans, from = (i.from || []).map((x) => byId[x]).filter(shown), to = D.items.filter((x) => (x.from || []).includes(i.id) && shown(x));
   const link = (x) => x.type === 'q' ? `<li class="said">“${esc(x.words)}”</li>` : `<li><button class="chip" data-go="${x.id}">${img(x.id)}<span>${esc(x.cap)}</span></button></li>`;
@@ -300,8 +309,10 @@ function send(words, old) {
   const n = old || { id: `mine-${S.notes.length}`, mine: true, pic: V.pic, area: V.item.area, x: V.draft.x, y: V.draft.y, after: D.next[V.pic] };
   Object.assign(n, { t: Math.min(S.t, D.end), words, working: false, back: null }); if (!old) S.notes.push(n); V.draft = null; changed('note'); openNote(n.id);
   // The demo's team answers in seconds, with the later picture that really came next. If none exists yet it says so.
-  setTimeout(() => { n.working = true; changed('note'); if (V.note === n.id && V.open) openNote(n.id); }, 1600);
-  if (n.after && !old) setTimeout(() => { n.back = n.t; changed('note'); if (V.note === n.id && V.open) openNote(n.id); else toast('Your note came back: changed, have a look', 'Look', () => openNote(n.id)); }, 4200);
+  // A note sent again ("Not yet") goes round the same way. Only the note you are looking at redraws itself; you are never pulled away from another one.
+  const here = () => V.open && V.mode === 'compare' && V.note === n.id;
+  setTimeout(() => { n.working = true; changed('note'); if (here()) openNote(n.id); }, 1600);
+  if (n.after) setTimeout(() => { n.back = n.t; changed('note'); if (here()) openNote(n.id); else if (V.open && $('.viewer textarea')) toast('Your other note came back changed'); /* no button here: it would throw away what you are writing */ else toast('Your note came back: changed, have a look', 'Look', () => openNote(n.id)); }, 4200);
 }
 function openNote(id, from) {
   const n = S.notes.find((x) => x.id === id), st = noteState(n), v = viewer(); if (V.mode !== 'compare' || !V.open) reveal(from); V.mode = 'compare'; v.dataset.mode = 'compare'; V.note = id; V.item = byId[n.pic]; V.pic = n.pic;
@@ -325,5 +336,5 @@ function openOlder(a, list, from) {
   s.innerHTML = `<p class="eyebrow">${areaOf[a].name}</p><h2>Older pictures</h2><p class="hint">They fold away when something newer takes their place. Nothing is deleted.</p><div class="older">${list.map((i) => `<button class="tile" data-go="${i.id}">${img(i.id, i.cap)}<span>${esc(i.cap)}</span><em>${ago(i.t)}</em></button>`).join('')}</div>`;
   $$('[data-go]', s).forEach((b) => { b.onclick = () => openPic(b.dataset.go); }); s.scrollTop = 0; $('.shut').focus({ preventScroll: true });
 }
-addEventListener('resize', () => { if (V.open) { if (V.mode === 'picture') openPic(V.item.id); else layCrops($('.viewer')); } });
+addEventListener('resize', () => { if (V.open) resized(); });
 const zoomBar = (cam, home) => { $('.day').insertAdjacentHTML('beforebegin',`<div class="zoombar"><button class="btn icon" aria-label="Closer">${ic('plus')}</button><button class="btn icon" aria-label="Further">${ic('minus')}</button><button class="btn icon" aria-label="See everything">${ic('fit')}</button></div>`); const b = $$('.zoombar button'); b[0].onclick = () => cam.zoom(1.6); b[1].onclick = () => cam.zoom(1 / 1.6); b[2].onclick = home; };

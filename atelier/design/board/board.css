@@ -108,8 +108,13 @@ textarea { width: 100%; resize: none; padding: var(--space-3); border-radius: va
   .compose { grid-template-columns: 104px 1fr; gap: var(--space-3); } .compose .crop { aspect-ratio: auto; } .shut { background: var(--surface); }
   .viewer:not([data-mode="picture"]) { grid-template-rows: 1fr; } .viewer[data-mode="compare"] .side { display: flex; align-items: stretch; padding: 68px var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom)); gap: var(--space-4); } .cmp { height: max(38dvh, 250px); flex: none; column-gap: var(--space-2); } figcaption { font-size: var(--text-sm); line-height: 18px; } .steps { grid-template-columns: 1fr 1fr; } .viewer[data-mode="older"] .side { padding: 68px var(--space-4) var(--space-8); } .older { grid-template-columns: 1fr 1fr; }
 }
+/* A phone on its side: the note box beside its spot, so the words, the box and Send are all in sight. */
+@media (min-width: 768px) and (max-height: 520px) { .side { padding: var(--space-4) var(--space-5); } .viewer[data-mode="picture"] .side > :first-child:not(.compose) { padding-right: 52px; } .viewer[data-mode="picture"] .side .compose { padding-top: 44px; grid-template-columns: 96px 1fr; gap: var(--space-3); } .compose .crop { aspect-ratio: auto; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; } }
 
 @media (min-width: 768px) and (max-width: 1100px) { .where { display: none; } }
 
 .scrub { height: 44px; margin-block: -10px; }
+.showme[hidden] { display: inline-flex !important; visibility: hidden; } /* its place is kept, or the slider would change width under your finger */
+@media (max-width: 767px) { .by { display: none; } } @media (max-width: 350px) { .glance { font-size: var(--text-xs); gap: var(--space-2); } }
+@media (max-width: 389px) { .top .back { margin-right: 0; } .back:not([hidden]) ~ .who .glance { font-size: var(--text-xs); gap: var(--space-2); } } /* the back button takes room from the top line */

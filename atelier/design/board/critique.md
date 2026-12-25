@@ -48,3 +48,17 @@ Looked at 390, 768 and 1440 in dark, at 390 and 1440 in light, and at 720 × 450
 Left as it is: the beads in C need explaining once; quotes are cut short at small sizes and shown whole when opened; on B seen whole, small pictures are under 24 px, so on phone and tablet the first tap comes closer instead of opening.
 
 Contrast on plain grounds: measured again after these changes, numbers in `evidence/a11y.log`. Not tested: a real screen reader, a real iPhone.
+
+## Round 3: after the review
+
+The reviewer used the pages by hand and found what the checks had missed. Every row is now a check in `evidence/fixes.log`.
+
+| Found | Where | Weight | Done |
+|---|---|---|---|
+| The replay's time slider did nothing | all | high | Dragging, tapping and keys move the time. It also changed width while dragged, when "Show me" appeared: that place is now kept |
+| "Not yet, Send again" was never answered | all | high | It goes round like a new note, or says there is no newer picture |
+| Turning the phone or resizing the window threw away a half-written note | all | high | Words, spot and closeness stay. On a phone on its side the words, the box and Send are all in sight |
+| An answer arriving took over the screen while another note was being written | all | high | Only the note you are looking at redraws |
+| Pictures became strips, or vanished, in the Inbox preview and on a phone on its side | A | high | The grid follows the shape of the window; no picture is lower than 90 px, and the front scrolls when it must |
+| A sentence ran into the middle picture; the lowest sentences were cut off in a low window | C | medium | It leans further out; quiet areas drop their sentence in a low window |
+| The top line said how many were working, not who | all, PC | low | "2 designers working"; on a phone there is only room for "2 working" |

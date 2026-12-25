@@ -36,11 +36,15 @@ They also found two things true of all three: the top line says that something c
 - **Replay:** 40 real moments in about a minute. Your view never moves by itself; "Show me" takes you to what just happened. Checked by script: over all 40 moments nothing already on the board changed place (in C, a replaced picture steps back onto its thread once, as designed).
 - **Tidy without you:** each kind of thing has a set number of places. When they are full, the newest takes the oldest one's place, and that one folds into "older". Nothing is deleted.
 
-In the demo, the words and pictures of the notes are real. The exact spots are mine, because Atelier can't record a spot yet. A note you write yourself is answered in seconds with the picture that really came next, or it says there is none yet.
+In the demo, the words and pictures of the notes are real. The exact spots are mine, because Atelier can't record a spot yet. A note you write yourself, or send again with "Not yet", is answered in seconds with the picture that really came next, or it says there is none yet. A half-written note keeps its words and its spot when the phone is turned or the window changes size.
+
+## In the Inbox preview
+
+The preview is lower than a full page, so all three were checked at its sizes: about 1000 × 648 and 720 × 648 on the PC, 358 × 590 on the phone, and a phone on its side (844 × 390). A changes its grid to fit the shape: four across when wide, three on an upright tablet, two on a phone. Its pictures are never lower than 90 px; where they don't all fit, the front scrolls as one page (by 74 px in the phone preview, 66 px on its side). In a low window C drops the sentences of quiet areas. The PC preview widths are an estimate; they were not checked in the real dashboard.
 
 ## Speed, measured
 
-On this PC, Chrome with no window, pages opened from disk. "Phone" is a phone-sized screen with the processor slowed four times: not a real iPhone. First paint is the middle of seven openings; other agents were using the PC, so runs vary. The table gives three full runs, lowest to highest; the newest run, made after them, is in `evidence/speed.log`.
+On this PC, Chrome with no window, pages opened from disk. "Phone" is a phone-sized screen with the processor slowed four times: not a real iPhone. First paint is the middle of seven openings; other agents were using the PC, so runs vary. The table gives three full runs, lowest to highest; the newest run, made after the last fixes, is in `evidence/speed.log`.
 
 | | A | B | C |
 |---|---|---|---|
@@ -57,7 +61,7 @@ On this PC, Chrome with no window, pages opened from disk. "Phone" is a phone-si
 
 ## What was tested, and what needs your iPhone
 
-Tested with real touch input inside a sandboxed frame 374 px wide, like the Inbox preview: pinch, drag, swipe, tap, mark, send and hold to flip, with the page around it never zooming or scrolling. On the PC: mouse, wheel, trackpad, keyboard. All checks pass (`evidence/gestures.log`). The pages also draw and react in WebKit, the engine Safari uses, and refuse its page zoom.
+Tested with real touch input inside a sandboxed frame 374 px wide, like the Inbox preview: pinch, drag, swipe, tap, mark, send and hold to flip, with the page around it never zooming or scrolling. On the PC: mouse, wheel, trackpad, keyboard. All checks pass (`evidence/gestures.log`). A first review found four faults these checks had not touched: the replay's slider did nothing, "Not yet" was a dead end, a resize threw away a half-written note, and A lost its pictures in the preview. They are fixed, and `evidence/fixes.log` checks each with real mouse, touch and keys. The pages also draw and react in WebKit, the engine Safari uses, and refuse its page zoom.
 
 **Not tested without a real iPhone:** real fingers in Safari; the bounce at the edges; the keyboard covering the note box; how smooth it is; whether Safari runs short of memory; VoiceOver.
 
