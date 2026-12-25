@@ -40,6 +40,7 @@
   <link rel="stylesheet" href="palette.css">
   <link rel="stylesheet" href="legacy.css">
   <link rel="stylesheet" href="mic.css">
+  <link rel="stylesheet" href="talk.css">
   <link rel="stylesheet" href="phone.css">
 </head>
 <body>
@@ -49,9 +50,31 @@
     <nav class="hf-rail" id="rail" aria-label="Navigation"></nav>
     <header class="hf-top" id="top"></header>
     <main class="hf-main" id="view" tabindex="-1"></main>
+    <!-- Talk with a lead (talk.js). Written once here and never drawn again, so news can't touch the box you type in. -->
+    <section class="tk" id="tk" aria-label="Talk with a lead" hidden>
+      <div class="tk-grip" id="tkGrip" role="separator" aria-orientation="vertical" aria-label="Width of the conversation" aria-valuemin="340" aria-valuemax="560" tabindex="0"></div>
+      <nav class="tk-side" id="tkSide" aria-label="Leads"></nav>
+      <header class="tk-head" id="tkHead"></header>
+      <div class="tk-menu" id="tkMenu" hidden></div>
+      <div class="tk-scroll" id="tkScroll" tabindex="0" role="region" aria-label="Conversation"><div class="tk-thread" id="tkThread"></div></div>
+      <footer class="tk-foot">
+        <button type="button" class="tk-jump" id="tkJump" data-tk="jump" hidden></button>
+        <div class="tk-notes" id="tkNotes"></div>
+        <div class="tk-box">
+          <div class="tk-with" id="tkWith"></div>
+          <button type="button" class="tk-ib" data-tk="add" aria-label="Add a picture or file" title="Add a picture or file"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"></use></svg></button>
+          <textarea id="tkSay" rows="1" aria-label="Message the lead"></textarea>
+          <button type="button" class="tk-ib tk-send" id="tkSend" data-tk="send" aria-label="Send" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"></use></svg></button>
+          <input type="file" id="tkFile" multiple hidden tabindex="-1" aria-label="Files to add" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4,video/quicktime,video/webm">
+        </div>
+      </footer>
+    </section>
     <nav class="tabbar hf-tabs" id="tabs" aria-label="Tabs"></nav>
   </div>
+  <div class="vw-over" id="tkOver" role="dialog" aria-modal="true" aria-label="Looking at a picture" hidden></div>
+  <div class="sr-only" id="tkLive" aria-live="polite"></div>
   <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="talk.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
