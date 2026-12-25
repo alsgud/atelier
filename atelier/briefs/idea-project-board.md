@@ -23,6 +23,7 @@ Status: the owner said yes to the research on 26 Dec. Nothing is built until the
 - Proposed back: one board; each part of the project is an area holding its work, designs, references and pins; the board places things, the lead groups and retires them; old things fold away. Asked: is that right, and may we start (research, then a priced round; C-38 moves to the next round)?
 
 - **The owner said "Yes, for both"**: start (research first, $15 at most, then a priced list to approve), and C-38 moves to the next round. They added: like Obsidian's network of documents, "a bit more visual, a bit more like a collage, so I can actually navigate through it and point at things as they change live".
+- Later on 26 Dec: "I'm happy with the pinching. I'll leave the ideas open to you and not set specific ground rules for you to explore and make the highest quality thing possible first. And then we'll review and iterate from there."
 - Research brief: atelier/briefs/research-project-board.md.
 
 ## Asked first
