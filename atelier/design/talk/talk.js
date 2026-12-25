@@ -198,7 +198,7 @@
   const vidHTML = id => T[id].blobVideo ? `<video src="${src(id)}" controls playsinline style="max-width:100%;max-height:70vh"></video>` : `<div class="vid"><div class="scr"><img src="${src(id)}" alt="${esc(T[id].title)}" data-stage><span class="sheen"></span></div><div class="ctl"><button type="button" class="tk-ib" data-play aria-label="Play">${I('play')}</button><span class="trk"><i></i></span><span class="len">0:00 / 0:12</span></div></div>`;
   function drawViewer() {
     const v = $('over'), id = S.viewer, over = PHONE.matches && S.talk !== 'closed';
-    // Only the top layer can be reached: the picture, else the talk, else the page
+    // Only the top layer can be reached: the picture, else the talk, else the page. The picture's screen shows at every width, so this holds when the phone is turned
     v.hidden = !id; $('tk').inert = !!id; $('main').inert = $('tabs').inert = !!id || over;
     if (!id) { v.innerHTML = ''; v._id = null; return; }
     if (v._id === id) return; v._id = id; // an answer arriving underneath never restarts a video
@@ -284,7 +284,7 @@
     if (st && el?.isConnected) fly(st, id, () => el.querySelector('img')); (el?.isConnected ? el : $('who'))?.focus({ preventScroll: true });
   }
   function talkAbout(id, el) {
-    const from = box(PHONE.matches && S.viewer ? $('over').querySelector('[data-stage]') : $('main').querySelector('[data-stage]') || el);
+    const from = box(S.viewer ? $('over').querySelector('[data-stage]') : $('main').querySelector('[data-stage]') || el);
     S.viewer = null; if (S.talk !== 'full') S.talk = 'panel'; C().draft.about = id; seen(); draw();
     fly(T[id].kind === 'ask' ? null : from, id, () => $('with').querySelector('.th')); $('say').focus({ preventScroll: true });
   }
@@ -397,7 +397,7 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (S.hearing) hear(false); else if (S.menu) { S.menu = false; drawHead(); $('who').focus(); } else if (S.viewer) unview(); else if (PHONE.matches && S.talk !== 'closed') toggleTalk(false); else if (document.activeElement === $('say')) $('main').querySelector('button')?.focus(); }
     if (S.menu && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const r = [...$('tkMenu').querySelectorAll('button')], i = r.indexOf(document.activeElement); r[(i + (e.key === 'ArrowDown' ? 1 : -1) + r.length) % r.length].focus(); }
-    if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); toggleTalk(); }
+    if (e.key.toLowerCase() === 't' && !S.viewer && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); toggleTalk(); }
   });
   /* Width of the sheet: drag its edge, arrow keys on it, double-click to go back */
   const grip = $('grip'), setW = w => { S.w = Math.max(340, Math.min(560, Math.min(w, innerWidth - 64 - 560))); document.documentElement.style.setProperty('--tk-w', S.w + 'px'); grip.setAttribute('aria-valuenow', Math.round(S.w)); };

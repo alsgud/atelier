@@ -38,6 +38,7 @@ Who is speaking is told by shape, not colour: your words sit in a neutral bubble
 | 1024–1279 | Rail, page, sheet 380 at most |
 | 768–1023 | The sheet lies over the right edge, 400 wide, `--shadow-3` |
 | < 768 | Full screen over everything, tab bar hidden |
+| Short touch screens (a phone held sideways, under 500 tall) | The full-screen conversation, not the sheet. The sample still draws the sheet here |
 
 - **Fingers:** the phone's 44 px controls and 16 px text also apply at any width under `(pointer: coarse)`, for tablets and a phone held sideways.
 - **Open it:** a Talk button at the end of every project screen's head and the Inbox's head, or the `T` key (not while typing). It replaces "Write to a lead". It stays open as you move between screens.
@@ -123,7 +124,7 @@ Only `transform` and `opacity` move (the card's colour fades). With reduced moti
 4. **Phone keyboard:** size the screen from `visualViewport` (`height`, `offsetTop`), not from `vh`; iOS lays the keyboard over the page. Box text is 16 px so the page never zooms. Pressing Send must not close the keyboard.
 5. **Enter sends** with a physical keyboard, Shift+Enter makes a new line. On a touch screen Enter is a new line and the button sends.
 6. **Back on the phone** (the arrow or the edge swipe) closes the picture first, then the conversation. Give both an entry in the history.
-7. **Read out answers** in a polite live region. On the phone only the top layer can be reached: the page is `inert` behind the talk, and the talk is `inert` behind an open picture. Closing the picture puts the focus back on it in the thread. Esc on the PC moves from the box to the page and leaves the sheet open.
+7. **Read out answers** in a polite live region. On the phone only the top layer can be reached: the page is `inert` behind the talk, and the talk is `inert` behind an open picture. A picture opened on the phone keeps its own screen until you close it, even when the phone is turned or the window widened past 768; a playing video carries on. Held sideways (under 500 tall) the picture takes the full height, with its name, Close and Talk about this in a 220 px column on the right. Tie `inert` to what is showing, never to the width alone, so nothing visible is ever dead. Closing the picture puts the focus back on it in the thread. Esc on the PC moves from the box to the page and leaves the sheet open.
 8. **Times and words are escaped plain text.** Keep line breaks. Files show only from the view port.
 
 ## What it needs from the server
@@ -173,6 +174,9 @@ All of this is agreed with the lead and being built by the server task (x82b), s
 - Tab reached the talk hidden behind an open picture. It is now `inert`.
 - Touch sizes followed the screen's width, so a tablet got 36 px controls. They now follow the finger too.
 - Three states were missing once the server's answers were known: withdrawn, no title, too long.
+
+**Round 5** (independent review)
+- Turning the phone with a picture open hid the picture but left everything under it switched off. The picture now stays up, larger than it was upright. Rule 7 above.
 
 ## For the lead and the owner
 
