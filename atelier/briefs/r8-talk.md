@@ -22,6 +22,11 @@ One continuous conversation per project, on PC and phone, that feels like talkin
 - **The lead answers with `atelier say <project> "<text>" [--attach "a.png=caption | ..."] [--about A-12]`.** It never makes an Inbox item. Decisions still go through `atelier ask`, and the conversation shows such an item as a card that opens it.
 - **Unread:** the overview carries a count per project of lead messages the owner hasn't seen, for a quiet mark. It never counts as "needs you".
 
+### Added to the contract, 26 Dec (request b4q4 from the designer; the lead said yes to all three)
+1. **No message is ever posted twice.** The chat POST accepts an optional `clientId` made by the page (checked: short, plain characters). A repeat of the same `clientId` in the same project returns the message already stored: no second copy, no second wake. GET returns `clientId` on the owner's messages.
+2. **`lead.since`** on GET `/api/chat`: when the lead's latest step began (`since` in `lib/lead-activity.mjs`), or null when unknown. It is the time of the latest step, not of the whole turn, so word it that way on screen.
+3. **The decision card matches the Inbox.** A message with `about.kind: 'ask'` also returns `about.title`, `about.state` (`waiting` | `answered` | `withdrawn`) and `about.answer`, read from the item each time and never copied into the store. Only items of the same project; an unknown one returns no title and the page shows a plain link. An answered item can change without a new message, so the page refreshes the cards it shows: GET also returns `asks: { [id]: { title, state, answer } }` for the asks among the project's latest messages, whatever `after` is.
+
 ## Task 1: the server side (backend)
 - Build the store, endpoints, `say` command and unread count above.
 - A chat message wakes the lead as fast as an owner note does, with its **whole text**, the paths of any files it can open, and the exact command to answer with. Several messages sent quickly arrive together.
