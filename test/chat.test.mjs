@@ -90,8 +90,8 @@ after(async () => {
   for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill();
   server.closeAllConnections?.();
   await new Promise(r => server.close(r));
-  await sleep(200);
-  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* a worker may still hold a file */ }
+  // The dashboard's reads worker may be running git in the repo for a moment yet, which holds the folder.
+  await until(() => { try { fs.rmSync(root, { recursive: true, force: true }); return !fs.existsSync(root); } catch { return false; } }, 30_000, 'the temp folder going');
 });
 const get = async (url, headers = { cookie }) => { const r = await fetch(base + url, { headers }); return { status: r.status, body: await r.json() }; };
 const post = async (url, body, headers = { cookie, 'x-atelier': '1' }) => { const r = await fetch(base + url, { method: 'POST', headers, body }); return { status: r.status, body: await r.json() }; };
