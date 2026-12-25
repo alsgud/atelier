@@ -101,6 +101,8 @@ button.tk-about:hover { border-color: var(--border-strong); background: var(--su
 .tk-ask .k { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--needs); }
 .tk-ask b { font-weight: var(--weight-semibold); text-wrap: pretty; }
 .tk-ask .btn { justify-self: start; }
+.tk-ask.is-gone { border-color: var(--border); }
+.tk-ask.is-gone :is(.k, b) { color: var(--text-2); }
 .tk-ask.is-done { background: var(--done-soft); border-color: transparent; }
 .tk-ask.is-done .k { color: var(--done); }
 .tk-ask.is-done .k .icon { animation: tk-tick var(--spring-snappy-dur) var(--spring-snappy); }
@@ -237,6 +239,14 @@ button.tk-about:hover { border-color: var(--border-strong); background: var(--su
   .tk-file button { width: 44px; height: 44px; margin: -6px -6px 0 0; padding: 0 0 8px 8px; }
   .tk-with .tk-about .tk-ib { width: 44px; }
 }
+/* A tablet, or a phone held sideways, is wide but still used with a finger */
+@media (pointer: coarse) {
+  :root { --tk-hit: 44px; --tk-font: var(--text-md); --tk-lead: var(--leading-md); }
+  .tk-text { min-height: 44px; min-width: 44px; }
+  .tk-ask .btn, .tk-note .btn, .tk-jump { height: 44px; }
+  .tk-file button { width: 44px; height: 44px; margin: -6px -6px 0 0; padding: 0 0 8px 8px; }
+  .tk-with .tk-about .tk-ib { width: 44px; }
+}
 /* App feel: controls never select; words in the conversation do */
 .tk button, .tk-head, .tk-rc, .tk-time, .tk-now, .tk-note { user-select: none; -webkit-user-select: none; }
 .tk button:focus-visible, .tk [tabindex]:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: -2px; }
@@ -258,7 +268,9 @@ button.tk-about:hover { border-color: var(--border-strong); background: var(--su
   .vw-over .ft { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) max(var(--safe-bottom, env(safe-area-inset-bottom)), var(--space-4)); color: var(--text-2); }
 }
 .vid { position: relative; width: 100%; max-width: 860px; }
+.vid .scr { position: relative; overflow: hidden; border-radius: var(--radius-md); }
 .vid img { width: 100%; }
+@media (max-width: 767px) { .vw-over .scr { border-radius: 0; } .vw-over .ctl { padding-inline: var(--space-4); } }
 .vid .sheen { position: absolute; inset: 0; border-radius: var(--radius-md); background: linear-gradient(100deg, transparent 40%, rgba(255, 255, 255, .16) 50%, transparent 60%); opacity: 0; }
 .vid.is-play .sheen { opacity: 1; animation: vid 4s linear infinite; }
 @keyframes vid { from { transform: translateX(-40%); } to { transform: translateX(40%); } }

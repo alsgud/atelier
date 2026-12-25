@@ -39,6 +39,7 @@ Who is speaking is told by shape, not colour: your words sit in a neutral bubble
 | 768–1023 | The sheet lies over the right edge, 400 wide, `--shadow-3` |
 | < 768 | Full screen over everything, tab bar hidden |
 
+- **Fingers:** the phone's 44 px controls and 16 px text also apply at any width under `(pointer: coarse)`, for tablets and a phone held sideways.
 - **Open it:** a Talk button at the end of every project screen's head and the Inbox's head, or the `T` key (not while typing). It replaces "Write to a lead". It stays open as you move between screens.
 - **Phone:** a fifth tab, **Talk**, in the middle of the tab bar. It opens the lead of the project you're in, or the last one you talked with. No Talk button in the phone's page head: the tab is right there.
 - **Inbox beside the sheet:** when the page is under 1040 wide, the waiting list moves under the item (a container query on the page, not the window).
@@ -83,10 +84,13 @@ New icons, on the same 24 grid (in `talk.js`): `talk`, `send`, `down`, `mic`, `s
 | New since last time (`new`) | A line above the first unseen message, gone when you close | New |
 | You send a picture (`mypicture`) | Under your words, on your side | |
 | Adding files (`adding`) | Tiles; Send is off until they're in | Ready when your files are added |
-| File refused (`toobig`) | A notice that names the file | studio-tour.mov is too big. The limit is 50 MB. · song.mp3 can't be sent. Pictures, PDFs and short videos can. |
-| Video from the lead (`video`) | Its first frame with play and length. It never plays by itself | |
+| File refused (`toobig`) | A notice that names the file | studio-tour.mov is too big. The limit is 40 MB. · song.mp3 can't be sent. Pictures, PDFs and short videos can. · 16 files is the most in one message. Send the rest in the next one. |
+| Message too long (`toolong`) | A notice, and Send is off. It clears as soon as the text fits; nothing is cut | That's too long to send. Shorten it to 20,000 characters. |
+| Video from the lead (`video`) | Its first frame with play and length. It never plays by itself. On the phone it opens edge to edge, its controls `--space-4` in from both sides. A message arriving underneath never restarts it | |
 | Decision waiting (`decision`) | Red dot and words, and a button to the Inbox. You decide there, never here | Needs your decision · Open in Inbox |
 | Decision made (`decided`) | The same card, green, with your answer | You chose Shelf at night · See the decision |
+| Decision withdrawn (`withdrawn`) | The same card gone quiet: grey, no dot, no button colour | No longer needed · See it in the Inbox |
+| An item with no title (`nameless`) | Only a link under the words | See it in the Inbox |
 | Speaking (`listening`) | Lilac edge and mic, a ring that grows with your voice, words in the box as you say them | Listening. Your words appear below. |
 | Other leads (`leads`) | Each lead's window, last line or your draft, an unread mark | Draft: Too dark for me. |
 | Loading (`loading`) | Grey lines. The box already works | |
@@ -115,24 +119,31 @@ Only `transform` and `opacity` move (the card's colour fades). With reduced moti
 
 1. **News never disturbs writing.** An answer arriving never touches the text, the cursor, the focus or, when you've scrolled up, the scroll. Update messages in place by id; don't redraw the thread.
 2. **You are "at the bottom" within 60 px.** Only then does the thread follow. While it slides up, count yourself as at the bottom, or "Latest" flashes.
-3. **Drafts are kept per project** on the device: words, files and what it's about.
+3. **Drafts are kept per project** on the device: words, files and what it's about. The sample's `keep()` saves only the words; don't copy it as it is.
 4. **Phone keyboard:** size the screen from `visualViewport` (`height`, `offsetTop`), not from `vh`; iOS lays the keyboard over the page. Box text is 16 px so the page never zooms. Pressing Send must not close the keyboard.
 5. **Enter sends** with a physical keyboard, Shift+Enter makes a new line. On a touch screen Enter is a new line and the button sends.
 6. **Back on the phone** (the arrow or the edge swipe) closes the picture first, then the conversation. Give both an entry in the history.
-7. **Read out answers** in a polite live region. The page behind the phone's screen is `inert`. Esc on the PC moves from the box to the page and leaves the sheet open.
+7. **Read out answers** in a polite live region. On the phone only the top layer can be reached: the page is `inert` behind the talk, and the talk is `inert` behind an open picture. Closing the picture puts the focus back on it in the thread. Esc on the PC moves from the box to the page and leaves the sheet open.
 8. **Times and words are escaped plain text.** Keep line breaks. Files show only from the view port.
 
 ## What it needs from the server
 
-Already in the brief's shape: messages, `lead.state` and `line`, `seenAt`, files, `about`, unread counts. Asked of the lead as request b4q4:
+All of this is agreed with the lead and being built by the server task (x82b), so no fallbacks are needed.
 
-1. **A page-made id on each sent message**, so sending again never posts it twice. Without it, "Send again" and the automatic resend aren't safe.
-2. **When the lead's current step began**, for "3 min". Without it, leave the time out.
-3. **The decision's title, state and answer** with a message about an Inbox item, so the card and the Inbox can't disagree. Without it, read them from the overview.
+| What | How the design uses it |
+|---|---|
+| `clientId`, made by the page and sent with each message | A repeat is the same message. "Send again" and the automatic resend reuse the same id; match the owner's messages from GET by it, so the one on screen becomes the real one instead of appearing twice |
+| `lead.state`, `lead.line` | The window, the word in the head and the step. When the lead is off, use the notice's words below, not both sentences |
+| `lead.since` | When the lead's **latest step** began, not the whole turn. Show it after the step ("Making the shelf lighter 3 min"). It starts again with each step, so never write "working for 3 min". `null` means unknown: show no time. Under a minute, show none either |
+| Read or not | `seenAt` only says you have seen a lead's message. The lead has yours once `lead.state` turns to reading or working after it was sent. Sent while a step was already running: "Received. The lead reads it after this step." |
+| `about.title`, `about.state`, `about.answer` | The card: `waiting`, `answered` or `withdrawn` |
+| `asks: { [id]: { title, state, answer } }` | The same for the latest messages' items. Redraw a card from here when it changes; no new message comes |
+| An item without a title | A plain link, never an empty card |
+| Limits | 40 MB a file, 16 files and 20,000 characters a message. PNG, JPEG, WebP, GIF, PDF, MP4, MOV, WebM. List these types in the file picker: iPhones should then hand over a JPEG instead of a HEIC (not tested on a real one) |
 
 ## Accessibility (measured on this page)
 
-- 27 states at 360, 390, 800, 1100 and 1440, dark, plus light at 390 and 1440. 4,338 pieces of text: the lowest contrast is 5.20 to 1 (4.5 is the bar). The label on top of a video's first frame wasn't measured.
+- 30 states at 360, 390, 800, 1100 and 1440, dark, plus light at 390 and 1440. 4,814 pieces of text: the lowest contrast is 5.20 to 1 (4.5 is the bar). The label on top of a video's first frame wasn't measured.
 - Every control has a name, and is at least 44×44 on the phone.
 - 124 Tab stops in four states all show the focus ring.
 - Not tested: a real iPhone (keyboard, edge swipe, safe areas) and a real screen reader.
@@ -156,8 +167,17 @@ Already in the brief's shape: messages, `lead.state` and `line`, `seenAt`, files
 - Several buttons closed the conversation by mistake; fixed, and now covered by the run-through.
 - At its brightest the window lost its panes. The light stops at 60 %.
 
+**Round 4** (independent review)
+- Play did nothing on the phone when the same video was also on the page behind: two players shared one id. Play now belongs to the player you press.
+- The video's controls touched both screen edges. They now sit `--space-4` in.
+- Tab reached the talk hidden behind an open picture. It is now `inert`.
+- Touch sizes followed the screen's width, so a tablet got 36 px controls. They now follow the finger too.
+- Three states were missing once the server's answers were known: withdrawn, no title, too long.
+
 ## For the lead and the owner
 
 - **The fifth tab on the phone** changes the tab bar everywhere. The alternative is a button in the top bar, which is full at 360 px.
+- **The sheet scrolls on its own beside the page.** Two scrolls side by side, never one inside the other. Worth the owner's eye, given "no nested scrolls".
+- **On a tablet held upright (768 to 1023 wide)** the sheet covers about half of the picture being discussed. Closing it shows the whole picture; on a PC-sized window nothing is covered.
 - **Pointing at a spot on a picture** is left to the project board; here a message is about the whole picture.
 - `atelier/DESIGN.md` isn't touched (another task has it open). It needs one line pointing here.

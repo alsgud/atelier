@@ -38,6 +38,7 @@
     glaze: { kind: 'video', title: 'Glaze turning', sub: 'Short film for the top of the page', len: '0:12' },
     words: { kind: 'doc', title: 'Words for the shop', sub: 'Document, 1 page' },
     home: { kind: 'ask', title: 'Which home page should the shop open with?', sub: 'Decision in your Inbox' },
+    nameless: { kind: 'ask' }, // an item the server no longer knows: it comes without a title
   };
   const src = id => T[id]?.src || window.PICS[id];
 
@@ -61,7 +62,7 @@
       tidewatch: mk('tidewatch', [m('t1', 'owner', 'Today 08:40', 'Are the tide times right for the south coast?'), m('t2', 'lead', 'Today 08:52', 'They were an hour out after the clocks changed. Fixed, and checked against the harbour’s own table for the next 30 days.')], { state: 'working', line: 'Checking the harbour tables', since: '6 min' }, { unread: 1 }),
       birdsong: mk('birdsong', [], { state: 'off' }),
     };
-    Object.assign(S, { cur: 'kiln', view: 'ask:home', back: 'project', talk: 'closed', net: 'ok', answered: null, hearing: false, menu: false, viewer: null, turn: 0, loading: false });
+    Object.assign(S, { withdrawn: false, cur: 'kiln', view: 'ask:home', back: 'project', talk: 'closed', net: 'ok', answered: null, hearing: false, menu: false, viewer: null, turn: 0, loading: false });
   };
   const C = () => S.convs[S.cur];
   const now = () => 'Today ' + new Date().toTimeString().slice(0, 5);
@@ -100,8 +101,9 @@
     if (t.kind === 'doc') return aboutChip(f.id) + '</button>';
     return `<button type="button" class="tk-pic${t.tall ? ' tall' : ''}" data-open="${f.id}" aria-label="${t.kind === 'video' ? 'Play' : 'Open'} ${esc(f.caption || t.title)}"><span class="im"><img src="${src(f.id)}" alt="">${t.kind === 'video' ? `<span class="play">${I('play')}${t.len || 'Play'}</span>` : ''}</span>${f.caption ? `<span class="cap">${esc(f.caption)}</span>` : ''}</button>`;
   };
-  const askCard = id => S.answered
-    ? `<div class="tk-ask is-done"><span class="k">${I('check')}You chose ${esc(S.answered)}</span><b>${esc(T[id].title)}</b><button type="button" class="tk-text" data-open="${id}" style="justify-self:start">See the decision</button></div>`
+  const askCard = id => !T[id].title ? `<button type="button" class="tk-text" data-open="${id}" style="justify-self:start">See it in the Inbox</button>`
+    : S.withdrawn ? `<div class="tk-ask is-gone"><span class="k">No longer needed</span><b>${esc(T[id].title)}</b><button type="button" class="tk-text" data-open="${id}" style="justify-self:start">See it in the Inbox</button></div>`
+    : S.answered ? `<div class="tk-ask is-done"><span class="k">${I('check')}You chose ${esc(S.answered)}</span><b>${esc(T[id].title)}</b><button type="button" class="tk-text" data-open="${id}" style="justify-self:start">See the decision</button></div>`
     : `<div class="tk-ask"><span class="k"><span class="dot dot-needs"></span>Needs your decision</span><b>${esc(T[id].title)}</b><button type="button" class="btn btn-secondary" data-open="${id}">Open in Inbox</button></div>`;
 
   const RC = { sending: 'Sending…', received: 'Received', read: 'Read', queued: 'Received. The lead reads it after this step.', kept: 'Received. Waits here until the lead starts.', waiting: 'Not sent yet. Goes when you’re back online.' };
@@ -150,11 +152,13 @@
     $('tkMenu').innerHTML = `<div class="tk-list">${rows}</div>`; $('tkMenu').hidden = !S.menu;
     $('tkSide').innerHTML = `<h2>Leads</h2><div class="tk-list" style="padding:0">${rows}</div>`;
   }
+  const tooLong = d => d.text.length > 20000;
   function drawFoot() {
     const c = C(), d = c.draft, ta = $('say');
     const note = S.hearing ? `<div class="tk-hear" role="status">Listening. Your words appear below.</div>`
       : S.net === 'lost' ? `<div class="tk-note" role="status"><span><b>No connection.</b> Trying again. What you write is kept.</span></div>`
       : c.lead.state === 'off' ? `<div class="tk-note"><span><b>The lead is off.</b> Your messages are kept for when it starts.</span><button type="button" class="btn btn-secondary btn-sm" data-start-lead>Start the lead</button></div>`
+      : tooLong(d) ? `<div class="tk-note is-bad" role="status"><span><b>That’s too long to send.</b> Shorten it to 20,000 characters.</span></div>`
       : c.badFile ? `<div class="tk-note is-bad" role="alert"><span><b>${esc(c.badFile[0])}</b> ${esc(c.badFile[1])}</span><button type="button" class="tk-ib" data-nobad aria-label="Dismiss">${I('x')}</button></div>` : '';
     if ($('note')._h !== note) { $('note').innerHTML = note; $('note')._h = note; }
     const w = `${d.about ? aboutChip(d.about, 'div') + `<button type="button" class="tk-ib" data-noabout aria-label="Remove ${esc(T[d.about].title)}">${I('x')}</button></div>` : ''}${d.files.map((f, i) => `<div class="tk-file${f.up != null ? ' is-up' : ''}">${T[f.id].kind === 'doc' ? `<span class="pdf">${I('log')}PDF</span>` : T[f.id].blobVideo ? `<video src="${src(f.id)}" muted></video>` : `<img src="${src(f.id)}" alt="${esc(T[f.id].title)}">`}${f.up != null ? `<span class="up" role="progressbar" aria-label="Adding ${esc(T[f.id].title)}" aria-valuenow="${Math.round(f.up * 100)}"><i style="--v:${f.up}"></i></span>` : ''}<button type="button" data-nofile="${i}" aria-label="Remove ${esc(T[f.id].title)}"><i>${I('x')}</i></button></div>`).join('')}`;
@@ -163,7 +167,7 @@
     ta.placeholder = S.hearing ? 'Listening…' : `Message the ${S.cur} lead`;
     ta.setAttribute('aria-label', `Message the ${S.cur} lead`);
     $('send').hidden = !(d.text.trim() || d.files.length || d.about);
-    const up = d.files.some(f => f.up != null); $('send').setAttribute('aria-disabled', up); $('send').title = up ? 'Ready when your files are added' : 'Send (Enter)';
+    const up = d.files.some(f => f.up != null); $('send').setAttribute('aria-disabled', up || tooLong(d)); $('send').title = up ? 'Ready when your files are added' : tooLong(d) ? 'Too long to send' : 'Send (Enter)';
     $('mic').classList.toggle('is-on', S.hearing); $('mic').innerHTML = I(S.hearing ? 'stop' : 'mic');
     $('mic').setAttribute('aria-label', S.hearing ? 'Stop listening' : 'Speak instead of typing'); $('mic').title = $('mic').getAttribute('aria-label');
     $('tk').classList.toggle('is-hearing', S.hearing);
@@ -174,26 +178,31 @@
   const talkBtn = () => { const u = C().unread; return `<button type="button" class="btn btn-secondary btn-sm" data-talk aria-expanded="${S.talk === 'panel'}" aria-label="Talk with the ${S.cur} lead${u ? ', new message' : ''}">${I('talk')}Talk${u ? '<i class="tk-new"></i>' : ''}</button>`; };
   const talkThis = id => `<button type="button" class="btn btn-secondary btn-sm" data-this="${id}">${I('talk')}Talk about this</button>`;
   function drawPage() {
-    const [k, id] = S.view.split(':'), done = S.answered; let h = '';
-    if (k === 'ask') h = `<header class="hf-head"><h1>Inbox</h1><span class="sum">${done ? 'Nothing needs you' : '1 waiting <i>· 1 needs you now</i>'}</span><div class="end">${talkBtn()}</div></header>
-      <div class="in"><section class="focus"><div class="focus-head"><div class="eyebrow">${done ? `<span class="kind" style="color:var(--done)">${I('check')}You chose ${esc(done)}</span>` : '<span class="is-needs"><span class="dot dot-needs"></span>Needs you now</span>'}<span class="sep">·</span><span>kiln</span></div><h2 class="title-display">Which home page should the shop open with?</h2></div>
+    const [k, id] = S.view.split(':'), done = S.answered, gone = S.withdrawn, over = done || gone; let h = '';
+    if (k === 'ask') h = `<header class="hf-head"><h1>Inbox</h1><span class="sum">${over ? 'Nothing needs you' : '1 waiting <i>· 1 needs you now</i>'}</span><div class="end">${talkBtn()}</div></header>
+      <div class="in"><section class="focus"><div class="focus-head"><div class="eyebrow">${done ? `<span class="kind" style="color:var(--done)">${I('check')}You chose ${esc(done)}</span>` : gone ? '<span>No longer needed</span>' : '<span class="is-needs"><span class="dot dot-needs"></span>Needs you now</span>'}<span class="sep">·</span><span>kiln</span></div><h2 class="title-display">Which home page should the shop open with?</h2></div>
       <div class="focus-body"><p class="lede">Both are finished. The shelf feels more like the studio; the table is easier to read on a phone.</p><div class="frames">${pic('night')}${pic('morning')}</div></div>
-      <div class="dock">${done ? `<div class="dock-row"><span class="dock-msg is-done">${I('check')}The builder starts on ${esc(done)} now</span><button type="button" class="btn btn-ghost" data-undo>Undo</button></div>` : `<div class="dock-row"><button type="button" class="btn btn-primary" data-pick="Shelf at night">Use the shelf</button><button type="button" class="btn btn-secondary" data-pick="Morning table">Use the table</button><button type="button" class="btn btn-ghost talk-this" data-this="home">${I('talk')}Talk about this</button></div>`}</div></section>
-      <aside class="queue"><div class="queue-group"><div class="queue-head${done ? '' : ' is-needs'}">${done ? 'Decided today' : 'Needs you now'}<span class="n">1</span></div><div class="q" aria-current="true"><b>Which home page should the shop open with?</b><small>kiln, ${done ? 'you chose ' + esc(done) : 'decision'}</small></div></div></aside></div>`;
+      <div class="dock">${done ? `<div class="dock-row"><span class="dock-msg is-done">${I('check')}The builder starts on ${esc(done)} now</span><button type="button" class="btn btn-ghost" data-undo>Undo</button></div>` : gone ? `<div class="dock-row"><span class="dock-msg">The lead took this question back. There’s nothing to decide.</span></div>` :`<div class="dock-row"><button type="button" class="btn btn-primary" data-pick="Shelf at night">Use the shelf</button><button type="button" class="btn btn-secondary" data-pick="Morning table">Use the table</button><button type="button" class="btn btn-ghost talk-this" data-this="home">${I('talk')}Talk about this</button></div>`}</div></section>
+      <aside class="queue"><div class="queue-group"><div class="queue-head${over ? '' : ' is-needs'}">${done ? 'Decided today' : gone ? 'Closed today' : 'Needs you now'}<span class="n">1</span></div><div class="q" aria-current="true"><b>Which home page should the shop open with?</b><small>kiln, ${done ? 'you chose ' + esc(done) : gone ? 'no longer needed' : 'decision'}</small></div></div></aside></div>`;
     else if (k === 'project') h = `<header class="hf-head"><h1>${S.cur}</h1><span class="sum">Lead ${C().lead.state === 'off' ? 'off' : 'on'}</span><div class="end">${talkBtn()}</div></header><div class="pg">${S.cur === 'kiln' ? `<div><h2 class="title-display" style="font-weight:400">The shop works. Its front door is waiting for you.</h2></div><section><h2>Latest pictures</h2><div class="frames">${pic('night')}${pic('morning')}</div></section><section><h2>Documents</h2><button type="button" class="d-row" data-open="words">${I('log')}Words for the shop<small>Today</small></button></section>` : `<h2 class="title-display" style="font-weight:400">${S.cur === 'tidewatch' ? 'Tide times are being checked against the harbours.' : 'Nothing is running here yet.'}</h2>`}</div>`;
     else { const t = T[id]; h = `<header class="hf-head"><button type="button" class="back" data-back>${I('chevron-left')}Back</button><h1>${esc(t.title)}</h1><div class="end">${talkThis(id)}</div></header>${t.kind === 'doc' ? docHTML() : `<div class="vw-stage">${t.kind === 'video' ? vidHTML(id) : `<img src="${src(id)}" alt="${esc(t.title)}" data-stage>`}</div>`}`; }
     if ($('main')._h !== h) { $('main').innerHTML = h; $('main')._h = h; }
     const nav = [['ask:home', 'inbox', 'Inbox'], ['', 'office', 'Office'], ['', 'activity', 'Activity']], anyNew = Object.values(S.convs).some(c => c.unread);
-    $('side').innerHTML = `<span class="brand"><span class="lockup">${mark(20)}Atelier</span></span><nav class="nav" aria-label="Places">${nav.map(([v, i, t]) => `<a class="nav-item" href="#" data-go="${v}"${k === 'ask' && t === 'Inbox' && S.talk !== 'full' ? ' aria-current="page"' : ''}>${I(i)}${t}${t === 'Inbox' && !done ? '<span class="count is-needs">1</span>' : ''}</a>`).join('')}</nav>
-      <nav class="nav" aria-label="Projects">${Object.values(S.convs).map(c => `<a class="nav-item" href="#" data-proj="${c.alias}"${c.alias === S.cur && (k !== 'ask' || S.talk === 'full') ? ' aria-current="page"' : ''}><span class="dot${c.lead.state === 'off' ? '' : ' dot-active'}"></span>${c.alias}${c.unread ? `<span class="msg" role="img" aria-label="New message from the lead">${I('talk')}</span>` : ''}${c.alias === 'kiln' && !done ? `<span class="count is-needs">1</span>` : ''}</a>`).join('')}</nav>`;
+    $('side').innerHTML = `<span class="brand"><span class="lockup">${mark(20)}Atelier</span></span><nav class="nav" aria-label="Places">${nav.map(([v, i, t]) => `<a class="nav-item" href="#" data-go="${v}"${k === 'ask' && t === 'Inbox' && S.talk !== 'full' ? ' aria-current="page"' : ''}>${I(i)}${t}${t === 'Inbox' && !over ? '<span class="count is-needs">1</span>' : ''}</a>`).join('')}</nav>
+      <nav class="nav" aria-label="Projects">${Object.values(S.convs).map(c => `<a class="nav-item" href="#" data-proj="${c.alias}"${c.alias === S.cur && (k !== 'ask' || S.talk === 'full') ? ' aria-current="page"' : ''}><span class="dot${c.lead.state === 'off' ? '' : ' dot-active'}"></span>${c.alias}${c.unread ? `<span class="msg" role="img" aria-label="New message from the lead">${I('talk')}</span>` : ''}${c.alias === 'kiln' && !over ? `<span class="count is-needs">1</span>` : ''}</a>`).join('')}</nav>`;
     $('rail').innerHTML = `<a href="#" data-go="ask:home" aria-label="Atelier">${mark(22)}</a>${nav.map(([v, i, t]) => `<a href="#" data-go="${v}" aria-label="${t}"${k === 'ask' && t === 'Inbox' ? ' aria-current="page"' : ''}>${I(i)}</a>`).join('')}${Object.values(S.convs).map(c => `<a href="#" data-proj="${c.alias}" aria-label="${c.alias}${c.unread ? ', new message' : ''}">${c.alias.slice(0, 2)}${c.unread ? '<i class="tk-new"></i>' : ''}</a>`).join('')}`;
     $('top').innerHTML = `<span class="lockup">${mark(20)}Atelier</span>`;
     $('tabs').innerHTML = [['ask:home', 'inbox', 'Inbox'], ['', 'office', 'Office'], ['talk', 'talk', 'Talk'], ['project', 'projects', 'Projects'], ['', 'activity', 'Activity']].map(([v, i, t]) => `<button type="button" ${v === 'talk' ? 'data-talk' : `data-go="${v}"`}${(k === 'ask' && t === 'Inbox') || (k !== 'ask' && t === 'Projects') ? ' aria-current="page" style="color:var(--text)"' : ''} aria-label="${t}${v === 'talk' && anyNew ? ', new message' : ''}">${I(i)}${t}${v === 'talk' && anyNew ? '<i class="tk-new"></i>' : ''}</button>`).join('');
   }
   const docHTML = () => `<article class="doc"><h1>Words for the shop</h1><p>Short, warm and exact. We say what a pot is for before what it is made of.</p><h2>The front page</h2><p>“Made slowly, by the marsh.” One button: “See the shelf”.</p><h2>A pot’s page</h2><p>Start with the size of the hand that holds it. “Fits two hands and a lot of soup.” Then the clay, the glaze and the firing, in one line.</p><h2>When something is sold</h2><p>“This one has gone home with someone. The next firing is on the 14th.”</p></article>`;
-  const vidHTML = id => T[id].blobVideo ? `<video src="${src(id)}" controls playsinline style="max-width:100%;max-height:70vh"></video>` : `<div class="vid" id="vid"><div style="position:relative;overflow:hidden;border-radius:10px"><img src="${src(id)}" alt="${esc(T[id].title)}" data-stage><span class="sheen"></span></div><div class="ctl"><button type="button" class="tk-ib" data-play aria-label="Play">${I('play')}</button><span class="trk"><i id="vp"></i></span><span id="vt">0:00 / 0:12</span></div></div>`;
+  const vidHTML = id => T[id].blobVideo ? `<video src="${src(id)}" controls playsinline style="max-width:100%;max-height:70vh"></video>` : `<div class="vid"><div class="scr"><img src="${src(id)}" alt="${esc(T[id].title)}" data-stage><span class="sheen"></span></div><div class="ctl"><button type="button" class="tk-ib" data-play aria-label="Play">${I('play')}</button><span class="trk"><i></i></span><span class="len">0:00 / 0:12</span></div></div>`;
   function drawViewer() {
-    const v = $('over'), id = S.viewer; v.hidden = !id; if (!id) { v.innerHTML = ''; return; } const t = T[id];
+    const v = $('over'), id = S.viewer, over = PHONE.matches && S.talk !== 'closed';
+    // Only the top layer can be reached: the picture, else the talk, else the page
+    v.hidden = !id; $('tk').inert = !!id; $('main').inert = $('tabs').inert = !!id || over;
+    if (!id) { v.innerHTML = ''; v._id = null; return; }
+    if (v._id === id) return; v._id = id; // an answer arriving underneath never restarts a video
+    const t = T[id];
     v.innerHTML = `<div class="bar"><b>${esc(t.title)}</b><button type="button" class="tk-ib" data-unview aria-label="Close">${I('x')}</button></div><div class="mid${t.kind === 'doc' ? ' is-doc' : ''}">${t.kind === 'doc' ? docHTML() : t.kind === 'video' ? vidHTML(id) : `<img src="${src(id)}" alt="${esc(t.title)}" data-stage>`}</div><div class="ft"><span>${esc(t.sub)}</span><button type="button" class="btn btn-secondary btn-lg" data-this="${id}">${I('talk')}Talk about this</button></div>`;
   }
 
@@ -207,7 +216,7 @@
     const foot = atFoot(), h0 = $('thread').offsetHeight;
     const t = S.talk, tk = $('tk'), was = tk.hidden;
     document.querySelector('.hf').dataset.talk = t; tk.hidden = t === 'closed'; tk.setAttribute('aria-label', `Talk with the ${S.cur} lead`);
-    document.body.classList.toggle('is-talking', t !== 'closed'); $('main').inert = PHONE.matches && t !== 'closed'; $('tabs').inert = $('main').inert;
+    document.body.classList.toggle('is-talking', t !== 'closed');
     drawPage(); drawHead(); drawThread(); drawFoot(); drawViewer();
     if (tk.hidden) return;
     if (was) { tk.classList.add('is-in'); setTimeout(() => tk.classList.remove('is-in'), 800); }
@@ -244,7 +253,7 @@
   ];
   function send() {
     const c = C(), d = c.draft; if (!(d.text.trim() || d.files.length || d.about)) return;
-    if (d.files.some(f => f.up != null)) return;
+    if (d.files.some(f => f.up != null) || tooLong(d)) return;
     if (S.hearing) hear(false);
     const x = m('o' + ++S.seq, 'owner', now(), d.text.trim(), { files: d.files.map(f => ({ id: f.id })), about: d.about, st: S.net === 'lost' ? 'waiting' : 'sending' });
     c.messages.push(x); c.draft = { text: '', files: [], about: null }; c.newFrom = null; c.pos = null; keep();
@@ -272,7 +281,7 @@
   }
   function unview() {
     const id = S.viewer, st = $('over').querySelector('[data-stage]')?.getBoundingClientRect(), el = S.from; S.viewer = null; drawViewer();
-    if (st && el?.isConnected) fly(st, id, () => el.querySelector('img')); el?.focus?.({ preventScroll: true });
+    if (st && el?.isConnected) fly(st, id, () => el.querySelector('img')); (el?.isConnected ? el : $('who'))?.focus({ preventScroll: true });
   }
   function talkAbout(id, el) {
     const from = box(PHONE.matches && S.viewer ? $('over').querySelector('[data-stage]') : $('main').querySelector('[data-stage]') || el);
@@ -295,9 +304,10 @@
   function add(list) {
     const c = C(); c.badFile = null;
     for (const f of list) {
-      const kind = /^image\/(png|jpeg|webp|gif|heic)/.test(f.type) ? 'picture' : f.type === 'application/pdf' ? 'doc' : /^video\//.test(f.type) ? 'video' : null;
+      if (c.draft.files.length >= 16) { c.badFile = ['16 files is the most in one message.', 'Send the rest in the next one.']; break; }
+      const kind = /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'picture' : f.type === 'application/pdf' ? 'doc' : /^video\/(mp4|quicktime|webm)$/.test(f.type) ? 'video' : null;
       if (!kind) { c.badFile = [`${f.name} can’t be sent.`, 'Pictures, PDFs and short videos can.']; continue; }
-      if (f.size > 50 * 1048576) { c.badFile = [`${f.name} is too big.`, 'The limit is 50 MB.']; continue; }
+      if (f.size > 40 * 1048576) { c.badFile = [`${f.name} is too big.`, 'The limit is 40 MB.']; continue; }
       const id = 'f' + ++S.seq; T[id] = { kind, title: f.name, sub: 'From you', src: URL.createObjectURL(f), blobVideo: kind === 'video', len: '' };
       const e = { id, up: .15 }; c.draft.files.push(e); later(() => { e.up = .7; drawFoot(); }, 150); later(() => { delete e.up; drawFoot(); }, 500);
     }
@@ -320,10 +330,13 @@
     'Answered with a picture': ['answered', talkTo(c => { c.messages.push(mine(ASKED, 'read', { about: 'night' }), m('a1', 'lead', 'Today 09:26', SCRIPT[0].text, SCRIPT[0].x)); S.view = 'see:dusk'; })],
     'You send a picture': ['mypicture', talkTo(c => { c.messages.push(mine('This light, from my kitchen this morning', 'read', { files: [{ id: 'mug' }] }), m('a1', 'lead', 'Today 09:26', 'That’s useful. The light comes from the left and stays cool, so I’ll ask the designer for the same on the shelf.')); S.view = 'ask:home'; })],
     'Adding files': ['adding', talkTo(c => { c.draft.files = [{ id: 'mug' }, { id: 'words' }, { id: 'morning', up: .55 }]; c.draft.text = 'Like this'; })],
-    'File refused': ['toobig', talkTo(c => { c.badFile = ['studio-tour.mov is too big.', 'The limit is 50 MB.']; c.draft.text = 'Here’s the studio'; })],
+    'File refused': ['toobig', talkTo(c => { c.badFile = ['studio-tour.mov is too big.', 'The limit is 40 MB.']; c.draft.text = 'Here’s the studio'; })],
     'Video from the lead': ['video', talkTo(c => { c.messages.push(mine('Could something move at the top?', 'read'), m('a1', 'lead', 'Today 09:26', SCRIPT[2].text, SCRIPT[2].x)); S.view = 'see:glaze'; })],
     'Decision waiting': ['decision', () => { S.talk = 'panel'; C().messages.push(mine('Do they both work on a small phone?', 'read'), m('a1', 'lead', 'Today 09:26', SCRIPT[1].text, SCRIPT[1].x)); }],
     'Decision made': ['decided', () => { STATES['Decision waiting'][1](); S.answered = 'Shelf at night'; }],
+    'Decision withdrawn': ['withdrawn', () => { STATES['Decision waiting'][1](); S.withdrawn = true; }],
+    'About an item with no name': ['nameless', () => { S.talk = 'panel'; S.view = 'project'; C().messages.push(m('a1', 'lead', 'Today 09:26', 'This one is settled now. Thank you.', { ask: 'nameless' })); }],
+    'Message too long': ['toolong', talkTo(c => { c.draft.text = 'Here are all my notes from the studio. '.repeat(530); })],
     'Listening to you': ['listening', talkTo(c => { S.hearing = true; c.draft.text = 'Can the shelf be a little lighter, I want to'; })],
     'Lead is off': ['off', talkTo(c => { c.messages.push(mine(ASKED, 'kept', { about: 'night' })); c.lead = { state: 'off' }; })],
     'Connection lost': ['lost', talkTo(c => { S.net = 'lost'; c.messages.push(mine(ASKED, 'waiting', { about: 'night' })); })],
@@ -366,10 +379,11 @@
     else if ((b = q('[data-nofile]'))) { C().draft.files.splice(b.dataset.nofile, 1); drawFoot(); $('say').focus({ preventScroll: true }); }
     else if (q('[data-nobad]')) { C().badFile = null; drawFoot(); $('say').focus({ preventScroll: true }); }
     else if (q('#jump')) { sc.scrollTo({ top: sc.scrollHeight, behavior: calm() ? 'auto' : 'smooth' }); }
-    else if (q('[data-play]')) play();
+    else if ((b = q('[data-play]'))) play(b.closest('.vid'));
   });
-  let vt; function play() { const v = $('vid'); clearInterval(vt); const on = v.classList.toggle('is-play'); v.querySelector('[data-play]').innerHTML = I(on ? 'pause' : 'play'); v.querySelector('[data-play]').setAttribute('aria-label', on ? 'Pause' : 'Play'); if (on) vt = setInterval(() => { if (!v.isConnected) return clearInterval(vt); v.t = ((v.t || 0) + .25) % 12; $('vp').style.setProperty('--v', v.t / 12); $('vt').textContent = `0:${String(v.t | 0).padStart(2, '0')} / 0:12`; }, 250); }
-  $('say').addEventListener('input', e => { C().draft.text = e.target.value; $('send').hidden = !(e.target.value.trim() || C().draft.files.length || C().draft.about); keep(); });
+  // The player you pressed: on the phone the same video can also be on the page behind.
+  let vt; function play(v) { clearInterval(vt); const on = v.classList.toggle('is-play'); v.querySelector('[data-play]').innerHTML = I(on ? 'pause' : 'play'); v.querySelector('[data-play]').setAttribute('aria-label', on ? 'Pause' : 'Play'); if (on) vt = setInterval(() => { if (!v.isConnected) return clearInterval(vt); v.t = ((v.t || 0) + .25) % 12; v.querySelector('.trk i').style.setProperty('--v', v.t / 12); v.querySelector('.len').textContent = `0:${String(v.t | 0).padStart(2, '0')} / 0:12`; }, 250); }
+  $('say').addEventListener('input', e => { C().draft.text = e.target.value; drawFoot(); keep(); });
   $('say').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); send(); } });
   $('send').addEventListener('click', send);
   $('send').addEventListener('pointerdown', e => e.preventDefault()); // the keyboard stays up while you send
