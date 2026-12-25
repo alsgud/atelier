@@ -1,9 +1,13 @@
 ---
 name: performance-optimization
-description: Optimizes application performance across frontend, backend, queries, and databases. Use when performance requirements exist, when you suspect performance regressions, when Core Web Vitals or load times need improvement, when N+1 query patterns need fixing, or when profiling reveals bottlenecks. Use when asked why code is slow or how to make it fast, even when the code is pasted inline and the fix looks obvious.
+description: Measure-first performance work. Use when something is slow or janky, a performance budget applies, or a change may have made things slower.
 ---
 
 # Performance Optimization
+
+> **In Atelier:** standing orders, your role prompt, the brief and the owner's rulings always win over this skill. Nobody is watching the run: where you would check with a person, write it in QUESTIONS.md or file `atelier request --to lead`, and carry on. Don't download or install anything to follow this skill.
+>
+> Measure with what's already here: your headless browser, the project's own benchmarks and timers. The project's budgets win over the example ones below.
 
 ## Overview
 
@@ -39,24 +43,9 @@ Measure before optimizing. Performance work without measurement is guessing — 
 
 ### Step 1: Measure
 
-Two complementary approaches — use both:
+Measure in controlled, repeatable conditions, on real data. If the project already collects field metrics, check those too.
 
-- **Synthetic (Lighthouse, DevTools Performance tab):** Controlled conditions, reproducible. Best for CI regression detection and isolating specific issues.
-- **RUM (web-vitals library, CrUX):** Real user data in real conditions. Required to validate that a fix actually improved user experience.
-
-**Frontend:**
-```javascript
-// Synthetic: Lighthouse in Chrome DevTools (or CI)
-// Chrome DevTools → Performance tab → Record
-// Chrome DevTools MCP → Performance trace
-
-// RUM: Web Vitals library in code
-import { onLCP, onINP, onCLS } from 'web-vitals';
-
-onLCP(console.log);
-onINP(console.log);
-onCLS(console.log);
-```
+**Frontend:** in the headless browser, read timings from the page with `PerformanceObserver` (paint, layout shift, long tasks, event timing) or record frame times.
 
 **Backend:**
 ```javascript
@@ -78,7 +67,7 @@ Use the symptom to decide what to measure first:
 What is slow?
 ├── First page load
 │   ├── Large bundle? --> Measure bundle size, check code splitting
-│   ├── Slow server response? --> Measure TTFB in DevTools Network waterfall
+│   ├── Slow server response? --> Measure TTFB from the request timings
 │   │   ├── DNS long? --> Add dns-prefetch / preconnect for known origins
 │   │   ├── TCP/TLS long? --> Enable HTTP/2, check edge deployment, keep-alive
 │   │   └── Waiting (server) long? --> Profile backend, check queries and caching
@@ -128,7 +117,7 @@ Fix the one thing Step 2 identified, nothing else. The anti-patterns below are t
 - **Unbounded data fetching.** Every list endpoint paginates with a limit and a stable order. [Pattern](references/optimization-patterns.md#unbounded-data-fetching).
 - **Queries that ignore their index.** "Add an index" is the guess; `EXPLAIN ANALYZE` is the measurement. A `Seq Scan` where you expected an index, a `rows=` estimate off by an order of magnitude, and a `Sort` node above the scan each call for a different fix; a bad `rows=` estimate means stale statistics, so run `ANALYZE` rather than adding an index. Index for the shape of the query (equality columns first, then the range or sort column). A plain index will not help a query on a low-selectivity dominant value (a partial index serves the rare value), a leading wildcard (needs trigram or full-text), or a function applied to the column (index the expression, as in `WHERE lower(email) = ?`), and every index taxes every write. Re-run the plan afterwards; an index that did not change it is a revert. [Pattern](references/optimization-patterns.md#queries-that-ignore-their-index).
 - **Connection pool exhaustion.** Signature: *every* endpoint slows at once, time is spent waiting for a connection rather than executing, and the database shows mostly idle sessions. One pool per process, sized so `instances × max` stays under the database's connection ceiling. Bigger is not faster; it relocates the queue to the database where it is harder to see. With unbounded instance counts (serverless, autoscaling), multiplex through a proxy (pgbouncer, RDS Proxy) instead of raising `max`. [Pattern](references/optimization-patterns.md#connection-pool-exhaustion).
-- **Missing caching.** Cache what is expensive to produce and read far more often than it changes; caching an already-fast query adds a network hop and a staleness bug in exchange for nothing. Pick the layer deliberately (in-process, shared, CDN). Every input that changes the response belongs in the key (tenant, locale, permissions, feature flags): a key that omits the viewer is how one user's data gets served to another. Choose one invalidation strategy (TTL, event or tag based, versioned keys) and state the acceptable staleness window explicitly. Guard hot keys against the stampede: serve stale while one request recomputes, or coalesce concurrent misses behind a single in-flight promise. Never cache what must be fresh (balances, permissions, inventory at checkout). [Pattern](references/optimization-patterns.md#missing-caching-backend); request coalescing, write strategies, and negative caching in `references/shared/performance-checklist.md`.
+- **Missing caching.** Cache what is expensive to produce and read far more often than it changes; caching an already-fast query adds a network hop and a staleness bug in exchange for nothing. Pick the layer deliberately (in-process, shared, CDN). Every input that changes the response belongs in the key (tenant, locale, permissions, feature flags): a key that omits the viewer is how one user's data gets served to another. Choose one invalidation strategy (TTL, event or tag based, versioned keys) and state the acceptable staleness window explicitly. Guard hot keys against the stampede: serve stale while one request recomputes, or coalesce concurrent misses behind a single in-flight promise. Never cache what must be fresh (balances, permissions, inventory at checkout). [Pattern](references/optimization-patterns.md#missing-caching-backend).
 
 **Frontend**
 
@@ -169,7 +158,7 @@ Reverted work leaves no trace in git history, which is exactly why the same dead
 | Virtualize the list | INP 240ms → 90ms | kept | Long tasks gone from the trace. |
 | Preconnect to the API origin | LCP 2.8s → 2.8s | reverted | Already same-origin. |
 
-A section in the PR description or a `PERF.md` in the repo both work. What matters is that the next person (or the next agent) reads it before proposing an experiment, and doesn't re-run one that already failed.
+Your progress log or a `PERF.md` in the repo both work. What matters is that the next person (or the next agent) reads it before proposing an experiment, and doesn't re-run one that already failed.
 
 ### Step 5: Guard Against Regression
 
@@ -200,18 +189,7 @@ Time to Interactive: < 3.5s on 4G
 Lighthouse Performance score: ≥ 90
 ```
 
-**Enforce in CI:**
-```bash
-# Bundle size check
-npx bundlesize --config bundlesize.config.json
-
-# Lighthouse CI. The CLI package is @lhci/cli; unscoped `lhci` on npm is not it.
-npx --package=@lhci/cli lhci autorun
-```
-
-## See Also
-
-For detailed performance checklists, optimization commands, and anti-pattern reference, see `references/shared/performance-checklist.md`.
+Enforce them with whatever checks the project already runs.
 
 
 ## Common Rationalizations

@@ -1,12 +1,11 @@
 # Accessibility Checklist
 
-Quick reference for WCAG 2.2 AA conformance. Use `frontend-ui-engineering` while building interfaces and `accessibility-engineering` when auditing and remediating them.
+Quick reference for WCAG 2.2 AA conformance, used with the `accessibility-engineering` skill.
 
 ## Table of Contents
 
 - [Essential Checks](#essential-checks)
 - [Common HTML Patterns](#common-html-patterns)
-- [Testing Tools](#testing-tools)
 - [Quick Reference: ARIA Live Regions](#quick-reference-aria-live-regions)
 - [Common Anti-Patterns](#common-anti-patterns)
 
@@ -118,23 +117,6 @@ Quick reference for WCAG 2.2 AA conformance. Use `frontend-ui-engineering` while
     <label for="task-1">Buy groceries</label>
   </li>
 </ul>
-```
-
-## Testing Tools
-
-```bash
-# Automated audit (versions pinned for repeatable browser-driver behavior)
-npx --yes @axe-core/cli@4.13.0 http://localhost:3000 --exit
-npx --yes pa11y@9.1.1 http://localhost:3000
-
-# In browser
-# Chrome DevTools → Lighthouse → Accessibility
-# Chrome DevTools → Elements → Accessibility tree
-
-# Screen reader testing
-# macOS: VoiceOver (Cmd + F5)
-# Windows: NVDA (free) or JAWS
-# Linux: Orca
 ```
 
 ## Quick Reference: ARIA Live Regions

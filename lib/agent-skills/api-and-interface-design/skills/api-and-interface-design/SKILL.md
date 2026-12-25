@@ -1,9 +1,13 @@
 ---
 name: api-and-interface-design
-description: Guides stable API and interface design. Use when designing APIs, module boundaries, or any public interface. Use when creating REST or GraphQL endpoints, defining type contracts between modules, or establishing boundaries between frontend and backend.
+description: Stable API and interface design. Use when designing endpoints, contracts or module boundaries, or changing an existing interface.
 ---
 
 # API and Interface Design
+
+> **In Atelier:** standing orders, your role prompt, the brief and the owner's rulings always win over this skill. Nobody is watching the run: where you would check with a person, write it in QUESTIONS.md or file `atelier request --to lead`, and carry on. Don't download or install anything to follow this skill.
+>
+> The contracts in `atelier/contracts/` come first: this skill is for drafting them and filling gaps, never for drifting from an approved one.
 
 ## Overview
 
@@ -27,7 +31,7 @@ This means: every public behavior — including undocumented quirks, error messa
 
 - **Be intentional about what you expose.** Every observable behavior is a potential commitment.
 - **Don't leak implementation details.** If users can observe it, they will depend on it.
-- **Plan for deprecation at design time.** See `deprecation-and-migration` for how to safely remove things users depend on.
+- **Plan for deprecation at design time.** Know how you would safely remove anything users will depend on.
 - **Tests are not enough.** Even with perfect contract tests, Hyrum's Law means "safe" changes can break real users who depend on undocumented behavior.
 
 ### The One-Version Rule
