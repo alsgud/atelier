@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- Working sample: talking with a project's lead. Source page; build.mjs folds the files below into one page. -->
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>Talk with a lead</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="talk.css">
+</head>
+<body>
+  <div class="demo" id="demo" role="region" aria-label="Sample page controls"><span>Sample page. Everything in it is made up, and the lead’s answers are scripted.</span><select id="pick" aria-label="Show a state"></select><button type="button" id="light">Light</button></div>
+  <div class="hf" data-talk="closed">
+    <aside class="hf-side sidebar" id="side" aria-label="Navigation"></aside>
+    <nav class="hf-rail" id="rail" aria-label="Navigation"></nav>
+    <header class="hf-top" id="top"></header>
+    <main class="hf-main" id="main"></main>
+    <section class="tk" id="tk" hidden>
+      <div class="tk-grip" id="grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the conversation" aria-valuemin="340" aria-valuemax="560" aria-valuenow="400"></div>
+      <div class="tk-side" id="tkSide"></div>
+      <header class="tk-head" id="tkHead"></header>
+      <div class="tk-menu" id="tkMenu" role="group" aria-label="Other leads" hidden></div>
+      <div class="tk-scroll" id="scroll" tabindex="0" role="log" aria-live="off" aria-label="Conversation"><div class="tk-thread" id="thread"></div></div>
+      <footer class="tk-foot">
+        <button type="button" class="tk-jump" id="jump" hidden></button>
+        <div id="note" style="display:contents"></div>
+        <div class="tk-box">
+          <div class="tk-with" id="with"></div>
+          <button type="button" class="tk-ib" id="plus" aria-label="Add a picture or file" title="Add a picture or file"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          <textarea id="say" rows="1" enterkeyhint="enter" autocomplete="off"></textarea>
+          <button type="button" class="tk-ib tk-mic" id="mic"></button>
+          <button type="button" class="tk-ib tk-send" id="send" aria-label="Send" title="Send (Enter)" hidden><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
+        </div>
+        <input type="file" id="file" accept="image/*,application/pdf,video/*" multiple hidden>
+      </footer>
+    </section>
+    <nav class="tabbar hf-tabs" id="tabs" aria-label="Tabs"></nav>
+  </div>
+  <div class="vw-over" id="over" role="dialog" aria-modal="true" aria-label="Looking at" hidden></div>
+  <div class="sr-only" id="live" aria-live="polite"></div>
+  <script src="../icons.js"></script>
+  <script src="pics.js"></script>
+  <script src="talk.js"></script>
+</body>
+</html>
