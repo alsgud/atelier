@@ -2,6 +2,7 @@
 //   - the store: whole text, pages, what counts as answered and as unread;
 //   - the endpoints on a real dashboard: sending, uploads (type, size, name), reading, seen marks, files only from the
 //     view port, and what a request without a session or the x-atelier header gets;
+//   - the same message sent twice is one message, and a message about an Inbox item says what the item says now;
 //   - who may write and read: never an agent as the owner, never another project's agent, never a task agent;
 //   - delivery: a message wakes the real watch whole in under 5 seconds, a few sent quickly arrive together, a lead
 //     that was off or restarted gets every unanswered one whole, and a conversation holds off a lead restart;
@@ -33,7 +34,7 @@ const LONG = `First line, with "quotes" and an é.\n${'The part a cut would lose
 fs.mkdirSync(REPO, { recursive: true });
 fs.mkdirSync(path.join(HOME, 'board'), { recursive: true });
 fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ agentRoot: AGENT_ROOT, defaults: { base: 'main' } }));
-const ALIASES = ['store', 'web', 'wake', 'batch', 'again', 'priv', 'other', 'rot', 'acct', 'wrap'];
+const ALIASES = ['store', 'web', 'twice', 'cards', 'wake', 'batch', 'again', 'priv', 'other', 'rot', 'acct', 'wrap'];
 fs.writeFileSync(path.join(HOME, 'repos.json'), JSON.stringify(Object.fromEntries(ALIASES.map(a => [a, REPO]))));
 const chat = await import('../lib/chat.mjs');
 const owner = await import('../lib/owner.mjs');
@@ -155,7 +156,7 @@ test('a message with a picture goes in, comes back whole, and the picture shows 
   const { status, body } = await get('/api/chat?project=web');
   assert.equal(status, 200);
   assert.equal(body.more, false);
-  assert.deepEqual(body.lead, { state: 'off', line: 'The lead isn’t running. Your message is kept, and it reads it when it starts.' });
+  assert.deepEqual(body.lead, { state: 'off', line: 'The lead isn’t running. Your message is kept, and it reads it when it starts.', since: null });
   const [m] = body.messages;
   assert.deepEqual([m.id, m.from, m.text, m.about, m.files[0].name, m.files[0].caption], ['t1', 'owner', LONG, { kind: 'doc', id: 'atelier/PLAN.md' }, up.body.name, 'The top bar']);
   const shown = await fetch(viewBase + m.files[0].url);
@@ -194,6 +195,63 @@ test('a lead message is unread until the conversation is opened, never an Inbox 
   assert.equal((await get('/api/chat?project=nope')).status, 404);
   assert.equal((await get('/api/chat?project=..%2Fweb')).status, 404);
   assert.equal((await get('/api/chat?project=web&after=x')).status, 400);
+});
+
+test('the same message sent twice is stored once, wakes once, and comes back with the page’s name for it', async () => {
+  const m = { action: 'chat', project: 'twice', text: 'did this arrive?', clientId: '3f1c2b7e-90ab-4c1d-8e2f-000000000001' };
+  const replies = await Promise.all([act(m), act(m), act(m)]);
+  assert.deepEqual(replies.map(r => [r.status, r.body.result]), [[200, 't1'], [200, 't1'], [200, 't1']]);
+  chat.markHanded(project.dir('twice'), chat.all('twice'));
+  assert.equal((await act({ ...m, text: 'edited since' })).body.result, 't1');
+  assert.deepEqual(chat.toHand('twice', project.dir('twice'), Date.now() + 5000), [], 'nothing new for the watch');
+  assert.equal(events.read({}).filter(e => e.type === 'owner-chat' && e.id === 'twice').length, 1);
+  const { messages } = (await get('/api/chat?project=twice')).body;
+  assert.deepEqual(messages.map(x => [x.text, x.clientId]), [[m.text, m.clientId]]);
+  // Only within a project, and only the owner's: the same name elsewhere is another message.
+  assert.equal((await act({ ...m, project: 'cards' })).body.result, 't1');
+  assert.equal((await act({ ...m, clientId: undefined })).body.result, 't2');
+  for (const clientId of ['', 'x'.repeat(65), 'a b', '<b>', 7, { a: 1 }]) {
+    const r = await act({ ...m, clientId });
+    assert.equal(r.body.ok, undefined, JSON.stringify(clientId));
+    assert.match(r.body.error, /Reload the page/);
+  }
+  assert.equal(chat.all('twice').length, 2);
+});
+
+test('a message about an Inbox item says what the item says now, without a new message', async () => {
+  const body = 'Two looks for the sidebar are ready. Pick one and the team builds it this week; nothing else waits on it.';
+  const q = asks.ask('cards', { kind: 'question', title: 'Which sidebar?', todo: 'Pick one', body });
+  const gone = asks.ask('cards', { kind: 'question', title: 'Which font?', todo: 'Pick one', body });
+  // The other project has an item of the same number: its words must never show here.
+  for (let i = 0; i < 3; i++) asks.ask('other', { kind: 'update', title: `Not for this project ${i}` });
+  chat.say('cards', { text: 'See this one', about: { kind: 'ask', id: q.id } });
+  chat.say('cards', { text: 'And this', about: { kind: 'ask', id: gone.id } });
+  const f = path.join(HOME, 'projects', 'cards', 'chat.jsonl');
+  fs.appendFileSync(f, `${JSON.stringify({ id: 't90', at: new Date().toISOString(), from: 'lead', text: 'one that is not here', files: [], about: { kind: 'ask', id: 'A-3' } })}\n`);
+  const stored = fs.readFileSync(f, 'utf8');
+  const read = async (after = '') => (await get(`/api/chat?project=cards${after}`)).body;
+  const waiting = { title: 'Which sidebar?', state: 'waiting', answer: null };
+  let r = await read();
+  const about = id => r.messages.find(m => m.about?.id === id).about;
+  assert.deepEqual(about(q.id), { kind: 'ask', id: q.id, ...waiting });
+  assert.deepEqual(r.asks[q.id], waiting);
+  assert.deepEqual(about('A-3'), { kind: 'ask', id: 'A-3' }, 'an unknown item has no title');
+  assert.deepEqual(Object.keys(r.asks), [q.id, gone.id]);
+  owner.asOwner(() => asks.answer('cards', q.id, { text: 'The first one' }));
+  asks.withdraw('cards', gone.id);
+  r = await read('&after=t90');
+  assert.deepEqual(r.messages, []);
+  assert.equal(r.asks[q.id].state, 'answered');
+  assert.deepEqual([r.asks[q.id].answer.verdict, r.asks[q.id].answer.text], ['answer', 'The first one']);
+  assert.equal(r.asks[gone.id].state, 'withdrawn');
+  assert.ok(fs.readFileSync(f, 'utf8').startsWith(stored), 'nothing written over');
+  assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /Which sidebar|The first one/, 'the item is never copied into the store');
+  // It leaves the map once it is no longer among the latest messages, but an older page still tells it.
+  for (let i = 0; i < chat.PAGE; i++) send('cards', `later ${i}`);
+  assert.deepEqual((await read()).asks, {});
+  r = await read('&before=t91');
+  assert.equal(about(q.id).state, 'answered');
+  assert.deepEqual((await read('&after=t140')).asks, {});
 });
 
 test('an open conversation is cheap to ask for, also when it is long', async () => {
@@ -262,7 +320,7 @@ test('a message wakes the watch in under 5 seconds with its whole text, its file
   assert.equal(said.status, 0, said.stderr);
   assert.equal(chat.unanswered('wake').length, 0);
   const got = (await get('/api/chat?project=wake&after=t1')).body.messages;
-  assert.deepEqual(got.map(m => [m.from, m.text, m.about, m.files[0].caption]), [['lead', 'Done, see the picture.', { kind: 'ask', id: a.id }, 'After']]);
+  assert.deepEqual(got.map(m => [m.from, m.text, m.about, m.files[0].caption]), [['lead', 'Done, see the picture.', { kind: 'ask', id: a.id, title: 'The new top bar is ready', state: 'waiting', answer: null }, 'After']]);
   assert.equal(asks.all('wake').length, 1, 'no Inbox item came of it');
 });
 
@@ -305,15 +363,17 @@ test('a conversation in the dashboard holds off restarting the lead, and its sta
   fs.writeFileSync(path.join(dir, 'lead-transcript.txt'), transcript);
   fs.writeFileSync(path.join(dir, 'lead.wanted'), '');
   record([answer, ended], 10);
-  assert.equal(chat.lead('rot').state, 'idle');
+  assert.deepEqual([chat.lead('rot').state, chat.lead('rot').since], ['idle', ended.timestamp]);
   const m = send('rot', 'are you there?');
-  assert.deepEqual(chat.lead('rot'), { state: 'idle', line: 'Your message is on its way to the lead' });
+  assert.deepEqual(chat.lead('rot'), { state: 'idle', line: 'Your message is on its way to the lead', since: ended.timestamp });
   tick.rotateLeads([]);
   assert.ok(!fs.existsSync(path.join(dir, 'lead.restart')), 'not restarted while the owner talks with it');
   chat.markHanded(dir, [m]);
   assert.equal(chat.lead('rot').state, 'reading');
-  record([ended, { type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_use', name: 'Read', input: {} }] } }], 0);
-  assert.deepEqual(chat.lead('rot'), { state: 'working', line: 'Reading the project' });
+  assert.ok(Date.now() - Date.parse(chat.lead('rot').since) < 30_000, 'since it was handed the message, not its last turn');
+  const step = new Date().toISOString();
+  record([ended, { type: 'assistant', timestamp: step, message: { content: [{ type: 'tool_use', name: 'Read', input: {} }] } }], 0);
+  assert.deepEqual(chat.lead('rot'), { state: 'working', line: 'Reading the project', since: step });
   // An hour later the same big, quiet session is restarted as before.
   const f = path.join(dir, 'chat.jsonl');
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(m.at, ago(60).toISOString()));

@@ -57,7 +57,8 @@ const run = (...args) => {
   return { code: r.status, out: r.stdout + r.stderr };
 };
 async function waitFor(what, ok) {
-  for (let i = 0; i < 300; i++) { if (ok()) return; await sleep(100); }
+  // Far longer than a start takes (under a second): in a full run on a busy PC, 30 s has run out before one came up.
+  for (const end = Date.now() + 120_000; Date.now() < end; await sleep(100)) if (ok()) return;
   assert.fail(`timed out waiting for ${what}`);
 }
 async function startLead(alias) {
