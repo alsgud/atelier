@@ -47,6 +47,7 @@ One continuous conversation per project, on PC and phone, that feels like talkin
 - No product code. Hand-off in atelier/design/talk/README.md, with captioned screenshots and a short recording. The owner sees it as soon as it is ready, while the build goes on.
 
 ## Task 3: the screens (frontend), after tasks 1 and 2
+- **The owner tried the design (26 Dec): "I like the chat interface."** Build it as drawn. "Make sure we don't lose some of the interface that we do have right now, such as tasks, outcomes, docs, settings, and overview": every project page and tab stays as it is and stays easy to reach; the conversation is added beside them. Tidying those pages is separate work.
 - Build the design on the endpoints above, in `dashboard/`. It replaces the "Write to a lead" dialog and the compose box in Messages; earlier threads stay readable.
 - While the conversation is open it asks for news every 2 seconds, also while the owner types, without moving the text box, losing the draft or jumping the scroll. It goes quiet when the page is hidden.
 - Fast on a long conversation (R-4). Keyboard, screen reader and 44 px taps.
