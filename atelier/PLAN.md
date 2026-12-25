@@ -58,6 +58,7 @@ Briefs: atelier/briefs/r7-tasks.md. Three slots; the owner's UI fixes (pxjg, f8d
 ### Round 8 (proposed 2026-12-26): see and try the project board, design only
 Owner's idea: atelier/briefs/idea-project-board.md. Research: atelier/research/project-board.md (n6s5; finished before the owner's "explore freely, quality first, pinching is fine", so its scope is corrected in the lead's note; not re-run, because its measured findings don't depend on it).
 - One designer task, all three versions ($32, ~9 it, playwright), brief atelier/briefs/r8-board-directions.md. One task, not three: they share the same pictures, data and look, and the PC is short of memory.
+- **C-49, added by the owner 26 Dec with their approval ("start implementing it right away"): talk with any lead inside Atelier.** Brief atelier/briefs/r8-talk.md, which is also the contract between the pieces. Server (backend, $9) and look (designer, $12) side by side → screens (frontend, $14, after both). About $35, on top of the $50. No research: it extends messaging that already works, and no approach is being chosen. The leads' own instructions (roles/lead.md: when to use `atelier say`) change last, once it is live. Add the endpoints to contracts/dashboard-api.md when that gate is next reopened.
 - C-38 is carried in and still waits for the owner's switch.
 - Round 9, after the pick: build it (small copies of pictures and the board data on the server, the board itself, then notes on pictures). The charter needs one line for it (notes and areas reach the teams): ask with the design pick, not before.
 
