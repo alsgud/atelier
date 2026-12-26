@@ -397,6 +397,7 @@ test('a decision opened before the page has it in the Inbox is fetched first, ne
 // ── Pictures and videos over the window (Zoom). The window here is 1440 by 900 ──
 const SHOTS = [['before-0a1b2c3d.png', 2560, 1440], ['after-0a1b2c3e.png', 2560, 1440], ['tall-0a1b2c3f.png', 1200, 2400], ['clip-0a1b2c40.mp4', 1280, 720]];
 async function gallery(captions = {}) {
+  Element_.prototype.play ||= () => Promise.resolve(); Element_.prototype.pause ||= () => {};
   const s = server();
   s.say('app', { text: 'The shelf', files: SHOTS.map(([name]) => ({ name, url: `/view/ok/${name}`, caption: captions[name] || '' })) });
   const p = await opened(s), over = p.$('tkOver'), steps = [];
@@ -510,6 +511,46 @@ test('a message or a refresh while it is open changes nothing: the same picture,
     assert.equal(calls.at(-1), 'pause', 'closed, it is no longer heard');
     assert.equal(g.p.$('tkJump').textContent, '6 new', 'what came meanwhile is one press away');
   } finally { delete Element_.prototype.play; delete Element_.prototype.pause; }
+});
+
+test('a picture or video that can’t be loaded says so, and goes on saying so until you close it or step on', async () => {
+  const g = await gallery(), note = () => { const n = g.over.querySelector('.zm-note'); return n.hidden ? '' : n.textContent; };
+  for (const i of [0, 3]) {
+    await g.p.click(g.thumb(i));
+    g.p.fire(g.it(), 'error');
+    await g.p.settle();
+    assert.match(note(), /can’t be shown right now/);
+    await g.p.pass(5000);
+    assert.match(note(), /can’t be shown right now/, 'nothing writes over it');
+    if (i) { g.key('ArrowLeft'); g.arrive(); assert.equal(note(), '', 'the one beside it is fine'); }
+    g.key('Escape');
+  }
+});
+
+test('after a day the links have run out: what is in the conversation opens from the newest one, without a reload', async () => {
+  // As lib/dashboard.mjs writes them: when it runs out, in base 36, then the signature.
+  const g = await gallery(), links = day => g.s.said.app[0].files.forEach(f => { f.url = `/chat/${day}.sig/app/${f.name}`; }), at = (day, i) => `http://pc:4999/chat/${day}.sig/app/${SHOTS[i][0]}`;
+  const reopen = async () => { await g.p.ctx.Talk.open('site'); await g.p.settle(); await g.p.ctx.Talk.open('app'); await g.p.settle(); };
+  links('mabc'); await reopen();
+  await g.show(0);
+  assert.equal(g.it().src, at('mabc', 0));
+  g.key('Escape');
+  links('mabd'); await reopen(); // the conversation was opened again and has new ones
+  for (const i of [0, 1, 3]) { await g.show(i); assert.equal(g.it().src, at('mabd', i), 'one opened before, and the ones beside it'); g.key('Escape'); }
+
+  links('mabe'); await g.p.pass(4000); // it stayed open: news brings no new link for what came before
+  await g.show(1); g.key('Escape');
+  const n = g.p.bubbles().length;
+  await g.p.click(g.thumb(3));
+  assert.equal(g.it().src, at('mabd', 3));
+  g.p.fire(g.it(), 'error');
+  await g.p.settle();
+  assert.equal(g.it().src, at('mabe', 3), 'it asks for a new link by itself');
+  g.arrive();
+  assert.equal(g.over.querySelector('.zm-note').hidden, true);
+  g.key('ArrowLeft'); g.p.fire(g.it(), 'error'); await g.p.settle(); g.arrive();
+  assert.equal(g.it().src, at('mabe', 2), 'the one beside it too');
+  assert.equal(g.p.bubbles().length, n, 'the thread has what it had');
 });
 
 test('a picture’s name never becomes markup when it is open', async () => {

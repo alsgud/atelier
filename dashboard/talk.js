@@ -1,21 +1,3 @@
-// Talking with a project's lead (C-49; atelier/briefs/r8-talk.md, design in atelier/design/talk).
-//
-// Why it exists: the owner had to leave Atelier for the Claude app to talk with a lead. Notes were separate threads,
-// their answers had to be cleared from the Inbox, and the page stopped asking for news while a text box had focus, so
-// an answer never appeared while the owner was typing. Here the conversation is one thread per project, asked for
-// every 2 seconds while it is open, and news is patched in by message id: it never touches the box, the caret, or
-// (when you have scrolled up) the scroll.
-//
-// What keeps that true:
-//   - the writing box (#tkSay) is written once in index.html and never drawn again. Its words live in the draft;
-//   - drafts and unsent messages are kept per project on this device, so a reload or another project loses nothing;
-//   - every message carries a clientId made here. Sending again (by hand, or by itself after a lost connection)
-//     reuses it, so the server never stores it twice, and the copy from the server takes the place of the one on
-//     screen instead of appearing beside it.
-//
-// Loaded before app.js, whose helpers (esc, I, get, post, state…) it uses once the page runs. The server side is
-// lib/chat.mjs and GET /api/chat, POST /api/chat-file and the 'chat' action in lib/dashboard.mjs.
-// Everything the lead writes is untrusted: it goes through esc(), and files are shown only from the view port.
 // A picture or video over the whole window, and nothing else on it (atelier/briefs/r8-full-screen.md, C-54).
 //
 // Why it exists: seeing one of the lead's pictures at full size meant another window on the PC, "just an extra step",
@@ -38,8 +20,8 @@ const Zoom = (() => {
 
   const btn = (act, icon, label, key = '') => `<button type="button" class="zm-b" data-zm="${act}" aria-label="${label}" title="${label}${key ? ` (${key})` : ''}">${I(icon)}</button>`;
   // list: [{ src, title, video, talk }]; from: where the picture is on the page now; at: seconds into a video.
-  function open(box, list, i, { from = null, at = 0, onStep, onClose, onTalk }) {
-    z = { box, list, i: -1, el: null, n: null, fit: 1, v: { k: 1, x: 0, y: 0, p: 0 }, to: { k: 1, x: 0, y: 0, p: 0 }, pts: new Map(), from, onStep, onClose, onTalk };
+  function open(box, list, i, { from = null, at = 0, onStep, onClose, onTalk, onFail }) {
+    z = { box, list, i: -1, el: null, n: null, fit: 1, v: { k: 1, x: 0, y: 0, p: 0 }, to: { k: 1, x: 0, y: 0, p: 0 }, pts: new Map(), from, onStep, onClose, onTalk, onFail };
     box.classList.add('is-zoom');
     box.innerHTML = `<div class="zm-bg"></div><div class="zm-st"></div><p class="zm-note" role="status" hidden></p><span class="sr-only" aria-live="polite" data-say></span>
       <div class="zm-row" role="group" aria-label="Picture controls"><div class="zm-v" hidden>${btn('play', 'pause', 'Pause', 'Space')}<input type="range" min="0" max="0" step="0.01" value="0" aria-label="Place in the video"><span class="zm-t"></span>${btn('sound', 'sound', 'Sound off')}</div>
@@ -78,7 +60,17 @@ const Zoom = (() => {
     note('');
     clearTimeout(z.slow);
     z.slow = setTimeout(() => { if (z?.next === el && z.el !== el) note('Loading…'); }, 400);
-    const fail = () => { if (z?.next !== el) return; z.el?.remove(); el.remove(); z.el = z.n = null; note('This can’t be shown right now. Close it and open it again.'); face(); };
+    // Its link may have run out while the page stood open: Talk asks for a new one. The same link again means it is gone.
+    const fail = async () => {
+      if (z?.next !== el) return;
+      const src = await z.onFail?.(i);
+      if (z?.next !== el) return;
+      if (src && src !== x.src) { x.src = src; return show(i, el.currentTime || at); }
+      clearTimeout(z.slow); // or it would write "Loading…" over the words below
+      z.el?.remove(); el.remove(); z.el = z.n = null;
+      note('This can’t be shown right now. Close it and open it again.');
+      face();
+    };
     el.addEventListener('error', fail);
     if (x.video) {
       el.setAttribute('playsinline', ''); el.setAttribute('aria-label', x.title); el.setAttribute('preload', 'auto');
@@ -308,6 +300,24 @@ const Zoom = (() => {
   return { open, end, wire, key, at: () => (z ? z.i : -1) };
 })();
 
+// Talking with a project's lead (C-49; atelier/briefs/r8-talk.md, design in atelier/design/talk).
+//
+// Why it exists: the owner had to leave Atelier for the Claude app to talk with a lead. Notes were separate threads,
+// their answers had to be cleared from the Inbox, and the page stopped asking for news while a text box had focus, so
+// an answer never appeared while the owner was typing. Here the conversation is one thread per project, asked for
+// every 2 seconds while it is open, and news is patched in by message id: it never touches the box, the caret, or
+// (when you have scrolled up) the scroll.
+//
+// What keeps that true:
+//   - the writing box (#tkSay) is written once in index.html and never drawn again. Its words live in the draft;
+//   - drafts and unsent messages are kept per project on this device, so a reload or another project loses nothing;
+//   - every message carries a clientId made here. Sending again (by hand, or by itself after a lost connection)
+//     reuses it, so the server never stores it twice, and the copy from the server takes the place of the one on
+//     screen instead of appearing beside it.
+//
+// Loaded before app.js, whose helpers (esc, I, get, post, state…) it uses once the page runs. The server side is
+// lib/chat.mjs and GET /api/chat, POST /api/chat-file and the 'chat' action in lib/dashboard.mjs.
+// Everything the lead writes is untrusted: it goes through esc(), and files are shown only from the view port.
 const Talk = (() => {
   const POLL_MS = 2000, RETRY_MS = 5000, MAX_TEXT = 20_000, MAX_FILE = 40 * 1024 * 1024, MAX_FILES = 16, KEEP = 'atelier-talk:';
   // GET /api/chat marks what it returns as read, except when asked for a page before a message. Looking at another
@@ -382,7 +392,8 @@ const Talk = (() => {
   const num = id => Number(String(id || '').slice(1)) || 0;
   const src = (port, url) => port && url ? `${location.protocol}//${location.hostname}:${vport(port)}${url}` : '';
   // Puts what the server sent into the conversation. Returns how many new messages came from the lead.
-  function take(c, j, { older = false, whole = false } = {}) {
+  // `links`: only new links for the messages already here.
+  function take(c, j, { older = false, whole = false, links = false } = {}) {
     const got = (j.messages || []).map(m => ({ ...m, files: (m.files || []).map(f => ({ ...f, src: src(j.viewPort, f.url) })), ...(m.about?.url && { about: { ...m.about, src: src(j.viewPort, m.about.url) } }) }));
     const have = new Map(c.list.map(m => [m.id, m]));
     // The newest page again after a long time away, with messages missing between: start from it, and scroll back for the rest.
@@ -390,9 +401,11 @@ const Talk = (() => {
     let news = 0;
     for (const m of got) {
       if (have.has(m.id)) { Object.assign(have.get(m.id), { files: m.files, about: m.about }); continue; }
+      if (links) continue;
       c.list.push(m);
       if (m.from === 'lead' && !older) news++;
     }
+    if (links) return 0;
     c.list.sort((a, b) => num(a.id) - num(b.id));
     if (older || (whole && c.list.length <= got.length)) c.more = !!j.more;
     const mine = new Set(c.list.map(m => m.clientId).filter(Boolean)), n = c.out.length;
@@ -575,21 +588,35 @@ const Talk = (() => {
   // ---------- what a message is about ----------
   const DOCS = { 'charter.md': ['Charter', 'charter'], 'rulings.md': ['Rulings', 'rulings'], 'brief.md': ['Brief', 'brief'], 'spec.md': ['Spec', 'spec'], 'design.md': ['Design', 'design'], contracts: ['Contracts', 'contracts'], 'plan.md': ['Lead’s plan', 'plan'], 'ledger.md': ['Lead’s ledger', 'ledger'] };
   const docOf = id => DOCS[String(id).replace(/^atelier[/\\]/, '').toLowerCase()];
-  // A picture's address: from this page's own memory, the conversation's files, an item waiting in the Inbox (which
-  // has its caption), or what the server said a message is about (which is what survives a reload).
+  // The message a picture came with, or else the last one that is about it. The lead may name the file as it knows it
+  // (shot.png); it was stored as shot-3f9a1c2b.png.
+  function cameWith(a, id) {
+    const list = convs.get(a)?.list || [], has = same => list.findLast(m => m.files.some(same));
+    return has(f => f.name === id) || (!id.includes('/') && has(f => plainName(f.name) === id)) || list.findLast(m => m.about?.id === id && m.about.src);
+  }
+  // A link is /<kind>/<when it runs out>.<signature>/… (viewSig in lib/dashboard.mjs) and lasts 12 to 24 hours.
+  const lasts = at => (at?.startsWith('blob:') ? Infinity : parseInt(String(at || '').split('/')[4], 36) || 0);
+  // A picture's address: from the conversation's files, an item waiting in the Inbox (which has its caption), what the
+  // server said a message is about (which is what survives a reload), or this page's own memory. Of several, the one
+  // that lasts longest: a page left open for a day holds links that have run out beside ones that work.
   function findPicture(a, id) {
-    const at = things.get(`${a}/${id}`);
-    if (at) return at;
-    const files = (convs.get(a)?.list || []).flatMap(m => m.files);
-    // The lead may name the file as it knows it (shot.png); it was stored as shot-3f9a1c2b.png.
-    const f = files.findLast(x => x.name === id) || (!id.includes('/') && files.findLast(x => plainName(x.name) === id));
-    if (f) return { src: local.get(f.name) || f.src, title: f.caption || pretty(f.name) };
-    const [ask, name] = id.split('/');
-    const q = name && (state?.queue || []).find(x => x.project === a && x.ask?.id === ask)?.ask;
-    const g = q && (q.files || []).find(x => x.name === name);
-    if (g) return { src: src(q.viewPort, g.url), title: q.captions?.[name] || pretty(name) };
-    const on = (convs.get(a)?.list || []).findLast(m => m.about?.id === id && m.about.src)?.about;
-    return on ? { src: on.src, title: pretty(id) } : null;
+    const m = cameWith(a, id), kept = things.get(`${a}/${id}`), [ask, name] = id.split('/');
+    const f = m?.files.findLast(x => x.name === id) || (!id.includes('/') && m?.files.findLast(x => plainName(x.name) === id));
+    const q = name && (state?.queue || []).find(x => x.project === a && x.ask?.id === ask)?.ask, g = q && (q.files || []).find(x => x.name === name);
+    const all = [
+      f && { src: local.get(f.name) || f.src, title: f.caption || pretty(f.name) },
+      g && { src: src(q.viewPort, g.url), title: q.captions?.[name] || pretty(name) },
+      m && !f && { src: m.about.src, title: kept?.title || pretty(id) },
+      kept,
+    ].filter(Boolean);
+    return all.length ? { src: all.reduce((best, x) => (lasts(x.src) > lasts(best.src) ? x : best)).src, title: all[0].title } : null;
+  }
+  // It couldn't be loaded. News only brings new messages, so what came earlier keeps the link it had: ask for that part
+  // of the conversation again.
+  async function newLink(a, id) {
+    const m = a && cameWith(a, id);
+    if (m) try { take(conv(a), await read(a, `&before=t${num(m.id) + 1}`), { links: true }); } catch { /* what is known has to do */ }
+    return a ? findPicture(a, id)?.src : '';
   }
   const answered = x => {
     const t = String(x?.text || '').replace(/\s+/g, ' ').trim(), short = t.length > 90 ? `${t.slice(0, 88).replace(/\s+\S*$/, '')}…` : t;
@@ -904,6 +931,7 @@ const Talk = (() => {
     Zoom.open(over, list.map(x => ({ src: x.src, title: x.title, video: kindOf(x.id) === 'video', talk: !!x.a })), i, {
       from: boxOf(from?.matches?.('.link') ? document.querySelector('#view [data-stage]') : from), at, onStep: set, onClose: closeView,
       onTalk: n => about(list[n].a, { kind: 'picture', id: list[n].id, label: list[n].title }),
+      onFail: async n => { const x = list[n], at = await newLink(x.a, x.id); if (at) x.src = at; return at; },
     });
     over.focus({ preventScroll: true });
   }
