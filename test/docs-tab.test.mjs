@@ -22,8 +22,11 @@ const DESKTOP = { vh: 900, short: 901, tabsAt: 60, position: 'sticky', top: '52p
 const PHONE = { vh: 844, short: 937, tabsAt: 186, position: 'static', top: 'auto', appBar: 52 };
 
 // Draws `to` over a page already showing `from` (a data-key; '' is no project page), scrolled to y.
-function press({ layout, from, y, to = 'docs', sub, height = layout.short }) {
+function press({ layout, from, y, to = 'docs', sub, side = 0, height = layout.short }) {
   let scroll = y, tall = 5000, html = '', page = null;
+  // The tab row scrolls sideways on the phone, and a redrawn row starts at its left end.
+  const tabRow = x => ({ offsetHeight: 44, scrollLeft: x });
+  let row = tabRow(side);
   const landed = [];
   const clamp = () => { scroll = Math.min(scroll, Math.max(0, tall - layout.vh)); };
   const grown = () => Math.max(height, parseFloat(page.style.minHeight) || 0);
@@ -33,13 +36,13 @@ function press({ layout, from, y, to = 'docs', sub, height = layout.short }) {
       get minHeight() { return this.h || ''; },
     },
     get offsetHeight() { return grown(); },
-    querySelector: s => (s === '.p-tabs' ? { offsetHeight: 44 }
+    querySelector: s => (s === '.p-tabs' ? row
       : { getBoundingClientRect: () => { clamp(); return { top: layout.tabsAt + 44 - scroll }; } }),
   });
-  const old = from ? { dataset: { key: from } } : null;
+  const old = from ? { dataset: { key: from }, querySelector: () => row } : null;
   const view = {
     get offsetHeight() { clamp(); return tall; },
-    set innerHTML(v) { html = v; page = makePage(); tall = height; },
+    set innerHTML(v) { html = v; row = tabRow(0); page = makePage(); tall = height; },
     get innerHTML() { return html; },
     querySelector(s) {
       if (s === ':scope > .project') return page || old;
@@ -51,7 +54,8 @@ function press({ layout, from, y, to = 'docs', sub, height = layout.short }) {
   const context = {
     counts: () => ({ projects: {} }), state: { queue: [] }, Inbox: { isHidden: () => false },
     head: () => '', tabs: () => '', dialogs: () => '', docsTab: () => '', tasksTab: () => '', failedAt: 0,
-    esc: s => String(s), $: () => view, patch: () => {}, fillLazy: () => {}, isPhone: () => false,
+    // A refresh of the tab already shown swaps the tab row for a new one (its counts changed).
+    esc: s => String(s), $: () => view, patch: () => { row = tabRow(0); },fillLazy: () => {}, isPhone: () => false,
     CSS: { escape: s => s }, parts: null, pageKey: '',
     get scrollY() { clamp(); return scroll; },
     scrollTo: o => { scroll = o.top; clamp(); },
@@ -67,7 +71,7 @@ function press({ layout, from, y, to = 'docs', sub, height = layout.short }) {
   vm.runInContext(SRC, box);
   box.draw({ alias: 'demo' }, to, sub);
   clamp();
-  return { y: scroll, landed, minHeight: page.style.minHeight };
+  return { y: scroll, landed, minHeight: page?.style.minHeight, side: row.scrollLeft };
 }
 // Where the tab row is on the screen at a scroll position: the thing the owner sees move.
 const tabsOnScreen = (layout, y) => (layout.position === 'sticky' ? Math.max(layout.tabsAt - y, 52) : layout.tabsAt - y);
@@ -83,6 +87,13 @@ for (const [name, layout, spots] of [['desktop', DESKTOP, [0, 5, 100, 300, 2842]
 
 test('phone: from far down, where the tab row is off the screen, Docs opens with the row just under the app bar', () => {
   assert.equal(press({ layout: PHONE, from: 'demo/tasks/', y: 2000 }).y, PHONE.tabsAt - PHONE.appBar);
+});
+
+test('phone: the tab row stays scrolled sideways where it was, so the pressed tab doesn’t slide off the screen', () => {
+  assert.equal(press({ layout: PHONE, from: 'demo/overview/', y: 100, side: 260 }).side, 260);
+  assert.equal(press({ layout: PHONE, from: 'demo/overview/', y: 0, side: 260, to: 'tasks' }).side, 260);
+  assert.equal(press({ layout: PHONE, from: 'demo/docs/', y: 0, side: 260 }).side, 260, 'a refresh just after the press');
+  assert.equal(press({ layout: PHONE, from: 'other/overview/', y: 0, side: 260 }).side, 0, 'another project starts at the left');
 });
 
 test('the same from any other tab, not only to Docs', () => {

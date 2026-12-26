@@ -3711,14 +3711,19 @@ const Project = (() => {
     const key = `${a}/${tab}/${tab === 'docs' ? sub || '' : ''}`;
     const view = $('view');
     const root = view.querySelector(':scope > .project');
-    if (root && root.dataset.key === key) return patch(root, regions);
-    // Where to hold on to: only from another tab of this project. Read before the page is replaced.
-    const y0 = !sub && root?.dataset.key.startsWith(`${a}/`) ? scrollY : 0;
+    // What to hold on to: only from a tab of this project. Read before the page or the row is replaced.
+    const mine = !!root?.dataset.key.startsWith(`${a}/`);
+    // On the phone the tab row scrolls sideways; a new one starts at its left end, with the tab just pressed off screen.
+    const x = mine ? root.querySelector('.p-tabs')?.scrollLeft : 0;
+    const keepSide = () => { if (x) view.querySelector(':scope > .project').querySelector('.p-tabs').scrollLeft = x; };
+    if (root && root.dataset.key === key) { patch(root, regions); return keepSide(); }
+    const y0 = !sub && mine ? scrollY : 0;
     view.innerHTML = `<div class="project" data-key="${esc(key)}">${regions[0][1]}${regions[1][1]}<div class="hf-body">${body}</div>${dialogs(a)}</div>`;
     parts = new Map(regions); pageKey = key;
     const f = view.querySelector('details[data-key="facts"]');
     if (f && isPhone()) f.open = false;
     fillLazy(view);
+    keepSide();
     // Lay the new page out first: asked straight after the draw, the browser could still measure the opened document
     // as closed and stop short, leaving it under the head (seen headless, linking from a scrolled tab).
     if (sub && tab === 'docs') { void view.offsetHeight; view.querySelector(`details[data-doc="${CSS.escape(sub)}"]`)?.scrollIntoView({ block: 'start' }); }
