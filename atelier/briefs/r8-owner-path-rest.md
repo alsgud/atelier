@@ -36,6 +36,7 @@ Files: `lib/journal.mjs`, `lib/effectiveness.mjs`, `lib/inbox.mjs`, `lib/budget.
 1. One meaning of cost (11): what `lib/journal.mjs` calls "in all" and the lead's share in `lib/effectiveness.mjs` include the lead and audits (`budget.total`), or say plainly that they are task runs only. The round's "so far" in `lib/inbox.mjs` is task runs: say so in its words.
 2. The remaining plain writes of shared state in these files go through a temp file and `renameRetry` (14).
 3. `role` and `pr` in the connector's answers are marked as untrusted text like the rest.
+   Also in `lib/inbox.mjs`: "Decided today" lists the owner's changes to the lead model, agents at once, the Face ID window and the agent account, which are already recorded as the owner's (left over from piece 1, point 7).
 4. In the audit document, add a section "Where it stands" with the date and one line per finding: fixed, closed by the agents' account, or left and why. Judge from the code and tests as they are then. Don't change the original findings.
 
 ## Left out, with the reason
