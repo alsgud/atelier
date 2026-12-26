@@ -115,7 +115,7 @@ button { cursor: pointer; touch-action: manipulation; }
   .top { flex-wrap: wrap; } .top .find { order: 5; flex: 1 1 60%; } .top .lst span { display: none; } .top .lst { order: 6; } #menu { top: calc(62px + env(safe-area-inset-top)); }
   #proj { max-width: 44vw; } #proj span { overflow: hidden; text-overflow: ellipsis; } .seg .btn { padding: 0 11px; }
   #found { top: calc(114px + env(safe-area-inset-top)); } .step { display: none; }
-  .low .zoom, #play span { display: none; } .low { gap: 6px; } .status .btn { padding: 0 6px; gap: 6px; } .low .seg .btn { padding: 0; }
+  .low .zoom, #play span { display: none; } .low { gap: 6px; } .status .btn { padding: 0 5px; gap: 5px; } .low .seg .btn { padding: 0; }
   .sheet { inset: 0; max-height: none; border-radius: 0; display: block; padding-top: env(safe-area-inset-top); transform: translateY(24px); }
   .stage { position: static; height: auto; padding: 56px 0 14px; } .stage figure { flex: none; } .stage figure img { max-height: 54vh; width: 100%; border-radius: 0; } .stage figcaption { padding: 0 16px; } .stage blockquote { padding: 8px 20px 12px; font-size: 21px; } .stage blockquote.long { font-size: 17px; }
   .side { padding: 14px 18px calc(28px + env(safe-area-inset-bottom)); } .side .acts { position: absolute; top: calc(6px + env(safe-area-inset-top)); left: 6px; right: 6px; margin: 0; }

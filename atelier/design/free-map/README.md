@@ -23,6 +23,8 @@ A project as something to wander in: its ideas, decisions, your words, parts, wo
 
 - **Search is answered on the map.** What matches comes forward, the view goes where most of it is, and pictures (or your own words) pop up beside it. Clearing restores the exact view. It looks for the start of words in names, words and lines; nothing leaves the page.
 - **Work:** a small lit window marks each agent, readable at any distance. "1 stuck", "2 working" and "finished today" light their things. Replay plays the last 26 hours; the camera never moves by itself.
+- **An agent's mark** stands on or beside its card, where it hides least, and holds still while you drag.
+- **A phone opens** on the part that holds what is stuck, with as much of the map around it as fits. The map watches its own frame: the browser doesn't announce a frame's first size.
 - **Talk about this** is a stand-in: it sends nothing.
 
 **The vault:** shape says what a thing is (dot: subject, arch: idea, diamond: decision, bubble: your words, frame: picture, circle: work, page: paper). Names near the pointer appear as you move; on a phone, near the middle of the screen.
@@ -68,15 +70,15 @@ In the names file, in plain words. The two real ones took an hour or two of read
 3. **Pictures:** which ones, a caption, what each one shows, and the few large ones. Up to about 60. Leave out anything personal.
 4. **Your words** worth keeping as quotes.
 
-## Speed (410 things, this PC)
+## Speed (410 things, this PC, two full runs)
 | | Vault | Montage |
 |---|---|---|
-| Map drawn after opening | about 0.1 s | about 0.13 s |
+| Map drawn after opening | 0.1 to 0.23 s | 0.12 to 0.13 s |
 | Picture after pointing | about 0.1 s | about 0.1 s |
-| Dragging, half the frames within | 4 ms | 9 ms |
-| Zooming, half the frames within | 13 ms | 16 ms |
+| Dragging, half the frames within | 4 ms | 8 to 12 ms |
+| Zooming, half the frames within | 13 to 17 ms | 16 to 17 ms |
 
-As a phone, with the processor slowed four times: drawn after 0.6 to 0.8 s, zooming 38 to 54 ms a frame. That is above the 0.1 s aim of R-4. Most of it is reading the data and measuring words; places and line breaks sent by the server would save part of it.
+As a phone, with the processor slowed four times: drawn after 0.4 to 0.8 s, dragging 21 to 46 ms and zooming 38 to 67 ms a frame. That is above the 0.1 s aim of R-4. Most of it is reading the data and measuring words; places and line breaks sent by the server would save part of it.
 
 ## References (public pages)
 | Page | Taken | Left out |

@@ -1,4 +1,4 @@
-# Two critique rounds
+# Two critique rounds and a last look
 
 Each round asked: is it free-form, does it invite wandering, would the owner recognise their idea, or is it boxes again? Judged from real pictures of the page on both projects, PC and phone. Round 2 used the design-critique and accessibility-review skills and was done by a reader who had not seen the design before.
 
@@ -33,6 +33,16 @@ Each round asked: is it free-form, does it invite wandering, would the owner rec
 - The zoom and whole-map buttons broke the page. Fixed, and now part of the check.
 - Zooming the montage took 84 ms a frame. Words are now shown from ready-made images while the size changes: 16 ms.
 - Pop-ups flew in from the corner. They now grow out of their thing.
+
+## Last look, with fresh eyes
+| Seen | Changed |
+|---|---|
+| Agents' marks covered the owner's own words | A mark looks round its card for the place that hides least; subjects' names and your words count most |
+| The vault opened a third empty on a phone | It opens on the fullest view that still shows what is stuck |
+| The stuck mark was cut by the phone's edge | The view leaves room for marks beside the last card |
+| The phone's bottom bar ran past its margin | Tighter spacing inside it |
+| On a busy PC the map could think its frame had no size | It watches its own size |
+| The first phone checks ran in a frame that was not 390 wide | The check now proves the frame's size first; everything was run again |
 
 ## Accessibility
 | Check | Result |

@@ -66,7 +66,7 @@ const limits = () => { const k = fit(P.all).k; return [k * 0.75, take === 'vault
 const ease = (t) => 1 - Math.pow(1 - t, 3.4);
 function fly(to, ms = 620) { glide = null; if (calm() || !ms) { Object.assign(V.cam, to); tween = null; moved(); need_(); return; } tween = { from: { ...V.cam }, to, t: 0, ms }; need_(); }
 function zoom(f, x = V.w / 2, y = V.h / 2, soft) { const [lo, hi] = limits(), base = tween && soft ? tween.to : V.cam, k = clamp(base.k * f, lo, hi), mx = (x - V.w / 2) / base.k + base.x, my = (y - V.h / 2) / base.k + base.y, to = { k, x: mx - (x - V.w / 2) / k, y: my - (y - V.h / 2) / k }; if (soft) fly(to, 260); else { tween = null; Object.assign(V.cam, to); moved(); need_(); } }
-const start = () => { const all = fit(P.all); if (V.w >= 768) return all; const [z1, z2, z3, z4] = bounds(P.all), k = Math.min(all.k * 2.6, (V.h - 200) / (z4 - z2)), b = busy()[0] || P.subs[0], [x, y] = at(b), [t, r, e, l] = pad(), [a, c, d, f] = bounds(P.all), hw = (V.w - l - r) / 2 / k, hh = (V.h - t - e) / 2 / k, mid = (v, lo, hi, q) => (hi - lo < q * 2 ? (lo + hi) / 2 : clamp(v, lo + q, hi - q)); return { k, x: mid(x, a, d, hw), y: mid(y, c, f, hh) + (e - t) / 2 / k }; };
+const start = () => { const all = fit(P.all); if (V.w >= 768) return all; const [z1, z2, z3, z4] = bounds(P.all), k = Math.min(all.k * 2.6, (V.h - 200) / (z4 - z2)), b = busy()[0] || P.subs[0], [bx, y] = at(b), [t, r, e, l] = pad(), [a0, c, d0, f] = bounds(P.all), beside = take === 'montage' ? 44 / k : 0, a = a0 - beside, d = d0 + beside, hw = (V.w - l - r) / 2 / k, hh = (V.h - t - e) / 2 / k, mid = (v, lo, hi, q) => (hi - lo < q * 2 ? (lo + hi) / 2 : clamp(v, lo + q, hi - q)); /* Of all the views that hold what needs you, the one with the most in it, never half of an empty screen. */ let x = mid(bx, a, d, hw), most = -1; for (let i = -12; i <= 12; i++) { const q = mid(bx + (i / 12) * (hw - (take === 'montage' ? 96 : 44) / k), a, d, hw), n = P.all.filter((o) => Math.abs(at(o)[0] - q) < hw).length - Math.abs(i) * 0.1; if (n > most) { most = n; x = q; } } return { k, x, y: mid(y, c, f, hh) + (e - t) / 2 / k }; };
 
 /* ── Who is lit ── */
 const busy = () => P.all.filter((o) => ['working', 'review', 'stuck'].includes(V.stateOf(o))).sort((a, b) => (V.stateOf(b) === 'stuck') - (V.stateOf(a) === 'stuck'));
@@ -97,21 +97,35 @@ function frame(now) {
   const d = V.dpr; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = V.col.board; g.fillRect(0, 0, V.w, V.h);
   const { x, y, k } = V.cam; g.setTransform(k * d, 0, 0, k * d, (V.w / 2 - x * k) * d, (V.h / 2 - y * k) * d); T().draw(g, V, P);
   g.setTransform(d, 0, 0, d, 0, 0); strings(); if (T().names(g, V, P) || V.more) more = true; V.more = false;
-  if (more) need_(); else if (!window.settled) { window.settled = 1; }
+  if (more) need_(); else if (!window.settled && V.w) { window.settled = 1; }
 }
 /* A thin line from each picture that popped up to the thing it belongs to. */
 function strings() { if (!pops.length) return; g.strokeStyle = V.col.chalk2; g.lineWidth = 1.2; for (const p of pops) { const [x, y] = V.toScreen(...at(p.o)); g.globalAlpha = 0.7; g.beginPath(); g.moveTo(x, y); g.lineTo(clamp(x, p.x + 10, p.x + p.w - 10), clamp(y, p.y + 6, p.y + p.h - 6)); g.stroke(); } g.globalAlpha = 1; }
 
 /* ── Agents at work: small lit windows that stay readable at any distance ── */
 const crew = $('#crew'), marks = new Map();
+/* Where an agent's mark stands on the montage: on or beside its own card, wherever it hides least; never on another
+   mark, and a subject's name or your own words count most. Settled once per step of zoom, so it holds still while you drag and during a replay. */
+const COVERS = { part: 6, said: 3, rule: 3, idea: 3, pic: 1.5, task: 0.4, doc: 0.4, piece: 1 }; let stands = {};
+function stand(o, wide) {
+  const k = V.cam.k, step = [take, wide, Math.round(Math.log2(k) * 3), P.m.name].join(), had = (stands.step === step ? stands : (stands = { step, of: new Map(), k })).of;
+  if (!had.has(o)) {
+    const K = stands.k, w = o.mw * K, h = o.mh * K, box = (b, x, y) => [x - (b.mw * K) / 2, y - (b.mh * K) / 2, x + (b.mw * K) / 2, y + (b.mh * K) / 2], near = P.all.filter((b) => b !== o).map((b) => [COVERS[b.kind] || 1, ...box(b, (b.mx - o.mx) * K, (b.my - o.my) * K)]);
+    for (const [b, [x, y, W]] of had) near.push([40, (b.mx - o.mx) * K + x, (b.my - o.my) * K + y, (b.mx - o.mx) * K + x + W, (b.my - o.my) * K + y + 32]);
+    let best = null; const rows = [-h / 2 - 34, -16, h / 2 + 2], cols = [-w / 2 - wide - 4, -w / 2, -wide / 2, w / 2 - wide, w / 2 + 4];
+    for (const y of rows) for (const x of cols) { let cost = Math.hypot(x + wide / 2, y + 16) * 3 + (k > limits()[0] * 2.4 && y === -16 && Math.abs(x + wide / 2) < (w + wide) / 2 - 2 ? 3000 : 0); for (const [c, a, b, d, e] of near) cost += c * Math.max(0, Math.min(x + wide, d) - Math.max(x, a)) * Math.max(0, Math.min(y + 32, e) - Math.max(y, b)); if (!best || cost < best[0]) best = [cost, x, y]; }
+    had.set(o, [best[1], best[2], wide]);
+  }
+  const [x, y] = had.get(o); return [x + 16, y + 16];
+}
 function team() {
   const now = busy(); for (const [o, m] of marks) if (!now.includes(o)) { m.remove(); marks.delete(o); }
   for (const o of now) { const s = V.stateOf(o); let m = marks.get(o); if (!m) { m = el('button', 'live', windowMark(), el('b', '', ROLE[o.n.role] || 'Agent'), el('span', '', o.n.name)); m.onclick = (e) => { e.stopPropagation(); tapped(o); }; m.onpointerenter = (e) => e.pointerType === 'mouse' && point(o); m.onpointerleave = (e) => e.pointerType === 'mouse' && point(null); crew.append(m); marks.set(o, m); } m.classList.toggle('stuck', s === 'stuck'); $('b', m).textContent = s === 'stuck' ? 'Stuck' : ROLE[o.n.role] || 'Agent'; m.setAttribute('aria-label', `${s === 'stuck' ? 'Stuck' : ROLE[o.n.role] || 'Agent'}: ${o.n.name}`); }
   moved();
 }
 function moved() {
-  V.tags = []; const subs = P.subs.map((s) => { const [x, y] = V.toScreen(s.mx, s.my), w = (s.mw * V.cam.k) / 2, h = (s.mh * V.cam.k) / 2; return [x - w, y - h, x + w, y + h]; }), put = [], whole = limits()[0] / 0.75, plain = V.cam.k < whole * 1.7, small = V.w < 768 && V.cam.k < whole * 3.4;
-  for (const [o, m] of marks) { let [x, y] = V.toScreen(...at(o)); if (take === 'montage') { x -= Math.max(o.mw * 0.36 * V.cam.k, 0); y -= o.mh * 0.5 * V.cam.k + 10; } if (take === 'montage' && !small) { const hit = (x, y) => subs.some((b) => x + 90 > b[0] && x - 18 < b[2] && y + 18 > b[1] && y - 18 < b[3]), w = o.mw * V.cam.k, h = o.mh * V.cam.k; if (hit(x, y)) for (const [a, c] of [[x, y + h + 34], [x + w * 0.86 + 20, y + h / 2 + 10], [x - w * 0.14 - 84, y + h / 2 + 10]]) if (!hit(a, c)) { [x, y] = [a, c]; break; } } for (const b of put) if (Math.abs(b[0] - x) < (small ? 34 : plain ? 110 : 250) && Math.abs(b[1] - y) < 34) y = b[1] + 35; put.push([x, y]); V.tags.push([x - 18, y - 18, x + (small ? 18 : 92), y + 18]); m.classList.toggle('small', small); m.classList.toggle('plain', (plain || take === 'montage') && o !== hover); m.classList.toggle('back', !!V.focus && !o.lit); m.style.transform = `translate(${x}px,${y}px)`; }
+  V.tags = []; const put = [], whole = limits()[0] / 0.75, plain = V.cam.k < whole * 1.7, small = V.w < 768 && V.cam.k < whole * 3.4;
+  for (const [o, m] of marks) { let [x, y] = V.toScreen(...at(o)); if (take === 'montage') { const [a, c] = stand(o, small ? 32 : 104); x += a; y += c; } else for (const b of put) if (Math.abs(b[0] - x) < (small ? 34 : plain ? 110 : 250) && Math.abs(b[1] - y) < 34) y = b[1] + 35; put.push([x, y]); V.tags.push([x - 18, y - 18, x + (small ? 18 : 92), y + 18]); m.classList.toggle('small', small); m.classList.toggle('plain', (plain || take === 'montage') && o !== hover); m.classList.toggle('back', !!V.focus && !o.lit); m.style.transform = `translate(${x}px,${y}px)`; }
   if (peek) peekAt(); if (pops.length && (tween || glide || V.moving)) pops.forEach(popAt);
 }
 
@@ -337,5 +351,7 @@ function switchTo(t, first) {
 $$('[data-t]').forEach((b) => (b.onclick = () => switchTo(b.dataset.t)));
 function project(i) { const t = take || (ask.get('take') === 'montage' ? 'montage' : 'vault'); clearTimeout(timer); if (P) { $('#q').value = ''; query = ''; group = null; hits = []; kept = null; wipe(); $('#found').hidden = true; $('#clear').hidden = true; if (!list.hidden) shut(); } if (peek) { peek.e.remove(); peek = null; } hover = V.sel = null; V.focus = null; V.lines = []; P = PROJECTS[i]; for (const m of marks.values()) m.remove(); marks.clear(); $('#proj span').textContent = P.m.name; $$('#menu .btn').forEach((b, j) => b.setAttribute('aria-current', j === i)); take = null; switchTo(t, true); status(); keys($('#key')); box.setAttribute('aria-label', `Map of ${P.m.name}: ${P.all.length} things. Arrow keys walk it, Enter opens, slash searches.`); }
 function picturesReady() { need_(); }
-addEventListener('resize', () => { const still = arrived && ['x', 'y', 'k'].every((a) => arrived[a] === V.cam[a]), whole = Math.abs(V.cam.k / fit(P.all).k - 1) < 0.03; size(); if (still) home(); else if (whole) Object.assign(V.cam, fit(P.all)); wipe(); if (hits.length) spread(); status(); moved(); });
+const resized = () => { if (innerWidth === V.w && innerHeight === V.h) return; const still = arrived && ['x', 'y', 'k'].every((a) => arrived[a] === V.cam[a]), whole = Math.abs(V.cam.k / fit(P.all).k - 1) < 0.03; size(); if (still) home(); else if (whole) Object.assign(V.cam, fit(P.all)); wipe(); if (hits.length) spread(); status(); moved(); };
+/* A frame can get its first size after the page has started, and the browser does not announce that one: so watch the map itself too. */
+addEventListener('resize', resized); new ResizeObserver(resized).observe(box);
 colours(); size(); project(clamp(+ask.get('project') || 0, 0, PROJECTS.length - 1)); requestAnimationFrame(frame);
