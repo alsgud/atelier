@@ -73,7 +73,7 @@ export function update(m) {
   if (!V.root || !m) return; if (!m.nodes && !m.same) { if (m.offline && !V.offline) lost(); else if (m.offline === false && V.offline) { V.offline = false; V.misses = 0; state(); status(); refresh(); } return; }
   if (m.same && !V.m) return; reached(); if (m.same) return status(); V.ask = null; clearTimeout(V.slow); if (m.building && !m.nodes.length) V.again = setTimeout(refresh, 3000);
   if (!m.nodes.some((n) => n.main)) { V.empty = m; if (V.m) V.m = { ...V.m, problem: m.problem }; state(); return status(); }
-  V.empty = null; const first = !V.m; V.m = m; if (first) { state(); return begin(V.view); }
+  V.empty = null; const first = !V.m; V.m = m; if (first) { state(); begin(V.view); if (V.pressed && (!document.activeElement || document.activeElement === document.body)) V.ui.box.focus({ preventScroll: true }); V.pressed = false; return; }
   for (const P of Object.values(V.views)) merge(P, m); const { P } = V, here = (o) => o && P.by[o.id] === o;
   V.hits = V.hits.filter(here); for (const k of ['hover', 'sel', 'pick']) if (V[k] && !here(V[k])) V[k] = null; if (P.view === 'simple' && !V.pick && Story.now?.of?.main && !here(Story.now.of)) Story.hide(); if (V.peek && !here(V.peek.o)) unpeek(); for (const p of V.pops) if (!here(p.o)) p.e.remove(); V.pops = V.pops.filter((p) => here(p.o));
   if (full()) { Full.setup(P); team(); Full.spare(); } else Room.arrive(P.fresh);
@@ -123,7 +123,8 @@ function state(as) {
   if (V.failed || V.offline) [title, line, again] = ['The map can’t be reached', 'Your device isn’t connected to Atelier right now. The map opens by itself when it is.', true]; else if (as === 'wait') title = 'Opening the map';
   else if (m?.building) [title, line] = ['Making the first map', 'Atelier is reading this project’s ideas, decisions, work and pictures. It takes about a minute, and the map appears here by itself.'];
   else if (m?.problem) [title, line, again] = ['No map yet', m.problem, true]; else if (m) [title, line] = ['Nothing to show yet', 'Ideas, decisions and work appear here as soon as this project has some.']; else return;
-  s.append(el('h2', '', title), el('p', '', line)); if (again) { const b = el('button', 'btn plate', 'Try again'); b.type = 'button'; b.onclick = () => { reached(); V.empty = null; state('wait'); refresh(); }; s.append(b); }
+  s.append(el('h2', '', title), el('p', '', line)); if (again) { const b = el('button', 'btn plate', 'Try again'); b.type = 'button'; b.onclick = () => { reached(); V.empty = null; V.pressed = true; state('wait'); refresh(); }; s.append(b); }
+  if (V.pressed && again) { V.pressed = false; if (!document.activeElement || document.activeElement === document.body) $('button', s).focus({ preventScroll: true }); } // pressing it took the button away: the keyboard gets the new one
 }
 /* Who is stuck, at work, just finished: each one lights its things. When the map may be old, it says that instead. */
 function status() {
