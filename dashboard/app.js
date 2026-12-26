@@ -3712,12 +3712,33 @@ const Project = (() => {
     const view = $('view');
     const root = view.querySelector(':scope > .project');
     if (root && root.dataset.key === key) return patch(root, regions);
+    // Where to hold on to: only from another tab of this project. Read before the page is replaced.
+    const y0 = !sub && root?.dataset.key.startsWith(`${a}/`) ? scrollY : 0;
     view.innerHTML = `<div class="project" data-key="${esc(key)}">${regions[0][1]}${regions[1][1]}<div class="hf-body">${body}</div>${dialogs(a)}</div>`;
     parts = new Map(regions); pageKey = key;
     const f = view.querySelector('details[data-key="facts"]');
     if (f && isPhone()) f.open = false;
     fillLazy(view);
-    if (sub && tab === 'docs') view.querySelector(`details[data-doc="${CSS.escape(sub)}"]`)?.scrollIntoView({ block: 'start' });
+    // Lay the new page out first: asked straight after the draw, the browser could still measure the opened document
+    // as closed and stop short, leaving it under the head (seen headless, linking from a scrolled tab).
+    if (sub && tab === 'docs') { void view.offsetHeight; view.querySelector(`details[data-doc="${CSS.escape(sub)}"]`)?.scrollIntoView({ block: 'start' }); }
+    if (y0) keepTabs(view.querySelector(':scope > .project'), y0);
+  }
+
+  // A tab can be far shorter than the one left (Docs is a list of closed folds, hardly taller than the window). The
+  // browser then pulls the scroll back, and the head and tab row jump under the pointer that just pressed Docs (the
+  // owner: "the whole screen moves up"). Give the page just enough height to leave them where they were: up to the
+  // scroll where the tab row reaches the bar it sticks to, or on the phone, where it doesn't stick, the app bar.
+  function keepTabs(page, y0) {
+    const tabs = page.querySelector('.p-tabs'), css = getComputedStyle(tabs);
+    const bar = css.position === 'sticky' ? parseFloat(css.top) : document.querySelector('.hf-top')?.offsetHeight || 0;
+    // The tab row's own place in the page, taken from what follows it: a stuck row reports where it is stuck.
+    const at = page.querySelector(':scope > .hf-body').getBoundingClientRect().top + scrollY - tabs.offsetHeight;
+    const need = Math.min(y0, at - bar), room = () => document.documentElement.scrollHeight - innerHeight;
+    if (need <= 0 || room() >= need) return;
+    // Twice: the first pixels may only fill space the window's height was already giving the page.
+    for (let i = 0; i < 2 && room() < need; i++) page.style.minHeight = `${Math.ceil(page.offsetHeight + need - room())}px`;
+    scrollTo({ top: need });
   }
 
   // Before the first read: Now, facts and two sections as skeletons, counts hidden (States).

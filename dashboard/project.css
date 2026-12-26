@@ -30,6 +30,9 @@
 .p-tabs::-webkit-scrollbar { display: none; }
 .p-tabs .tab { white-space: nowrap; font-size: var(--text-sm); min-height: 44px; min-width: 44px; justify-content: center; flex: none; }
 .p-tabs .tab:focus-visible { outline-offset: -2px; border-radius: var(--radius-xs); }
+/* The page keeps what it scrolls to clear of the head and this row (shell.css). The row itself sits inside that
+   space, so without this, tabbing onto it scrolled the page under it. What is left to clear is the head alone. */
+.p-tabs .tab { scroll-margin-top: calc(-44px - var(--space-3)); }
 
 /* Head: back, name, lead state + its one control */
 .p-lead { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--active); }
