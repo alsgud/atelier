@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { serve } from './serve.mjs';
 
 const [tools, ...ask] = process.argv.slice(2), only = ask.find((x) => x.startsWith('only='))?.slice(5) || '', which = ask.filter((x) => !x.startsWith('only=')), { chromium } = createRequire(join(resolve(tools || '.'), 'x.js'))('playwright-core');
-const s = await serve(), b = await chromium.launch({ headless: true, channel: 'chrome' }), lines = []; let bad = 0;
+const s = await serve(), b = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] }), lines = []; let bad = 0;
 const jobs = (which.length ? which : ['still', 'read']).flatMap((check) => [[1440, 900], [1000, 648], [390, 844]].flatMap(([w, h]) => s.maps.flatMap((_, i) => ['full', 'simple'].map((view) => ({ check, w, h, i, view, label: `${check} ${w}x${h} ${view} project ${i + 1}` }))))).filter((j) => j.label.includes(only));
 const one = async ({ check, w, h, i, view, label }) => {
   const m = w < 768, c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: m, isMobile: m, reducedMotion: 'reduce' }), p = await c.newPage(), errs = []; p.on('pageerror', (e) => errs.push(e.message));

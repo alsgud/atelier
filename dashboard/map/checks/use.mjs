@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { serve } from './serve.mjs';
 
 const [tools, only = ''] = process.argv.slice(2), { chromium } = createRequire(join(resolve(tools || '.'), 'x.js'))('playwright-core');
-const s = await serve(), b = await chromium.launch({ headless: true, channel: 'chrome' }), lines = []; let bad = 0;
+const s = await serve(), b = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] }), lines = []; let bad = 0;
 const suite = async (label, w, h, i, view) => {
   const touch = w < 768, full = view === 'full', c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 }), p = await c.newPage(), errs = [], big = []; p.setDefaultTimeout(6000); p.on('pageerror', (e) => errs.push(e.message)); p.on('request', (r) => /\.l\.webp$/.test(r.url()) && big.push(r.url()));
   const ok = (name, v, x = '') => { if (!v) bad++; lines.push(`${v ? 'ok  ' : 'FAIL'} ${label}: ${name} ${x}`.trimEnd()); }, W = async (ms) => { await p.waitForTimeout(ms); if (ms >= 500) await p.waitForFunction(() => { const { V } = window.M; return !V.asked && !V.tween && !V.glide; }); };
