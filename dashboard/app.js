@@ -1273,6 +1273,8 @@ const Inbox = (() => {
   const cssId = id => String(id).replace(/[^\w-]/g, '_');
   // Only touch the DOM when the markup changed, so a live refresh never resets what didn't.
   function render(force) {
+    // Room held for the last item (keepPlace) would sit blank under another one.
+    if (S.open !== S.drawn) { $('view').style.removeProperty('--hold'); S.drawn = S.open; }
     const html = draw();
     if (force || html !== S.last || !$('view').querySelector('.page-head')) { $('view').innerHTML = html; S.last = html; }
   }
@@ -1309,8 +1311,7 @@ const Inbox = (() => {
     return chain;
   }
   const focusTitle = () => { if (S.active) $('ttl')?.focus({ preventScroll: true }); };
-  // Another item starts at its top: room held for the last one (keepPlace) goes with it.
-  const toTop = () => { if (S.active) { $('view').style.removeProperty('--hold'); scrollTo({ top: 0 }); } };
+  const toTop = () => { if (S.active) scrollTo({ top: 0 }); };
   function setHash(id) {
     const h = id ? `#/inbox/${encodeURIComponent(id)}` : '#/inbox';
     if (S.active && location.hash !== h) { ownHash = true; history.replaceState(null, '', h); ownHash = false; }
@@ -1560,7 +1561,7 @@ const Inbox = (() => {
       const k = decodeURIComponent(location.hash.split('/')[2] || '');
       if (k && list().some(x => x.id === k)) openItem(k);
       // A key that isn't waiting shows the notice (inboxPick); plain #/inbox from the notice opens the first item.
-      else if (k ? k !== S.open : S.open && !list().some(x => x.id === S.open)) { S.open = k || null; S.dock = 'ready'; S.note = ''; S.choice = ''; $('view').style.removeProperty('--hold'); render(true); focusTitle(); }
+      else if (k ? k !== S.open : S.open && !list().some(x => x.id === S.open)) { S.open = k || null; S.dock = 'ready'; S.note = ''; S.choice = ''; render(true); focusTitle(); }
       renderChrome();
       return true;
     },
