@@ -91,3 +91,6 @@ _2026-12-26 · C-53, owner 26 Dec 2026: yeah i prefer the montage but fix the ui
 
 ## R-30: The project map goes back to the earlier, fuller montage (the one shown before the tidy-up, atelier/design/free-map), because the simplified one feels like a lot is missing. The simplified montage (atelier/design/montage) can stay as a second view. Replaces R-29 where R-29 asks for far fewer things on the map.
 _2026-12-26 · C-55, owner 26 Dec 2026: I liked the montage view before so maybe we revert. We can have a simplified version as well but now it feels like a lot of it's missing_
+
+## R-31: Atelier stops predicting due dates, in every project. A round is sized by what the owner wants and its cost, shown in tokens as well as dollars, and the owner sees how far along it is instead of a date. The safety stops on each task (spend, hours, rounds) stay. Until the change is built, no lead quotes a predicted date to the owner.
+_2026-12-26 · A-103, owner 27 Dec 2026: Yes, drop the dates_
