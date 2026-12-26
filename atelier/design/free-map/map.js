@@ -33,8 +33,8 @@ const PROJECTS = MAPS.map((m) => {
 function fold(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'"); }
 
 const box = $('#map'), g = box.getContext('2d'), TAKES = { vault: Vault, montage: Montage };
-const V = { cam: { x: 0, y: 0, k: 1 }, w: 0, h: 0, col: {}, dim: 0, lines: [], lineIn: 0, tags: [], sel: null, focus: null, touch: matchMedia('(pointer: coarse)').matches, time: 0 };
-let P, take, hover = null, query = '', hits = [], group = null, kept = null, need = true, last = 0, tween = null, glide = null, mouse = null, showLens = 0, opened = null, trail = [];
+const V = { cam: { x: 0, y: 0, k: 1 }, w: 0, h: 0, col: {}, dim: 0, lines: [], lineIn: 0, tags: [], cards: [], sel: null, focus: null, touch: matchMedia('(pointer: coarse)').matches, time: 0 };
+let P, take, hover = null, query = '', hits = [], group = null, kept = null, need = true, last = 0, tween = null, glide = null, mouse = null, opened = null, trail = [];
 
 V.toScreen = (x, y) => [(x - V.cam.x) * V.cam.k + V.w / 2, (y - V.cam.y) * V.cam.k + V.h / 2];
 V.toMap = (x, y) => [(x - V.w / 2) / V.cam.k + V.cam.x, (y - V.h / 2) / V.cam.k + V.cam.y];
@@ -53,13 +53,13 @@ const src = (o, l) => (l && big()[o.id]) || bag()[o.id] || '';
 
 function colours() {
   const c = getComputedStyle(document.documentElement), v = (n) => c.getPropertyValue(n).trim();
-  Object.assign(V.col, { board: v('--board'), chalk: v('--chalk'), chalk2: v('--chalk-2'), pencil: v('--pencil'), mid: v('--text-3'), part: v('--surface-selected'), active: v('--active'), needs: v('--needs'), done: v('--done'), ring: v('--focus-ring'), glow: v('--glow'), paper: v('--paper'), paperInk: v('--paper-ink'), old: v('--paper-old'), oldInk: v('--paper-old-ink'), sheet: v('--sheet'), sheetInk: v('--sheet-ink'), line: v('--sheet-line'), photo: v('--photo-edge'), tag: v('--surface'), tape: document.documentElement.dataset.theme === 'light' ? 'rgba(160,172,186,.55)' : 'rgba(190,200,212,.42)', sans: v('--font-sans'), serif: v('--font-display'), hand: v('--font-hand') });
+  Object.assign(V.col, { board: v('--board'), chalk: v('--chalk'), chalk2: v('--chalk-2'), pencil: v('--pencil'), mid: v('--text-3'), part: v('--surface-selected'), active: v('--active'), needs: v('--needs'), done: v('--done'), ring: v('--focus-ring'), glow: v('--glow'), paper: v('--paper'), paperInk: v('--paper-ink'), edge: v('--paper-edge'), old: v('--paper-old'), oldInk: v('--paper-old-ink'), sheet: v('--sheet'), sheetInk: v('--sheet-ink'), line: v('--sheet-line'), photo: v('--photo-edge'), tag: v('--surface'), tape: document.documentElement.dataset.theme === 'light' ? 'rgba(160,172,186,.55)' : 'rgba(190,200,212,.42)', sans: v('--font-sans'), serif: v('--font-display'), hand: v('--font-hand') });
   const s = (V.shade = document.createElement('canvas')); s.width = s.height = 96; const q = s.getContext('2d'); q.filter = 'blur(9px)'; q.fillStyle = v('--shadow-ink'); q.fillRect(16, 16, 64, 64);
 }
 function size() { V.dpr = Math.min(2, devicePixelRatio || 1); V.w = innerWidth; V.h = innerHeight; box.width = V.w * V.dpr; box.height = V.h * V.dpr; need_(); }
 
 /* ── The camera ── */
-const pad = () => { const said = query || group ? 48 : 0; return V.w < 768 ? [118 + said, 14, 74, 14] : [84 + said, 30, 76, 30]; };
+const pad = () => { const said = query || group ? 48 : 0; return V.w < 768 ? [118 + said, 14, 74, 14] : [84 + said, list.hidden ? 30 : 410, 76, 30]; };
 function bounds(list) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const o of list) { const [x, y] = at(o), w = take === 'vault' ? 40 : o.mw / 2, h = take === 'vault' ? 24 : o.mh / 2; a = Math.min(a, x - w); b = Math.min(b, y - h); c = Math.max(c, x + w); d = Math.max(d, y + h); } return [a, b, c, d]; }
 function fit(list, most = 1.5) { const [a, b, c, d] = bounds(list), [t, r, e, l] = pad(), k = clamp(Math.min((V.w - l - r) / (c - a), (V.h - t - e) / (d - b)), 0.04, most); return { k, x: (a + c) / 2 + (r - l) / 2 / k, y: (b + d) / 2 + (e - t) / 2 / k }; }
 const limits = () => { const k = fit(P.all).k; return [k * 0.75, take === 'vault' ? 4.5 : 2.6]; };
@@ -81,17 +81,22 @@ function light() {
 }
 
 /* ── Drawing ── */
+let sharp = 0, spare = 0; // V.zooming: until a moment after the size last changed
+function making() {
+  clearTimeout(spare); if (take !== 'montage') return; const left = P.all.filter((o) => !o.still && o.kind !== 'pic' && o.kind !== 'part').sort((a, b) => Math.hypot(a.mx - V.cam.x, a.my - V.cam.y) - Math.hypot(b.mx - V.cam.x, b.my - V.cam.y)); let i = 0;
+  const some = () => { if (tween || glide || V.moving) { spare = setTimeout(some, 200); return; } const t = performance.now(); while (i < left.length && performance.now() - t < 5) Montage.make(V, left[i++]); if (i < left.length) spare = setTimeout(some, 24); }; spare = setTimeout(some, 350);
+}
 function frame(now) {
-  need = false; V.dt = Math.min(50, now - last || 16); last = now; let more = false;
+  need = false; if (V.cam.k !== V.was) { V.zooming = V.was !== undefined; V.was = V.cam.k; clearTimeout(sharp); sharp = setTimeout(() => { V.zooming = false; need_(); }, 140); } V.dt = Math.min(50, now - last || 16); last = now; let more = false;
   if (tween) { tween.t += V.dt / tween.ms; const q = ease(Math.min(1, tween.t)), { from: a, to: b } = tween, k = a.k * Math.pow(b.k / a.k, q), s = Math.abs(b.k / a.k - 1) < 0.01 ? q : (1 / a.k - 1 / k) / (1 / a.k - 1 / b.k); V.cam.k = k; V.cam.x = a.x + (b.x - a.x) * s; V.cam.y = a.y + (b.y - a.y) * s; if (tween.t >= 1) { Object.assign(V.cam, b); tween = null; } more = true; moved(); }
   if (glide) { V.cam.x -= (glide.x * V.dt) / V.cam.k; V.cam.y -= (glide.y * V.dt) / V.cam.k; const f = Math.exp(-V.dt / 190); glide.x *= f; glide.y *= f; if (Math.hypot(glide.x, glide.y) < 0.02) glide = null; more = true; moved(); }
-  const f = V.focus, q = V.step(70), rest = hover && !V.sel && !hits.length ? 0.42 : take === 'vault' ? 0.16 : 0.14, slow = V.step(hover && !V.sel ? 130 : 75); // passing over things must not make the whole map flash
+  const f = V.focus, q = V.step(70), rest = hover && !V.sel && !hits.length ? 0.42 : 0.24, slow = V.step(hover && !V.sel ? 130 : 75); // passing over things must not make the whole map flash
   const aim = (o, key, want, s) => { if (Math.abs(o[key] - want) > 0.004) { o[key] += (want - o[key]) * s; more = true; } else o[key] = want; };
   aim(V, 'dim', f ? 1 : 0, q); aim(V, 'lineIn', V.lines.length ? 1 : 0, V.step(take === 'vault' ? 60 : 120));
-  for (const o of P.all) { aim(o, 'a', !f || o.lit === 2 ? 1 : o.lit ? 0.96 : rest, slow); aim(o, 'l', o === hover || o === V.sel ? 1 : hits.length && o.lit === 2 && !group ? 0.45 : 0, V.step(55)); aim(o, 'g', V.time && born(o) > V.time ? 0 : 1, V.step(110)); }
+  for (const o of P.all) { aim(o, 'a', !f || o.lit === 2 ? 1 : o.lit ? 0.96 : o.n.main ? Math.max(rest, 0.5) : rest, slow); aim(o, 'l', o === hover || o === V.sel ? 1 : hits.length && o.lit === 2 && !group ? 0.45 : 0, V.step(55)); aim(o, 'g', V.time && born(o) > V.time ? 0 : 1, V.step(110)); }
   const d = V.dpr; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = V.col.board; g.fillRect(0, 0, V.w, V.h);
   const { x, y, k } = V.cam; g.setTransform(k * d, 0, 0, k * d, (V.w / 2 - x * k) * d, (V.h / 2 - y * k) * d); T().draw(g, V, P);
-  g.setTransform(d, 0, 0, d, 0, 0); strings(); if (T().names(g, V, P)) more = true;
+  g.setTransform(d, 0, 0, d, 0, 0); strings(); if (T().names(g, V, P) || V.more) more = true; V.more = false;
   if (more) need_(); else if (!window.settled) { window.settled = 1; }
 }
 /* A thin line from each picture that popped up to the thing it belongs to. */
@@ -105,8 +110,8 @@ function team() {
   moved();
 }
 function moved() {
-  V.tags = []; const put = [], whole = limits()[0] / 0.75, plain = V.cam.k < whole * 1.7, small = V.w < 768 && V.cam.k < whole * 3.4;
-  for (const [o, m] of marks) { let [x, y] = V.toScreen(...at(o)); if (take === 'montage') { x -= Math.max(o.mw * 0.36 * V.cam.k, 0); y -= o.mh * 0.5 * V.cam.k + 10; } for (const b of put) if (Math.abs(b[0] - x) < (small ? 34 : plain ? 110 : 250) && Math.abs(b[1] - y) < 34) y = b[1] + 35; put.push([x, y]); V.tags.push([x - 18, y - 18, x + (small ? 18 : 92), y + 18]); m.classList.toggle('small', small); m.classList.toggle('plain', (plain || take === 'montage') && o !== hover); m.classList.toggle('back', !!V.focus && !o.lit); m.style.transform = `translate(${x}px,${y}px)`; }
+  V.tags = []; const subs = P.subs.map((s) => { const [x, y] = V.toScreen(s.mx, s.my), w = (s.mw * V.cam.k) / 2, h = (s.mh * V.cam.k) / 2; return [x - w, y - h, x + w, y + h]; }), put = [], whole = limits()[0] / 0.75, plain = V.cam.k < whole * 1.7, small = V.w < 768 && V.cam.k < whole * 3.4;
+  for (const [o, m] of marks) { let [x, y] = V.toScreen(...at(o)); if (take === 'montage') { x -= Math.max(o.mw * 0.36 * V.cam.k, 0); y -= o.mh * 0.5 * V.cam.k + 10; } if (take === 'montage' && !small) { const hit = (x, y) => subs.some((b) => x + 90 > b[0] && x - 18 < b[2] && y + 18 > b[1] && y - 18 < b[3]), w = o.mw * V.cam.k, h = o.mh * V.cam.k; if (hit(x, y)) for (const [a, c] of [[x, y + h + 34], [x + w * 0.86 + 20, y + h / 2 + 10], [x - w * 0.14 - 84, y + h / 2 + 10]]) if (!hit(a, c)) { [x, y] = [a, c]; break; } } for (const b of put) if (Math.abs(b[0] - x) < (small ? 34 : plain ? 110 : 250) && Math.abs(b[1] - y) < 34) y = b[1] + 35; put.push([x, y]); V.tags.push([x - 18, y - 18, x + (small ? 18 : 92), y + 18]); m.classList.toggle('small', small); m.classList.toggle('plain', (plain || take === 'montage') && o !== hover); m.classList.toggle('back', !!V.focus && !o.lit); m.style.transform = `translate(${x}px,${y}px)`; }
   if (peek) peekAt(); if (pops.length && (tween || glide || V.moving)) pops.forEach(popAt);
 }
 
@@ -136,7 +141,7 @@ function caption(o, full) {
 }
 function pop(o) {
   const pics = look(o).slice(0, 3), phone = V.w < 768, p = el(V.touch ? 'button' : 'div', `pop${pics.length ? '' : ' said'}${V.touch ? ' tap' : ''}`);
-  if (pics.length) { const fan = el('div', 'fan'); pics.forEach((x) => { const i = new Image(); i.alt = ''; i.src = src(x, x === pics[0]); fan.append(i); }); const im = V.picture(pics[0], 0), a = clamp(im ? im.naturalWidth / im.naturalHeight : 1.4, 0.62, 2.3), room = phone ? 250 : Math.min(330, V.h * 0.44); let h = Math.min(room, (phone ? 270 : 370) / a), w = Math.max(h * a, 200); p.style.setProperty('--w', w + 'px'); p.style.setProperty('--h', h + 'px'); p.append(fan); } else p.style.setProperty('--w', Math.min(phone ? 280 : 310, V.w - 24) + 'px');
+  if (pics.length) { const fan = el('div', 'fan'); pics.forEach((x) => { const i = new Image(); i.alt = ''; i.src = src(x, x === pics[0]); fan.append(i); }); const im = V.picture(pics[0], 0), a = clamp(im ? im.naturalWidth / im.naturalHeight : 1.4, 0.62, 2.3), room = phone ? 250 : Math.min(290, V.h * 0.42); let h = Math.min(room, (phone ? 270 : 330) / a), w = Math.max(h * a, 200); p.style.setProperty('--w', w + 'px'); p.style.setProperty('--h', h + 'px'); p.append(fan); } else p.style.setProperty('--w', Math.min(phone ? 280 : 310, V.w - 24) + 'px');
   p.append(caption(o, !pics.length)); const came = performance.now(); if (V.touch) p.onclick = () => performance.now() - came > 350 && open(o); return p; // the tap that brought it must not also open it
 }
 function point(o, now) {
@@ -147,7 +152,7 @@ function point(o, now) {
 function peekAt() { // beside the thing, never over it, always whole
   const { o, e, w, h } = peek, [x, y] = V.toScreen(...at(o)), k = V.cam.k, rx = (take === 'vault' ? o.r * 1.4 : Math.min(o.mw / 2, V.w / k / 3)) * k + 16, ry = (take === 'vault' ? o.r * 1.4 : Math.min(o.mh / 2, V.h / k / 3)) * k + 16, [t, r, b, l] = pad(), top = t - 14, low = V.h - b + 8 - h, right = V.w - 10 - w;
   const tries = [[x + rx, y - h * 0.42], [x - rx - w, y - h * 0.42], [x - w / 2, y - ry - h], [x - w / 2, y + ry + (take === 'vault' ? 18 : 0)]]; if (V.w < 768) tries.unshift(tries.pop(), tries.pop());
-  let best = null; for (const [i, [a, c]] of tries.entries()) { const px = clamp(a, 10, Math.max(10, right)), py = clamp(c, top, Math.max(top, low)), over = Math.max(0, Math.min(px + w, x + rx * 0.8) - Math.max(px, x - rx * 0.8)) * Math.max(0, Math.min(py + h, y + ry * 0.8) - Math.max(py, y - ry * 0.8)), hides = P.all.filter((z) => z.lit === 1 && z !== o).slice(0, 40).filter((z) => { const [zx, zy] = V.toScreen(...at(z)); return zx > px - 8 && zx < px + w + 8 && zy > py - 8 && zy < py + h + 8; }).length, s = over * 0.05 + Math.abs(px - a) + Math.abs(py - c) * 0.6 + i * 6 + hides * 22; if (!best || s < best[2]) best = [px, py, s]; }
+  let best = null; for (const [i, [a, c]] of tries.entries()) { const px = clamp(a, 10, Math.max(10, right)), py = clamp(c, top, Math.max(top, low)), over = Math.max(0, Math.min(px + w, x + rx * 0.8) - Math.max(px, x - rx * 0.8)) * Math.max(0, Math.min(py + h, y + ry * 0.8) - Math.max(py, y - ry * 0.8)), hides = P.all.filter((z) => z.lit === 1 && z !== o).slice(0, 40).filter((z) => { const [zx, zy] = V.toScreen(...at(z)); return zx > px - 8 && zx < px + w + 8 && zy > py - 8 && zy < py + h + 8; }).length, s = over * 0.05 + Math.abs(px - a) + Math.abs(py - c) * 0.6 + i * 6 + hides * 60; if (!best || s < best[2]) best = [px, py, s]; }
   const [px, py] = best; e.style.setProperty('--x', `${px}px`); e.style.setProperty('--y', `${py}px`); e.style.setProperty('--ox', `${clamp(x - px, 0, w)}px`); e.style.setProperty('--oy', `${clamp(y - py, 0, h)}px`);
 }
 function select(o, show = true) { V.sel = o; if (o) say(`${KIND[o.kind][0]}: ${o.n.name}. ${about(o)}. ${o.deg} links.`); if (show) point(o, 1); else light(); }
@@ -184,17 +189,18 @@ function far(cam, p) { const n = hits.filter((o) => { const [x, y] = at(o); retu
 function spread() {
   wipe(); const cam = tween ? tween.to : V.cam, S = (o) => { const [x, y] = at(o); return [(x - cam.x) * cam.k + V.w / 2, (y - cam.y) * cam.k + V.h / 2]; }, phone = V.w < 768, most = phone ? 3 : V.w > 1200 ? 7 : 5, used = new Set(), put = [], [t, , b] = pad();
   for (const o of hits) {
-    if (pops.length >= most) break; const pic = look(o).find((p) => !used.has(p)); if (!pic || (o.kind === 'part' && hits.length > 3)) continue; const [x, y] = S(o); if (x < 0 || y < t || x > V.w || y > V.h - b) continue;
-    const own = o.kind === 'pic'; if (take === 'montage' && own && o.mw * cam.k > 150) { used.add(pic); continue; } // already there, large enough to see
-    const im = V.picture(pic, 0), a = clamp(im ? im.naturalWidth / im.naturalHeight : 1.4, 0.7, 2.1), h = phone ? 92 : 124, w = Math.max(h * a, 104), H = h + (o.n.name.length * 6.2 > w - 16 ? 44 : 28); let best = null;
+    if (pops.length >= most) break; const pic = look(o).find((p) => !used.has(p)), mine = o.kind === 'idea' ? o.n.words : quote(o), text = !pic && mine && !look(o).length && !(take === 'montage' && o.mh * cam.k > 40) ? mine : null; if ((!pic && !text) || (o.kind === 'part' && hits.length > 3)) continue; const [x, y] = S(o); if (x < 0 || y < t || x > V.w || y > V.h - b) continue;
+    const own = o.kind === 'pic'; if (take === 'montage' && own && o.mw * cam.k > 96) { used.add(pic); continue; } // already there, large enough to see
+    const im = pic && V.picture(pic, 0), a = clamp(im ? im.naturalWidth / im.naturalHeight : 1.4, 0.7, 2.1), h = phone ? 92 : 124, w = text ? (phone ? 168 : 196) : Math.max(h * a, 104), cut = text && (text.length > 72 ? text.slice(0, 70).replace(/[\s.,]+\S*$/, '') + '…' : text), H = text ? Math.ceil(cut.length / (phone ? 14.5 : 18)) * 21 + 42 : h + (o.n.name.length * 6.2 > w - 16 ? 44 : 28); let best = null;
     for (let i = 0; i < 40; i++) { const an = i * 2.399 + 0.6, d = 52 + i * 5.5, px = x + Math.cos(an) * (d + w / 2) - w / 2, py = y + Math.sin(an) * (d + H / 2) - H / 2; if (px < 10 || py < t || px + w > V.w - 10 || py + H > V.h - b) continue; if (put.some((q) => px < q[0] + q[2] + 9 && px + w + 9 > q[0] && py < q[1] + q[3] + 9 && py + H + 9 > q[1])) continue; const cover = hits.filter((z) => { const [zx, zy] = S(z); return zx > px - 6 && zx < px + w + 6 && zy > py - 6 && zy < py + H + 6; }).length + 3 * P.subs.filter((z) => { const [zx, zy] = S(z), r = take === 'vault' ? 26 : 14; return zx > px - 40 && zx < px + w + 40 && zy > py - r - 10 && zy < py + H + r; }).length, s = d + cover * 34; if (!best || s < best[2]) best = [px, py, s]; }
-    if (!best) continue; used.add(pic); put.push([best[0], best[1], w, H]); const e = el('button', 'pop mini'), f = el('div', 'fan'), i = new Image(); i.alt = ''; i.src = src(pic); f.append(i); e.append(f, el('div', 'cap', o.n.name)); e.style.setProperty('--w', w + 'px'); e.style.setProperty('--h', h + 'px'); const p = { o, e, w, h: H, x: best[0], y: best[1], dx: best[0] - x, dy: best[1] - y }; e.style.setProperty('--ox', `${x - p.x}px`); e.style.setProperty('--oy', `${y - p.y}px`);
+    if (!best) continue; if (pic) used.add(pic); put.push([best[0], best[1], w, H]); const e = el('button', `pop mini${text ? ' note' : ''}`), f = el('div', 'fan'), i = new Image(); if (text) { e.style.height = H + 'px'; e.append(el('span', '', quote(o) ? `“${cut}”` : cut), el('small', '', about(o))); } else { i.alt = ''; i.src = src(pic); f.append(i); e.append(f, el('div', 'cap', o.n.name)); } e.style.setProperty('--w', w + 'px'); e.style.setProperty('--h', h + 'px'); const p = { o, e, w, h: H, x: best[0], y: best[1], dx: best[0] - x, dy: best[1] - y }; e.style.setProperty('--ox', `${x - p.x}px`); e.style.setProperty('--oy', `${y - p.y}px`);
     e.onclick = () => open(o); e.onpointerenter = (v) => v.pointerType === 'mouse' && ((hover = o), light()); e.onpointerleave = (v) => v.pointerType === 'mouse' && ((hover = null), light()); air.append(e); pops.push(p); popAt(p, 1); e.getBoundingClientRect(); setTimeout(() => e.classList.add('in'), calm() ? 0 : (pops.length - 1) * 45);
   }
   need_();
 }
-function popAt(p, first) { if (first !== 1) { const [x, y] = V.toScreen(...at(p.o)); p.x = x + p.dx; p.y = y + p.dy; } p.e.style.setProperty('--x', `${p.x}px`); p.e.style.setProperty('--y', `${p.y}px`); if (first !== 1) p.e.style.transition = 'none'; }
-function wipe() { for (const p of pops) p.e.remove(); pops = []; need_(); }
+function popAt(p, first) { if (first !== 1) { const [x, y] = V.toScreen(...at(p.o)); p.x = x + p.dx; p.y = y + p.dy; } p.e.style.setProperty('--x', `${p.x}px`); p.e.style.setProperty('--y', `${p.y}px`); if (first !== 1) p.e.style.transition = 'none'; cards(); }
+const cards = () => (V.cards = pops.map((p) => [p.x - 2, p.y - 2, p.x + p.w + 2, p.y + p.h + 2]));
+function wipe() { for (const p of pops) p.e.remove(); pops = []; V.cards = []; need_(); }
 function clear() { $('#q').value = ''; search(''); }
 function step(d) { const i = hits.indexOf(V.sel), o = hits[(i + d + hits.length) % hits.length]; wipe(); go(o); }
 const pressed = () => { $$('[data-key]').forEach((b) => b.setAttribute('aria-pressed', group?.key === b.dataset.key)); };
@@ -235,11 +241,15 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 function chat(o, b) { const t = el('textarea'), s = el('button', 'main', 'Send to the lead'), note = el('p', ''); t.placeholder = 'What do you want to say about it?'; t.setAttribute('aria-label', `Say something about ${o.n.name}`); s.disabled = true; t.oninput = () => (s.disabled = !t.value.trim()); s.onclick = () => { note.textContent = 'This is a sample, so nothing was sent. In the dashboard this goes to the lead, with this thing and its picture attached.'; say(note.textContent); }; b.replaceWith(el('div', 'talk', t, s, note)); t.focus(); }
 function close() { if (!opened) return; const o = opened; opened = null; trail = []; document.body.classList.remove('deep'); sheet.classList.remove('in'); setTimeout(() => { if (!opened) sheet.hidden = true; }, calm() ? 0 : 200); V.sel = null; light(); box.focus({ preventScroll: true }); V.sel = V.touch ? null : o; V.sel = null; light(); if (hits.length) spread(); }
 
+/* What each shape means, and a way to light up all of that kind: under the vault on a wide screen, and in the list. */
+function keys(into, also) {
+  into.textContent = ''; for (const k of ['idea', 'rule', 'said', 'pic', 'task', 'doc']) { const all = P.all.filter((o) => o.kind === k); if (!all.length) continue; const x = el('button', 'btn', svg(ICON[k]), KIND[k][1]); x.dataset.key = 'k:' + k; x.setAttribute('aria-pressed', group?.key === 'k:' + k); x.onclick = () => { gather(KIND[k][1], all, 'k:' + k); also?.(k); }; into.append(x); }
+}
+
 /* ── The plain list: everything, in words ── */
 const list = $('#list');
 function lists(kind) {
-  const b = $('#listed'); b.textContent = ''; const keys = $('.kinds'); keys.textContent = ''; const have = [...new Set(P.all.map((o) => o.kind))].filter((k) => k !== 'piece' && k !== 'part');
-  for (const k of have) { const x = el('button', 'btn', svg(ICON[k]), KIND[k][1]); x.dataset.key = 'k:' + k; x.setAttribute('aria-pressed', kind === k); x.onclick = () => { lists(kind === k ? null : k); gather(KIND[k][1], P.all.filter((o) => o.kind === k), 'k:' + k); }; keys.append(x); }
+  const b = $('#listed'); b.textContent = ''; keys($('.kinds'), (k) => lists(kind === k ? null : k));
   const from = query ? hits : P.all; for (const s of P.subs) { const l = from.filter((o) => o.sub === s.id && o !== s && (!kind || o.kind === kind)).sort((a, c) => c.w - a.w); if (!l.length && !(query ? hits.includes(s) : !kind)) continue; b.append(el('h3', '', s.n.name), ...(kind ? [] : [row(s)]), ...l.map((o) => row(o))); }
   if (!b.children.length) b.append(el('p', 'foot', 'Nothing here says that.')); b.append(el('p', 'foot', P.m.left ? P.m.left + '.' : ''));
 }
@@ -273,7 +283,7 @@ function under(x, y) {
   const l = P.montage.order; for (let i = l.length - 1; i >= 0; i--) if (l[i].g > 0.5 && Montage.inside(l[i], mx, my, 0)) return l[i]; for (const o of l) { const d = Math.hypot(o.mx - mx, o.my - my); if (Montage.inside(o, mx, my, slack) && d < d0) { d0 = d; best = o; } } return best;
 }
 const fingers = new Map(); let grip = null, trace = [];
-box.addEventListener('pointerdown', (e) => { if (e.button) return; V.touch = e.pointerType !== 'mouse'; try { box.setPointerCapture(e.pointerId); } catch {} fingers.set(e.pointerId, [e.clientX, e.clientY]); tween = glide = null; trace = [[e.timeStamp, e.clientX, e.clientY]]; grip = { x: e.clientX, y: e.clientY, moved: fingers.size > 1, was: grip?.was }; $('#menu').hidden = true; });
+box.addEventListener('pointerdown', (e) => { if (e.button) return; V.touch = e.pointerType !== 'mouse'; try { box.setPointerCapture(e.pointerId); } catch {} fingers.set(e.pointerId, [e.clientX, e.clientY]); tween = glide = null; trace = [[e.timeStamp, e.clientX, e.clientY]]; grip = { x: e.clientX, y: e.clientY, moved: fingers.size > 1 }; folded(); });
 box.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') { V.touch = false; mouse = [e.clientX, e.clientY]; }
   const f = fingers.get(e.pointerId); if (!f) { if (e.pointerType === 'mouse' && !tween) { point(under(e.clientX, e.clientY) || null); if (take === 'vault') need_(); } return; }
@@ -299,7 +309,7 @@ function walk(dx, dy) {
 const say = (t) => ($('#say').textContent = t);
 addEventListener('keydown', (e) => {
   const typing = e.target.matches('input:not([type=range]),textarea'), k = e.key; V.touch = V.touch && matchMedia('(pointer: coarse)').matches;
-  if (k === 'Escape') { e.preventDefault(); if (opened) return close(); if (!$('#menu').hidden) { $('#menu').hidden = true; return $('#proj').focus(); } if (!list.hidden) return shut(); if (!$('#replay').hidden) return replay(false); if (V.sel) { V.sel = null; point(null, 1); if (hits.length) spread(); return; } return clear(); }
+  if (k === 'Escape') { e.preventDefault(); if (opened) return close(); if (!$('#menu').hidden) { folded(); return $('#proj').focus(); } if (!list.hidden) return shut(); if (!$('#replay').hidden) return replay(false); if (V.sel) { V.sel = null; point(null, 1); if (hits.length) spread(); return; } return clear(); }
   if (opened) { if (k === 'Tab') { const f = $$('button:not([disabled]),textarea', sheet).filter((x) => x.offsetParent), a = document.activeElement; if (e.shiftKey ? a === f[0] || !f.includes(a) : a === f.at(-1)) { e.preventDefault(); f.at(e.shiftKey ? -1 : 0).focus(); } } else if (!typing && k === 'ArrowRight') $('.stage', sheet).walk?.(1); else if (!typing && k === 'ArrowLeft') $('.stage', sheet).walk?.(-1); return; }
   if (typing) { if (k === 'Enter' && hits.length) { e.preventDefault(); step(e.shiftKey ? -1 : 1); } else if (k === 'ArrowDown' && hits.length) { e.preventDefault(); box.focus(); step(1); } return; }
   if (k === '/' || ((e.ctrlKey || e.metaKey) && k === 'f')) { e.preventDefault(); $('#q').focus(); return $('#q').select(); } if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('[type=range]')) return;
@@ -310,19 +320,22 @@ addEventListener('keydown', (e) => {
 /* ── Bars ── */
 $('#q').oninput = (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { search(e.target.value); if (!list.hidden) lists(); }, 110); $('#clear').hidden = !e.target.value; }; $('#clear').onclick = () => { clear(); $('#q').focus(); if (!list.hidden) lists(); }; $('#undo').onclick = clear;
 $$('.step').forEach((b) => (b.onclick = () => step(+b.dataset.d))); $('#in').onclick = () => zoom(1.5, V.w / 2, V.h / 2, 1); $('#out').onclick = () => zoom(1 / 1.5, V.w / 2, V.h / 2, 1); $('#all').onclick = () => fly(fit(P.all)); sheet.onclick = (e) => e.target === sheet && close();
+const folded = () => { $('#menu').hidden = true; $('#proj').setAttribute('aria-expanded', false); };
 $('#proj').onclick = () => { const m = $('#menu'); m.hidden = !m.hidden; $('#proj').setAttribute('aria-expanded', !m.hidden); if (!m.hidden) $('button', m).focus(); };
-PROJECTS.forEach((p, i) => { const b = el('button', 'btn', p.m.name); b.onclick = () => { $('#menu').hidden = true; if (P !== p) project(i); $('#proj').focus(); }; $('#menu').append(b); });
+PROJECTS.forEach((p, i) => { const b = el('button', 'btn', p.m.name); b.onclick = () => { folded(); if (P !== p) project(i); $('#proj').focus(); }; $('#menu').append(b); });
 function status() {
   const s = $('.status'), all = busy(), w = all.filter((o) => V.stateOf(o) !== 'stuck'), k = all.filter((o) => V.stateOf(o) === 'stuck'), d = P.all.filter((o) => V.fresh(o)); s.textContent = '';
   for (const [c, l, t, long] of [['s', k, 'stuck', 'Stuck'], ['w', w, 'working', 'Working now'], ['d', d, 'finished today', 'Finished today']]) if (l.length) { const b = el('button', 'btn', el('span', `dot ${c}`), `${l.length} ${V.w < 768 ? t.split(' ')[0] : t}`); b.dataset.key = 's:' + c; b.setAttribute('aria-pressed', false); b.onclick = () => gather(long, l, 's:' + c); s.append(b); } if (!s.children.length) s.append(el('span', 'btn', 'Nobody is working right now'));
 }
+/* The view you arrive at. Until you touch it, it follows the frame it sits in, which may only get its size after opening. */
+let arrived = null; const home = () => { Object.assign(V.cam, start()); arrived = { ...V.cam }; };
 function switchTo(t, first) {
-  if (t === take) return; const old = take && { near: P.subs.map((s) => [s, Math.hypot(at(s)[0] - V.cam.x, at(s)[1] - V.cam.y)]).sort((a, b) => a[1] - b[1])[0][0], z: V.cam.k / fit(P.all).k }; take = t; $$('.seg .btn').forEach((b) => b.setAttribute('aria-pressed', b.dataset.t === t)); if (!P[t]) T().setup(P); hover = V.sel = null; point(null, 1);
-  if (first || !old) Object.assign(V.cam, start()); else if (query || group) { kept = fit(P.all); answer(group ? group.name : query); } else if (old.z < 1.3) Object.assign(V.cam, V.w < 768 ? start() : fit(P.all)); else { const [x, y] = at(old.near); Object.assign(V.cam, { x, y, k: fit(P.all).k * old.z }); }
-  if (!first && !calm()) box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }); team(); need_();
+  if (t === take) return; const old = take && { near: P.subs.map((s) => [s, Math.hypot(at(s)[0] - V.cam.x, at(s)[1] - V.cam.y)]).sort((a, b) => a[1] - b[1])[0][0], z: V.cam.k / fit(P.all).k }; take = t; document.body.dataset.take = t; $$('[data-t]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.t === t)); if (!P[t]) T().setup(P); hover = V.sel = null; point(null, 1);
+  if (first || !old) home(); else if (query || group) { kept = fit(P.all); answer(group ? group.name : query); } else if (old.z < 1.3) Object.assign(V.cam, start()); else { const [x, y] = at(old.near); Object.assign(V.cam, { x, y, k: fit(P.all).k * old.z }); }
+  if (!first && !calm()) box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }); team(); need_(); making();
 }
-$$('.seg .btn').forEach((b) => (b.onclick = () => switchTo(b.dataset.t)));
-function project(i) { const t = take || (ask.get('take') === 'montage' ? 'montage' : 'vault'); clearTimeout(timer); if (P) { $('#q').value = ''; query = ''; group = null; hits = []; kept = null; wipe(); $('#found').hidden = true; $('#clear').hidden = true; if (!list.hidden) shut(); } if (peek) { peek.e.remove(); peek = null; } hover = V.sel = null; V.focus = null; V.lines = []; P = PROJECTS[i]; for (const m of marks.values()) m.remove(); marks.clear(); $('#proj span').textContent = P.m.name; $$('#menu .btn').forEach((b, j) => b.setAttribute('aria-current', j === i)); take = null; switchTo(t, true); status(); box.setAttribute('aria-label', `Map of ${P.m.name}: ${P.all.length} things. Arrow keys walk it, Enter opens, slash searches.`); }
+$$('[data-t]').forEach((b) => (b.onclick = () => switchTo(b.dataset.t)));
+function project(i) { const t = take || (ask.get('take') === 'montage' ? 'montage' : 'vault'); clearTimeout(timer); if (P) { $('#q').value = ''; query = ''; group = null; hits = []; kept = null; wipe(); $('#found').hidden = true; $('#clear').hidden = true; if (!list.hidden) shut(); } if (peek) { peek.e.remove(); peek = null; } hover = V.sel = null; V.focus = null; V.lines = []; P = PROJECTS[i]; for (const m of marks.values()) m.remove(); marks.clear(); $('#proj span').textContent = P.m.name; $$('#menu .btn').forEach((b, j) => b.setAttribute('aria-current', j === i)); take = null; switchTo(t, true); status(); keys($('#key')); box.setAttribute('aria-label', `Map of ${P.m.name}: ${P.all.length} things. Arrow keys walk it, Enter opens, slash searches.`); }
 function picturesReady() { need_(); }
-addEventListener('resize', () => { const whole = Math.abs(V.cam.k / fit(P.all).k - 1) < 0.03; size(); if (whole) Object.assign(V.cam, fit(P.all)); wipe(); if (hits.length) spread(); status(); moved(); });
+addEventListener('resize', () => { const still = arrived && ['x', 'y', 'k'].every((a) => arrived[a] === V.cam[a]), whole = Math.abs(V.cam.k / fit(P.all).k - 1) < 0.03; size(); if (still) home(); else if (whole) Object.assign(V.cam, fit(P.all)); wipe(); if (hits.length) spread(); status(); moved(); });
 colours(); size(); project(clamp(+ask.get('project') || 0, 0, PROJECTS.length - 1)); requestAnimationFrame(frame);

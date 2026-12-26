@@ -32,14 +32,15 @@ const Vault = {
       const s = o.state && V.stateOf(o), hot = s === 'working' || s === 'review' ? C.active : s === 'stuck' ? C.needs : V.fresh(o) ? C.done : null;
       if (o.kind === 'part') { g.fillStyle = C.chalk; g.fill(); g.lineWidth = 1.2 / k; g.strokeStyle = C.pencil; g.beginPath(); g.arc(o.vx, o.vy, r + 6 / k, 0, 6.2832); g.stroke(); }
       else if (o.kind === 'doc' || (o.kind === 'idea' && o.n.open)) { g.fillStyle = o.kind === 'idea' ? C.chalk : C.board; g.fill(); g.lineWidth = Math.max(1 / k, r * 0.17); g.strokeStyle = o.kind === 'idea' ? C.chalk : C.mid; g.stroke(); }
-      else { g.fillStyle = hot || (o.kind === 'pic' ? C.chalk2 : near > 0.4 ? C.chalk : o.kind === 'piece' ? C.pencil : C.mid); g.fill(); if (o.kind === 'pic') { g.fillStyle = C.board; g.beginPath(); g.moveTo(o.vx - r * 0.95, o.vy + r * 0.62); g.lineTo(o.vx - r * 0.25, o.vy - r * 0.3); g.lineTo(o.vx + r * 0.2, o.vy + r * 0.2); g.lineTo(o.vx + r * 0.5, o.vy - r * 0.1); g.lineTo(o.vx + r * 0.98, o.vy + r * 0.62); g.fill(); } }
+      else { g.fillStyle = hot || (o.kind === 'pic' ? C.chalk2 : near > 0.4 ? C.chalk : o.kind === 'piece' ? C.pencil : C.mid); g.fill(); const im = o.kind === 'pic' && r * k > 22 && V.picture(o, r * 2.5 * k); if (im) { // near enough to be worth seeing: the sign turns into the picture itself
+        g.save(); this.shape(g, o, r); g.clip(); const w = r * 2.5, h = r * 1.8, q = Math.max(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * q, ih = im.naturalHeight * q; g.drawImage(im, o.vx - iw / 2, o.vy - h / 2 - (ih - h) * 0.22, iw, ih); g.restore(); } else if (o.kind === 'pic') { g.fillStyle = C.board; g.beginPath(); g.moveTo(o.vx - r * 0.95, o.vy + r * 0.62); g.lineTo(o.vx - r * 0.25, o.vy - r * 0.3); g.lineTo(o.vx + r * 0.2, o.vy + r * 0.2); g.lineTo(o.vx + r * 0.5, o.vy - r * 0.1); g.lineTo(o.vx + r * 0.98, o.vy + r * 0.62); g.fill(); } }
       if (o === V.sel) { g.globalAlpha = 1; g.lineWidth = 2 / k; g.strokeStyle = C.ring; g.beginPath(); g.arc(o.vx, o.vy, r * 1.3 + 5 / k, 0, 6.2832); g.stroke(); }
     }
     g.globalAlpha = 1;
   },
   names(g, V, P) { // screen space. Fixed order, so while you drag, a name never gives way to another and back
-    const { k } = V.cam, C = V.col, put = P.all.filter((o) => o.kind === 'pic' || o.n.main || o.n.open).map((o) => { const [x, y] = V.toScreen(o.vx, o.vy), r = o.r * k * (o.kind === 'pic' ? 1.1 : 0.8); return [x - r, y - r * 0.8, x + r, y + r * 0.8, o]; }), lens = V.lens(), R = V.touch ? 150 : 170; let moving = false; g.textAlign = 'center'; g.textBaseline = 'top'; g.lineJoin = 'round';
-    const list = V.focus ? [...P.vault.order].sort((a, b) => b.lit - a.lit || b.w - a.w) : P.vault.order; let many = 0;
+    const { k } = V.cam, C = V.col, put = P.all.filter((o) => o.kind === 'pic' || o.n.main || o.n.open).map((o) => { const [x, y] = V.toScreen(o.vx, o.vy), r = o.r * k * (o.kind === 'pic' ? 1.1 : 0.8); return [x - r, y - r * 0.8, x + r, y + r * 0.8, o]; }).concat(V.cards), lens = V.lens(), R = V.touch ? 150 : 170; let moving = false; g.textAlign = 'center'; g.textBaseline = 'top'; g.lineJoin = 'round';
+    const list = V.focus ? [...P.vault.order].sort((a, b) => b.lit - a.lit || b.w - a.w) : P.vault.order; let many = 0; const t0 = performance.now();
     for (const o of list) {
       const [x, y] = V.toScreen(o.vx, o.vy); let want = 0;
       if (o.g > 0.5 && x > -80 && x < V.w + 80 && y > -30 && y < V.h + 30) {
@@ -47,8 +48,8 @@ const Vault = {
         if (V.focus) want = o.lit === 2 ? 1 : o.lit === 1 && many < 34 ? 0.9 : main ? 0.3 : 0;
         else want = main ? 1 : Math.max(k * o.w > (o.kind === 'piece' ? 13 : 24) ? 0.86 : 0, d < R ? Math.min(1, (1 - d / R) * 2.1) : 0);
         if (want > 0.05) {
-          const px = main ? Math.max(15, Math.min(34, (9 + k * 11) * (0.86 + Math.min(0.5, o.deg / 110)))) : 12.5; g.font = `${main ? 500 : o.n.open || o.lit === 2 ? 600 : 400} ${px}px ${main ? C.serif : C.sans}`; const key = Math.round(px * 4) + '|' + g.font.slice(0, 3); if (o.nk !== key) { o.nk = key; o.nw = g.measureText(o.tag).width; }
-          const R1 = Math.max(o.r * (1 + o.l * 0.35), 2.6 / k) * k, frame = (cx, t) => [cx - o.nw / 2 - 3, t - 2, cx + o.nw / 2 + 3, t + px + 4]; let cx = x, top = y + R1 + (main ? 9 : 4), box = frame(cx, top);
+          const px = main ? Math.max(15, Math.min(34, (9 + k * 11) * (0.86 + Math.min(0.5, o.deg / 110)))) : 12.5; g.font = `${main ? 500 : o.n.open || o.lit === 2 ? 600 : 400} ${px}px ${main ? C.serif : C.sans}`; const key = Math.round(px * 4) + '|' + g.font.slice(0, 3); if (o.nk !== key && !main && performance.now() - t0 > 14) { moving = true; continue; } if (o.nk !== key) { o.nk = key; o.nw = g.measureText(o.tag).width; }
+          const R1 = Math.max(o.r * (1 + o.l * 0.35), 2.6 / k) * k, frame = (cx, t) => [cx - o.nw / 2 - 3, t - 2, cx + o.nw / 2 + 3, t + px + 4]; let cx = V.focus && x > 0 && x < V.w ? clamp(x, Math.min(V.w / 2, o.nw / 2 + 8), Math.max(V.w / 2, V.w - o.nw / 2 - 8)) : x, top = y + R1 + (main ? 9 : 4), box = frame(cx, top);
           if (main) { // a subject is always named: under it, over it, or beside it, wherever it covers least
             let least = 1e9; for (const [a, t] of [[x, top], [x, y - R1 - px - 12], [x + R1 + 12 + o.nw / 2, y - px * 0.6], [x - R1 - 12 - o.nw / 2, y - px * 0.6]]) { const f = frame(a, t); let c = 0; for (const b of [...put, ...V.tags]) if (b[4] !== o) c += Math.max(0, Math.min(b[2], f[2]) - Math.max(b[0], f[0])) * Math.max(0, Math.min(b[3], f[3]) - Math.max(b[1], f[1])) * (b[4] ? 1 : 6); if (c < least - 60) { least = c; cx = a; top = t; box = f; } }
           }
