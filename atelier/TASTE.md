@@ -20,6 +20,7 @@ One line each, in the owner's words where possible, with when they said it. Ever
 - Dark first, N1 window mark with K1 North light colours, left sidebar (25-26 Oct, R-6, R-7)
 - The phone is a first-class screen, not a squeezed desktop; the iPhone top must be crisp, not blurry (charter; 3 Nov)
 - No nested scrolls: a screen scrolls as one page; a scroll inside a scroll is "ugly" (23 Dec)
+- The screen never moves by itself: not when I press a tab, not when I reach the bottom; when one screen is fixed, check the whole app (26 Dec, twice: Docs tab, then Inbox)
 - It should feel like an app, not a web page: dragging must not select and highlight things (23 Dec)
 - On the iPhone: the bottom bar keeps clear of the phone's edge, typing never zooms the page, and there is no zooming in or out (23 Dec), except on the project board, where pinching is fine (26 Dec), and in an opened picture or video (26 Dec)
 - Pictures and videos open full screen right where I am, "not like a player", and I can zoom in and out; a separate window "is just an extra step" (26 Dec)
