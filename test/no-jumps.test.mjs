@@ -120,9 +120,10 @@ const HELPER = cut('const ROWS =', '\nfunction holdY').replace(/\nfunction holdY
 function stand({ ids, y = 0, sticky = [], extra = {} }) {
   const VH = 800, H = 100;
   let list = ids, scroll = y;
-  const view = { id: 'view', style: {} };
-  const held = () => parseFloat(view.style.minHeight) || 0;
-  const tall = () => Math.max(VH, list.length * H + H, held());
+  const style = { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; }, getPropertyValue(k) { return this[k] || ''; } };
+  const view = { id: 'view', style };
+  const held = () => parseFloat(view.style['--hold']) || 0; // room after the content, swallowed first by a short page
+  const tall = () => Math.max(VH, list.length * H + H + held());
   const at = () => (scroll = Math.max(0, Math.min(scroll, tall() - VH)));
   Object.defineProperty(view, 'offsetHeight', { get: tall });
   const rowOf = id => ({
@@ -178,7 +179,28 @@ test('something leaving above, while at the foot, does the same', () => {
 test('something leaving below the rows, at the very foot, holds the page’s height so they stay', () => {
   const r = redraw(ROWS20, ROWS20.slice(0, -1), FOOT, ['r13', 'r18']);
   assert.deepEqual(r.moved, [0, 0]);
-  assert.ok(parseFloat(r.p.view.style.minHeight) > 0);
+  assert.ok(parseFloat(r.p.view.style['--hold']) > 0);
+});
+
+test('on a page that all but fits the window, the room held is exactly what keeps the rows there', () => {
+  const ids = ROWS20.slice(0, 9); // 1000px in an 800px window
+  const r = redraw(ids, ids.slice(0, 3), 200, ['r1']);
+  assert.deepEqual(r.moved, [0]);
+  assert.equal(r.p.y, 200);
+  assert.equal(r.p.root.scrollHeight, 1000);
+});
+
+// A min-height on the screen was shared out between the Inbox's rows, above the list (22px on the phone, 27 Dec).
+test('the height held at the foot can only go after the content, never above a list', () => {
+  assert.equal(style('.hf-main', 'display', 390), 'flex');
+  assert.equal(style('.hf-main', 'flex-direction', 390), 'column');
+  for (const w of [390, 1100, 1440]) {
+    assert.equal(style('.hf-main::after', 'height', w), 'var(--hold, 0px)');
+    assert.equal(style('.hf-main::after', 'flex', w), 'none');
+    assert.equal(style('.hf-main::after', 'content', w), '""');
+  }
+  assert.match(HELPER, /setProperty\('--hold'/);
+  assert.doesNotMatch(HELPER, /minHeight|min-height:/);
 });
 
 test('at the very top the owner stays at the top, so what is new shows', () => {

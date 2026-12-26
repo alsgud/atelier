@@ -553,14 +553,14 @@ function keepPlace(draw) {
   const view = $('view');
   // Already inside one, or Back is still putting the old position back (holdY).
   if (keeping || unhold) return draw();
-  if (scrollY < 4) { view.style.minHeight = ''; return draw(); }
+  if (scrollY < 4) { view.style.removeProperty('--hold'); return draw(); }
   const rows = placedRows(), order = anchors(rows), y0 = scrollY;
   // Ours is the only correction: left on, the browser's own scroll anchoring would move the page a second time.
   const root = document.documentElement;
   root.style.overflowAnchor = 'none';
   keeping = true;
   try { draw(); } finally { keeping = false; }
-  view.style.minHeight = '';
+  view.style.removeProperty('--hold');
   const now = new Map(placedRows().map(r => [r.key, r]));
   const left = rows.filter(r => now.has(r.key));
   // A row that changed places with most of the others (a project that moved to the top of its list) is not followed.
@@ -572,8 +572,16 @@ function keepPlace(draw) {
     const by = was.el.isConnected ? was.el.getBoundingClientRect().top - was.top : now.get(was.key).el.getBoundingClientRect().top - was.top;
     if (Math.abs(by) < 0.5) return;
     const to = scrollY + by;
-    // Something below went and the page is now too short to stay there: hold its height, as keepTabs does.
-    for (let i = 0; i < 2 && to > root.scrollHeight - innerHeight; i++) view.style.minHeight = `${Math.ceil(view.offsetHeight + to - (root.scrollHeight - innerHeight))}px`;
+    // Something below went and the page is now too short to stay there: hold room under the content (shell.css). Not a
+    // min-height on the screen: the Inbox's rows share that out and pushed the list down (22px, a task finishing).
+    const short = () => to - (root.scrollHeight - innerHeight);
+    if (short() > 0) {
+      // A short screen first swallows the room into its own stretch, so ask for too much and give the rest back.
+      const hold = h => view.style.setProperty('--hold', `${Math.ceil(h)}px`);
+      const much = (parseFloat(view.style.getPropertyValue('--hold')) || 0) + view.offsetHeight + short();
+      hold(much);
+      hold(much + short());
+    }
     scrollTo({ top: to, behavior: 'instant' });
   };
   put();
@@ -608,7 +616,7 @@ async function route({ refreshing = false, wait = false } = {}) {
   if (!refreshing && shownScreen) scrollAt.set(shownScreen, y0);
   // The first draw after a page load comes from refresh(): it still names the screen, so the first switch counts.
   if (!refreshing || shownScreen === null) { shownScreen = screen; traverse = false; }
-  if (newScreen) { $('view').style.minHeight = ''; holdY(wantY); }
+  if (newScreen) { $('view').style.removeProperty('--hold'); holdY(wantY); }
   // Called once the new screen has drawn: it can only scroll as far as the page is tall so far (holdY does the rest).
   const toY = () => { if (wantY !== null && screenOf(location.hash) === screen && Math.abs(scrollY - wantY) > 1) scrollTo({ top: wantY }); };
   const draw = async () => {
