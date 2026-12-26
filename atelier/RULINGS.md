@@ -88,3 +88,6 @@ _2026-12-26 · C-50, owner 26 Dec 2026: I wanted more of a free-form map instead
 
 ## R-29: The project map is the montage, not the vault, with its look and organisation fixed. At a glance it is calm: a clear hierarchy, keywords instead of sentences, far fewer things and links. More appears only when something is selected. Clicking a thing shows what happened to it in time order, tied back to the map. Pictures stay large enough to see, the owner's past messages and the decisions stay on it, and shape tells what kind of thing each one is.
 _2026-12-26 · C-53, owner 26 Dec 2026: yeah i prefer the montage but fix the ui and organisation_
+
+## R-30: The project map goes back to the earlier, fuller montage (the one shown before the tidy-up, atelier/design/free-map), because the simplified one feels like a lot is missing. The simplified montage (atelier/design/montage) can stay as a second view. Replaces R-29 where R-29 asks for far fewer things on the map.
+_2026-12-26 · C-55, owner 26 Dec 2026: I liked the montage view before so maybe we revert. We can have a simplified version as well but now it feels like a lot of it's missing_

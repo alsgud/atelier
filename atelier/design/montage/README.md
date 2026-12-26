@@ -1,6 +1,8 @@
 # The montage map: hand-off
 
-One picture of a project: calm seen whole, and what happened, in order, for the thing you pick. It replaces the hand-off in `../free-map/` (R-29). The page with real data is never committed.
+One picture of a project: calm seen whole, and what happened, in order, for the thing you pick. The page with real data is never committed.
+
+> **Lead's note, 26 Dec 2026 (R-30): this is the second view, not the map itself.** The owner tried it and felt a lot was missing. The map is the fuller montage in `../free-map/` (its montage take, not the vault). This version is the "Simple" choice beside it. The story in time order (`story.js`), opened by picking something, serves both views; so do the keywords' data and the checks.
 
     node build.mjs out.html                          made-up projects (sample.js)
     node collect.mjs names.json map.json             read one real project (only reads)
