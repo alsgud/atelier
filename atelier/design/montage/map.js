@@ -84,7 +84,7 @@ function light() {
   const from = hover || V.sel, core = from ? [from] : group || query ? hits : null, set = new Set(core || []), old = V.lines[0]; V.focus = core; V.lines = [];
   for (const o of P.all) { o.lit = set.has(o) ? 2 : 0; }
   if (from) { // its own few strongest links; one that leads to another subject is drawn to that subject, whose things stay put away
-    const ends = new Set(); for (const [b, l] of from.near) { if (V.lines.length >= 5) break; if (from.main ? !b.main : b.id === from.sub) continue; const end = b.sub === from.sub || b.want ? b : P.by[b.sub]; if (V.pick && end.sub !== V.pick.id) continue; if (ends.has(end) || end === from) continue; ends.add(end); end.lit = Math.max(end.lit, 1); V.lines.push({ ...l, a: l.a === from ? from : end, b: l.a === from ? end : from }); }
+    const ends = new Set(); for (const [b, l] of from.near) { if (V.lines.length >= 5) break; if (from.main ? !b.main : b.id === from.sub) continue; const end = b.sub === from.sub || b.want ? b : P.by[b.sub]; if ((V.pick && end.sub !== V.pick.id) || (V.phone && !end.main && !end.want)) continue; if (ends.has(end) || end === from) continue; ends.add(end); end.lit = Math.max(end.lit, 1); V.lines.push({ ...l, a: l.a === from ? from : end, b: l.a === from ? end : from }); }
     if (V.lines[0]?.a !== old?.a || V.lines[0]?.b !== old?.b) V.lineIn = 0;
   }
   Story.mark(from); need_();

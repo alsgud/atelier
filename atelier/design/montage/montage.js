@@ -3,17 +3,17 @@
    Shape says what a thing is, so nobody has to learn a legend: a sticky note is an idea, a signpost with two points is a
    decision, a speech bubble is what you said, a luggage tag is work, a sheet with a folded corner is a paper, a photo is
    a photo. Your side is handwritten, the team's side is printed. */
-const READ = 10.6; // smaller letters than this are not drawn
+const READ = 10.6; // smaller letters than this are not drawn; a standing word that just misses it is drawn a little larger than its place
 const Montage = {
   CAP: { 0: 23, 1: 15.5, 2: 13.5 }, SMALL: { 0: 17, 1: 13, 2: 12.5 }, // letters stop growing here, so coming closer makes room instead of posters
   cap(V, o) { return (V.phone ? this.SMALL : this.CAP)[o.t]; },
   /* How large a thing is drawn: with the map, until its letters are large enough. */
   scale(V, o) {
     const k = V.cam.k; if (o.kind === 'pic') { const long = Math.max(o.w, o.h); return Math.max(k, o.f1 > 0.01 ? (V.phone ? 92 : 132) * o.f1 / long : 0); }
-    const base = Math.min(k, this.cap(V, o) / o.f); return base + (Math.max(base, (V.phone ? 12 : 13.5) / o.f) - base) * o.f1;
+    const base = Math.max(Math.min(k, this.cap(V, o) / o.f), !o.t && k * o.f > READ * 0.84 ? READ / o.f : 0); return base + (Math.max(base, (V.phone ? 12 : 13.5) / o.f) - base) * o.f1;
   },
   shows(V, o) { // before anyone points or searches
-    if (o.t === 2 || (o.t === 1 && V.pick?.id !== o.sub && V.cam.k < V.near)) return false; if (o.kind === 'pic' && !o.t && V.cam.k * o.home.f < (V.phone ? 8 : 12)) return false; const k = V.cam.k, away = V.pick && V.pick.id !== o.sub, tiny = o.kind === 'pic' ? Math.max(o.w, o.h) * k < (o.t ? 46 : 26) : Math.min(o.f * k, this.cap(V, o)) * (o.t === 1 && V.pick ? 1.24 : 1) < READ;
+    if (o.t === 2 || (o.t === 1 && V.pick?.id !== o.sub && V.cam.k < V.near)) return false; if (o.kind === 'pic' && !o.t && V.cam.k * o.home.f < (V.phone ? 8 : 12)) return false; const k = V.cam.k, away = V.pick && V.pick.id !== o.sub, tiny = o.kind === 'pic' ? Math.max(o.w, o.h) * k < (o.t ? 46 : 26) : Math.min(o.f * k, this.cap(V, o)) * (o.t === 1 && V.pick ? 1.24 : o.t ? 1 : 1.19) < READ;
     return !tiny && !(away && o.t);
   },
   half(V, o) { const s = this.scale(V, o); return [(o.w * s) / 2, (o.h * s) / 2]; }, // on the screen
@@ -81,7 +81,7 @@ const Montage = {
   /* A subject's name, always there, and one quiet line under it: who is at work, what finished today, how much more there is. */
   name(g, V, s) {
     const C = V.col, k = V.cam.k, px = clamp(s.f * k, V.phone ? 13 : 16, V.phone ? 27 : 40) * (1 + s.l * 0.03), rows = s.n.rows, [x, y] = V.toScreen(s.x, s.y); s.nameK = px / (s.f * k); s.hit = null; if (x < -300 || x > V.w + 300 || y < -200 || y > V.h + 200) return; this.count.things++;
-    const lh = px * 1.08, sub = V.phone ? 12 : 13, note = this.fits(g, V, s, k * s.w + 10), h = rows.length * lh + (note.length ? sub + 5 : 0); let y0 = y - h / 2 + lh / 2; g.globalAlpha = 0.35 + 0.65 * s.a; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `500 ${px}px ${C.serif}`; g.fillStyle = C.chalk; const w = Math.max(...rows.map((r) => g.measureText(r).width)); for (const r of rows) { g.fillText(r, x, y0); y0 += lh; }
+    const lh = px * 1.08, sub = V.phone ? 12 : 13, note = this.fits(g, V, s, k * s.w + 2), h = rows.length * lh + (note.length ? sub + 5 : 0); let y0 = y - h / 2 + lh / 2; g.globalAlpha = 0.35 + 0.65 * s.a; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `500 ${px}px ${C.serif}`; g.fillStyle = C.chalk; const w = Math.max(...rows.map((r) => g.measureText(r).width)); for (const r of rows) { g.fillText(r, x, y0); y0 += lh; }
     g.font = `500 ${sub}px ${C.sans}`; const gap = 9, parts = note.map(([kind, text]) => [kind, text, (text ? g.measureText(text).width : 0) + (kind === 'more' ? 0 : 15)]), W = parts.reduce((q, p) => q + p[2] + gap, -gap); let x0 = x - W / 2; const yy = y0 - lh / 2 + sub / 2 + 5; g.textAlign = 'left';
     for (const [kind, text, wide] of parts) { if (kind === 'more') g.fillStyle = C.chalk2; else if (kind === 'done') { this.tick(g, C, x0 + 5, yy, 0.5); g.fillStyle = C.chalk2; } else { const c = kind === 'stuck' ? C.needs : C.active; this.window(g, x0 + 5, yy, 13, c); g.fillStyle = c; } if (text) g.fillText(text, x0 + (kind === 'more' ? 0 : 15), yy + 0.5); x0 += wide + gap; }
     if (s === V.sel) { g.strokeStyle = C.ring; g.lineWidth = 2.5; g.strokeRect(x - Math.max(w, W) / 2 - 8, y - h / 2 - 5, Math.max(w, W) + 16, h + 10); }
