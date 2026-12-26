@@ -144,6 +144,7 @@ function stand(o, wide) {
   if (!had.has(o)) {
     const w = o.w * K, h = o.h * K, near = V.P.all.filter((b) => b !== o).map((b) => { const x = (b.x - o.x) * K, y = (b.y - o.y) * K, p = (b.w * K) / 2, q = (b.h * K) / 2; return [COVERS[b.kind] || 1, x - p, y - q, x + p, y + q]; });
     for (const [b, [x, y, W]] of had) { const p = (b.x - o.x) * K + x, q = (b.y - o.y) * K + y; near.push([40, p, q, p + W, q + 32]); }
+    if (h > 26) near.push([4, -w / 2, -h / 2, w / 2, h / 2]); // large enough to read: its own words stay free too
     let best = null; const close = K > whole().k * 1.8;
     for (const y of [-h / 2 - 34, -16, h / 2 + 2]) for (const x of [-w / 2 - wide - 4, -w / 2, -wide / 2, w / 2 - wide, w / 2 + 4]) {
       let cost = Math.hypot(x + wide / 2, y + 16) * 3 + (close && y === -16 && Math.abs(x + wide / 2) < (w + wide) / 2 - 2 ? 3000 : 0);
