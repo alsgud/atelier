@@ -36,7 +36,7 @@ const html = `<!doctype html>
 <style>${read('..', 'tokens.css')}\n${read('map.css')}</style></head>
 ${read('page.html')}
 <script>const MAPS=${safe(maps)}</script>
-<script>${read('montage.js')}\n${read('story.js')}\n${read('map.js')}\nrequestAnimationFrame(()=>performance.mark('ready'))</script>
+<script>${read('montage.js')}\n${read('room.js')}\n${read('story.js')}\n${read('map.js')}\nrequestAnimationFrame(()=>performance.mark('ready'))</script>
 <script>window.PICS=${safe(small)};picturesReady()</script>
 <script>window.LARGE=${safe(large)}</script>
 </body></html>`;

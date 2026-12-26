@@ -41,9 +41,13 @@ const suite = async (label, w, h, i) => {
   await press(await ev((id) => V.spot(P.by[id]), t.id)); await W(500); ok('pressing it once more opens it large', await ev((id) => opened?.id === id, t.id));
   await tapOn('#open .acts .btn:last-child'); await W(400); ok('and Close closes it', await ev(() => !opened));
   await f.locator('#story li.sel .more-in .acts .btn').first().scrollIntoViewIfNeeded(); await W(150); await tapOn('#story li.sel .more-in .acts .btn'); await W(500); ok('its own story opens, with a way back', await ev((id) => Story.now.of.id === id && !!Story.now.back, t.id));
-  ok('its steps are lit on the map, joined in time order', await ev(() => { const l = [...new Set(Story.now.steps.filter((x) => x.main).map((x) => x.o))].filter((o) => o.sub === V.pick.id); return l.length < 2 || l.length > 9 || (l.every((o) => o.want && o.lit === 2) && V.lines.length === l.length - 1 && V.lines.every((x, j) => x.a === l[j] && x.b === l[j + 1])); }), `${await ev(() => (V.trail ? V.lines.length + 1 : 0))} on the trail`);
+  ok('its steps are lit on the map, joined in time order', await ev(() => { const l = [...new Set(Story.now.steps.filter((x) => x.main).map((x) => x.o))].filter((o) => o.sub === V.pick.id); return l.length < 2 || l.length > (V.phone ? 6 : 9) || (l.every((o) => o.want && o.lit === 2) && V.lines.length === l.length - 1 && V.lines.every((x, j) => x.a === l[j] && x.b === l[j + 1])); }), `${await ev(() => (V.trail ? V.lines.length + 1 : 0))} on the trail`);
   await tapOn('#story header .acts .btn'); await W(400); ok('back to the subject’s story', await ev((id) => Story.now?.of?.id === id, s.id));
   await tapOn('#story header .acts .btn'); await W(900); ok('Whole map brings back exactly the view you had', same(start, await cam()) && await ev(() => !V.pick && !Story.now && $('#story').hidden));
+
+  /* Every quote, opened: the owner's own words are there in full, to be seen, picture or not. */
+  const said = await ev(() => { const l = P.all.filter((o) => o.kind === 'said'), miss = []; for (const o of l) { open(o); const e = $$('#open .quote, #open blockquote').find((x) => x.textContent === `“${o.n.words}”`), r = e?.getBoundingClientRect(); if (!r || r.height < 20 || r.width < 100) miss.push(o.key); close(); } return { n: l.length, pics: l.filter((o) => look(o).length).length, miss }; }); await W(500);
+  ok('every quote opens with its full words', !said.miss.length, `${said.n} quotes, ${said.pics} with a picture${said.miss.length ? `; missing: ${said.miss.join(', ')}` : ''}`);
 
   /* Move. */
   const free = await ev(() => { for (let y = 160; y < innerHeight - 120; y += 9) for (let x = 40; x < innerWidth - 130; x += 9) if (document.elementFromPoint(x, y).id === 'map' && !P.all.some((o) => o.want && Math.abs(V.spot(o)[0] - x) < 30 && Math.abs(V.spot(o)[1] - y) < 20)) return [x, y]; });

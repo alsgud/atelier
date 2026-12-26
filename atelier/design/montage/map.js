@@ -1,5 +1,5 @@
 /* The montage map: camera, hands, keys, search and the opened thing. montage.js decides how a thing is drawn and when it
-   can be read; story.js tells what happened in order; places come from place.mjs, so nothing here can move a thing.
+   can be read; room.js finds room beside a picked subject; story.js tells what happened in order; places come from place.mjs, so nothing here can move a thing.
    Three levels:
    - Whole: subjects, their few standing pictures and keywords, and who is at work.
    - A subject picked: its things come out in room that was kept for them, the rest steps back, and its story opens.
@@ -40,9 +40,10 @@ let P, form, hover = null, query = '', hits = [], group = null, kept = null, nee
 V.toScreen = (x, y) => [(x - V.cam.x) * V.cam.k + V.w / 2, (y - V.cam.y) * V.cam.k + V.h / 2];
 /* Where a thing is drawn: its place, unless a search had to put it beside a name. Names stop shrinking before their mat
    does, so on a small screen what stands beside one is pushed clear of it, by exactly as much as it would touch. */
+V.push = (o, k, n, hw, hh) => { const x = (o.x - o.home.x) * k, y = (o.y - o.home.y) * k; return Math.sign(y) * clamp(hh + n[1] + (o.kind === 'pic' && y < 0 ? 5 : 2) - Math.abs(y), 0, 16) * clamp((hw + n[0] - Math.abs(x)) / 12, 0, 1); };
 V.spot = (o) => {
   const [x, y] = V.toScreen(o.x, o.y), n = o.t === 0 && o.home?.half; let dy = o.dy || 0;
-  if (n) { const [hw, hh] = Montage.half(V, o, 0), [nx, ny] = V.toScreen(o.home.x, o.home.y), over = clamp((hw + n[0] - Math.abs(x - nx)) / 12, 0, 1); dy += Math.sign(y - ny) * clamp(hh + n[1] + (o.kind === 'pic' && y < ny ? 5 : 2) - Math.abs(y - ny), 0, 16) * over; }
+  if (n) dy += V.push(o, V.cam.k, n, ...Montage.half(V, o, 0));
   return [x + (o.dx || 0), y + dy];
 };
 V.toMap = (x, y) => [(x - V.w / 2) / V.cam.k + V.cam.x, (y - V.h / 2) / V.cam.k + V.cam.y];
@@ -83,19 +84,19 @@ const ease = (t) => 1 - Math.pow(1 - t, 3.4);
 function fly(to, ms = 520) { glide = null; if (calm() || !ms) { Object.assign(V.cam, to); tween = null; need_(); return; } tween = { from: { ...V.cam }, to, t: 0, ms }; need_(); }
 function zoom(f, x = V.w / 2, y = V.h / 2, soft) { const [lo, hi] = limits(), base = tween && soft ? tween.to : V.cam, k = clamp(base.k * f, lo, hi), mx = (x - V.w / 2) / base.k + base.x, my = (y - V.h / 2) / base.k + base.y, to = { k, x: mx - (x - V.w / 2) / k, y: my - (y - V.h / 2) / k }; if (soft) fly(to, 240); else { tween = null; Object.assign(V.cam, to); need_(); } }
 /* Slide only if the thing isn't on the free part of the screen, and only as far as needed. */
-function keep(o) { const cam = tween ? tween.to : V.cam, m = o.main ? { x: o.x, y: o.y, w: ((o.half?.[0] || 60) * 2) / cam.k, h: ((o.half?.[1] || 30) * 2) / cam.k } : o, [t, r, b, l] = pad(), sx = (m.x - cam.x) * cam.k + V.w / 2, sy = (m.y - cam.y) * cam.k + V.h / 2, hw = Math.min((V.w - l - r) / 2 - 4, Math.max((m.w * cam.k) / 2, o.main ? 0 : 66) + 14), hh = Math.min((V.h - t - b) / 2 - 4, Math.max((m.h * cam.k) / 2, o.main ? 0 : 40) + 12), x = clamp(sx, l + hw, V.w - r - hw), y = clamp(sy, t + hh, V.h - b - hh); if (Math.abs(x - sx) + Math.abs(y - sy) > 1) fly({ k: cam.k, x: cam.x + (sx - x) / cam.k, y: cam.y + (sy - y) / cam.k }, 320); }
+function keep(o) { const cam = tween ? tween.to : V.cam, m = o.main ? { x: o.x, y: o.y, w: ((o.half?.[0] || 60) * 2) / cam.k, h: ((o.half?.[1] || 30) * 2) / cam.k } : o, [t, r, b, l] = pad(), sx = (m.x - cam.x) * cam.k + V.w / 2 + (o.ax || 0), sy = (m.y - cam.y) * cam.k + V.h / 2 + (o.ay || 0), hw = Math.min((V.w - l - r) / 2 - 4, Math.max((m.w * cam.k) / 2, o.main ? 0 : 66) + 14), hh = Math.min((V.h - t - b) / 2 - 4, Math.max((m.h * cam.k) / 2, o.main ? 0 : 40) + 12), x = clamp(sx, l + hw, V.w - r - hw), y = clamp(sy, t + hh, V.h - b - hh); if (Math.abs(x - sx) + Math.abs(y - sy) > 1) fly({ k: cam.k, x: cam.x + (sx - x) / cam.k, y: cam.y + (sy - y) / cam.k }, 320); }
 
 /* ── Who is lit, and what is out ── */
 function light() {
   const from = hover || V.sel, core = from ? [from] : group || query ? hits : null, set = new Set(core || []), old = V.lines[0]; V.focus = core; V.lines = [];
   for (const o of P.all) { o.lit = set.has(o) ? 2 : 0; }
   /* The story of one thing is drawn on the map too: its steps lit where they stand, and a line from each to the next in time. */
-  const trail = Story.now?.one && V.pick ? [...new Set(Story.now.steps.filter((s) => s.main || Story.now.all).map((s) => s.o))].filter((o) => o.sub === V.pick.id) : []; V.trail = trail.length > 1 && trail.length < 10 && (!from || trail.includes(from));
-  if (V.trail) { for (const o of trail) o.lit = 2; V.focus = trail; V.lines = trail.slice(1).map((o, i) => ({ a: trail[i], b: o })); if (V.lines[0].a !== old?.a || V.lines[0].b !== old?.b) V.lineIn = 0; }
+  const trail = Story.now?.one && V.pick ? [...new Set(Story.now.steps.filter((s) => s.main || Story.now.all).map((s) => s.o))].filter((o) => o.sub === V.pick.id) : []; V.trail = trail.length > 1 && trail.length <= (V.phone ? 6 : 9) /* more would be a web again */ && (!from || trail.includes(from)) ? trail : null; Room.work();
+  if (V.trail) { for (const o of trail) o.lit = 2; V.focus = trail; V.lines = Room.steps.slice(1).map((o, i) => ({ a: Room.steps[i], b: o })); }
   else if (from && !(V.phone && !V.pick)) { // its own few strongest links; one that leads to another subject is drawn to that subject, whose things stay put away
-    const ends = new Set(); for (const [b, l] of from.near) { if (V.lines.length >= 5) break; if ((from.main ? !b.main : b.id === from.sub) || (b.sub === from.sub && b.t === 2 && !b.main)) continue; /* it never pulls out more things: those have no room of their own and would land on others */ const end = b.sub === from.sub || b.want ? b : P.by[b.sub]; if ((V.pick && end.sub !== V.pick.id) || (V.phone && !end.main && !end.want)) continue; if (ends.has(end) || end === from) continue; ends.add(end); end.lit = Math.max(end.lit, 1); V.lines.push({ ...l, a: l.a === from ? from : end, b: l.a === from ? end : from }); }
-    if (V.lines[0]?.a !== old?.a || V.lines[0]?.b !== old?.b) V.lineIn = 0;
+    const ends = new Set(); for (const [b, l] of from.near) { if (V.lines.length >= 5) break; if ((from.main ? !b.main : b.id === from.sub) || (b.sub === from.sub && !b.main && !(V.pick ? Room.box.has(b) : b.want))) continue; /* it never pulls out more things: only what is there already is tied together */ const end = b.sub === from.sub || b.want ? b : P.by[b.sub]; if ((V.pick && end.sub !== V.pick.id) || (V.phone && !end.main && !end.want)) continue; if (ends.has(end) || end === from) continue; ends.add(end); end.lit = Math.max(end.lit, 1); V.lines.push({ ...l, a: l.a === from ? from : end, b: l.a === from ? end : from }); }
   }
+  Room.route(); if (V.lines[0]?.a !== old?.a || V.lines[0]?.b !== old?.b) V.lineIn = 0;
   Story.mark(from); need_();
 }
 /* Things found by a search are drawn large enough to read even from far away. One that stood there already stays put. The
@@ -103,7 +104,8 @@ function light() {
    room is only counted. Worked out once per step of zoom, so nothing flickers. */
 let spread = '';
 function found() {
-  const n = Math.round(Math.log2(V.cam.k) * 4), key = [P.m.name, P.form, query, group?.key, n, hits.length].join('|'); if (key === spread) return; spread = key; for (const o of P.all) { o.found = 0; o.ax = o.ay = 0; } if (!hits.length) return;
+  if (!hits.length) { if (spread) { spread = ''; for (const o of P.all) { o.found = 0; if (!V.pick) o.ax = o.ay = 0; } } return; }
+  const n =Math.round(Math.log2(V.cam.k) * 4), key = [P.m.name, P.form, query, group?.key, n, hits.length].join('|'); if (key === spread) return; spread = key; for (const o of P.all) { o.found = 0; o.ax = o.ay = 0; }
   const K = 2 ** (n / 4), put = P.subs.map((s) => [s.x * K, s.y * K, Math.max(s.w * K, V.phone ? 88 : 104), Math.max(s.h * K, V.phone ? 48 : 58)]), free = (x, y, w, h, m = 4) => !put.some((q) => Math.abs(q[0] - x) < (q[2] + w) / 2 + m && Math.abs(q[1] - y) < (q[3] + h) / 2 + m), side = V.phone ? 84 : 124, [L, T, R, B] = bounds(P.subs).map((v) => v * K); /* never past the edge of the map, where the bars are */
   const list = hits.filter((o) => !o.main).sort((a, b) => (a.t === 0 ? 0 : 1) - (b.t === 0 ? 0 : 1)); for (const o of hits) if (o.main) o.found = 1;
   for (const o of list) {
@@ -117,12 +119,12 @@ function frame(now) {
   need = false; V.dt = Math.min(50, now - last || 16); last = now; let more = false;
   if (tween) { tween.t += V.dt / tween.ms; const q = ease(Math.min(1, tween.t)), { from: a, to: b } = tween, k = a.k * Math.pow(b.k / a.k, q), s = Math.abs(b.k / a.k - 1) < 0.01 ? q : (1 / a.k - 1 / k) / (1 / a.k - 1 / b.k); V.cam.k = k; V.cam.x = a.x + (b.x - a.x) * s; V.cam.y = a.y + (b.y - a.y) * s; if (tween.t >= 1) { Object.assign(V.cam, b); tween = null; } more = true; }
   if (glide) { V.cam.x -= (glide.x * V.dt) / V.cam.k; V.cam.y -= (glide.y * V.dt) / V.cam.k; const f = Math.exp(-V.dt / 190); glide.x *= f; glide.y *= f; if (Math.hypot(glide.x, glide.y) < 0.02) glide = null; more = true; }
-  if (more && peek) peekAt(); found(); V.near = home().k * 1.7;
+  if (more && peek) peekAt(); found(); V.near = home().k * 1.7; { const was = Room.key; Room.work(); if (Room.key !== was) light(); }
   const aim = (o, key, want, s) => { if (Math.abs(o[key] - want) > 0.004) { o[key] += (want - o[key]) * s; more = true; } else o[key] = want; }, f = V.focus, q = V.step(70), soft = V.step(hover && !V.sel ? 120 : 75), asked = !!(query || group), rest = V.trail ? 0.36 : Story.now && !asked ? 0.68 : hover && !hits.length ? 0.6 : 0.3;
   aim(V, 'lineIn', V.lines.length ? 1 : 0, V.step(110));
   for (const o of P.all) {
     const step = f && !o.lit ? rest : 1, away = V.pick && (o.main ? o !== V.pick : V.pick.id !== o.sub); aim(o, 'a', away ? Math.min(step, o.lit ? 1 : 0.26) : o.main && f && !o.lit ? 0.6 : step, soft); aim(o, 'l', o === hover || o === V.sel ? 1 : 0, V.step(55)); if (o.main) { aim(o, 'on', o === V.pick ? 1 : 0, q); continue; }
-    const forced = o === hover || o === V.sel || (o.lit === 1 && !hits.length) || (V.trail && o.lit) || o.found; /* Words too dim to read are not drawn either: while you search, or beside a subject you picked, only names and pictures stay. */ o.out = Montage.shows(V, o) && !(o.kind !== 'pic' && away); o.want = forced || (o.out && !(o.kind !== 'pic' && asked && !o.lit)); if (o.v < 0.02) { o.dx = o.ax || 0; o.dy = o.ay || 0; } else { aim(o, 'dx', o.ax || 0, q); aim(o, 'dy', o.ay || 0, q); } aim(o, 'v', o.want ? 1 : 0, V.step(o.want ? 90 : 60)); aim(o, 'f1', forced ? 1 : V.pick?.id === o.sub && o.t === 1 && o.f * V.cam.k < READ ? 0.55 : 0, V.step(70));
+    const forced = o === hover || o === V.sel || (V.trail && Room.steps.includes(o)) || o.found; /* Words too dim to read are not drawn either: while you search, or beside a subject you picked, only names and pictures stay. */ o.out = Montage.shows(V, o) && !(o.kind !== 'pic' && away) && !o.full; o.want = forced || (o.out && !(o.kind !== 'pic' && asked && !o.lit)); if (o.v < 0.02) { o.dx = o.ax || 0; o.dy = o.ay || 0; } else if (o.want) { aim(o, 'dx', o.ax || 0, q); aim(o, 'dy', o.ay || 0, q); } aim(o, 'v', o.want ? 1 : 0, V.step(o.want ? 90 : 60)); aim(o, 'f1', V.pick?.id === o.sub ? (o.up ?? Room.rest(o, V.cam.k)) : forced ? 1 : 0, V.step(70));
   }
   Montage.draw(g, V, P); if (more) need_(); else if (!window.settled && V.w) window.settled = 1;
 }
@@ -203,8 +205,8 @@ function open(o, back) {
     stage.append(el('figure', '', im, cap)); if (few.length > 1) { for (const p of few) { const b = el('button', '', Object.assign(new Image(), { src: src(p), alt: p.n.name })); b.dataset.id = p.id; b.onclick = () => show(p); strip.append(b); } stage.append(strip); } show(few[0]); stage.walk = (d) => show(few[(few.indexOf(stage.shown) + d + few.length) % few.length]);
   } else stage.append(el('blockquote', `${own ? '' : 'print'}${lead.length > 190 ? ' long' : ''}`, lead));
   const acts = el('div', 'acts'), btn = (i, t, f) => { const b = el('button', 'btn', svg(ICON[i]), t); b.onclick = f; return b; }; acts.append(trail.length ? btn('back', 'Back', () => open(trail.pop(), 1)) : btn('whole', 'Show on the map', () => { close(); const s = P.by[o.sub]; if (V.pick !== s) pick(s, o); else if (!o.main) Story.go(o); }), btn('x', 'Close', close));
-  const h = el('h2', '', o.kind === 'said' ? 'Your words' : n.name); h.tabIndex = -1; side.append(acts, el('p', 'kind', o.main ? 'Subject' : `${o.kind === 'said' ? 'About' : `${KIND[o.kind][0]} in`} ${P.by[o.sub].n.name}`), h); if (!o.main) side.append(el('p', 'txt', `${about(o)}.`));
-  const texts = o.main ? [n.line, n.pieces?.length ? `Inside: ${n.pieces.join(', ')}` : ''] : o.kind === 'rule' ? [n.plain || '', pics.length && n.said ? `“${n.words}”` : ''] : [n.words && n.words !== n.name ? (o.kind === 'said' ? `“${n.words}”` : n.words) : n.line || '']; for (const t of texts) if (t && !(t === lead && !pics.length)) side.append(el('p', 'txt', t));
+  const h = el('h2', '', o.kind === 'said' ? 'Your words' : n.name); h.tabIndex = -1; side.append(acts, el('p', 'kind', o.main ? 'Subject' : `${o.kind === 'said' ? 'About' : `${KIND[o.kind][0]} in`} ${P.by[o.sub].n.name}`), h); if (o.kind === 'said' && pics.length) side.append(el('p', 'hand quote', `“${n.words}”`)); /* without a picture they fill the stage */ if (!o.main) side.append(el('p', 'txt', `${about(o)}.`));
+  const texts = o.main ? [n.line, n.pieces?.length ? `Inside: ${n.pieces.join(', ')}` : ''] : o.kind === 'rule' ? [n.plain || '', pics.length && n.said ? `“${n.words}”` : ''] : [o.kind !== 'said' && n.words && n.words !== n.name ? n.words : n.line || '']; for (const t of texts) if (t && !(t === lead && !pics.length)) side.append(el('p', 'txt', t));
   const r = replaced(o); if (r) side.append(el('p', 'txt', `Later ${r[1]} by: ${r[0].n.name}`)); if (o.kind === 'rule' && n.plain) { const d = el('details', '', el('summary', '', 'As it was written down'), el('p', 'txt', n.line)); side.append(d); }
   const talk = el('button', 'main', 'Talk about this'); talk.onclick = () => chat(o, talk); side.append(talk); if (!o.main) { const b = el('button', 'btn wide', 'See how it came about'); b.onclick = () => { close(); const s = P.by[o.sub]; if (V.pick !== s) pick(s, o); Story.show(Story.thing(o), 1); light(); }; side.append(b); }
   const seen = {}; for (const [b, l] of o.near) if (b.id !== o.sub) (seen[b.kind] ??= []).push([b, l]);
@@ -245,7 +247,7 @@ box.addEventListener('pointermove', (e) => {
   else { const o = [...fingers].find(([id]) => id !== e.pointerId)[1], d0 = Math.hypot(f[0] - o[0], f[1] - o[1]), d1 = Math.hypot(to[0] - o[0], to[1] - o[1]); V.cam.x -= (to[0] - f[0]) / 2 / V.cam.k; V.cam.y -= (to[1] - f[1]) / 2 / V.cam.k; fingers.set(e.pointerId, to); zoom(d1 / Math.max(1, d0), (to[0] + o[0]) / 2, (to[1] + o[1]) / 2); } need_();
 });
 const lift = (e) => {
-  if (!fingers.delete(e.pointerId)) return; if (fingers.size) { grip.moved = true; return; } box.classList.remove('drag');
+  if (!fingers.delete(e.pointerId)) return; need_(); if (fingers.size) { grip.moved = true; return; } box.classList.remove('drag');
   if (grip.moved) { const a = trace.find((t) => e.timeStamp - t[0] < 90), b = trace.at(-1); if (a && b && b[0] > a[0] && !calm() && e.timeStamp - b[0] < 60) { glide = { x: (b[1] - a[1]) / (b[0] - a[0]), y: (b[2] - a[2]) / (b[0] - a[0]) }; need_(); } return; }
   if (e.type !== 'pointercancel') tapped(under(e.clientX, e.clientY));
 };

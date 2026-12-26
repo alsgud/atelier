@@ -104,6 +104,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .side { padding: 20px 24px 28px; min-width: 0; } .side .acts { display: flex; justify-content: space-between; margin: -8px -12px 8px; }
 .side h2 { font: 26px/32px var(--font-display); letter-spacing: var(--tracking-display); margin: 2px 0 8px; text-wrap: balance; }
 .side .kind { color: var(--text-3); } .side .txt { color: var(--text-2); font-size: 15px; line-height: 23px; -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; } .side .txt + .txt { margin-top: 8px; }
+.side .quote { font-size: 20px; line-height: 1.55; margin: 6px 0 12px; -webkit-user-select: text; user-select: text; }
 .side .st { display: inline-flex; gap: 8px; align-items: center; margin-top: 10px; color: var(--text); }
 .main { min-height: 44px; width: 100%; margin: 18px 0 6px; border-radius: var(--radius-sm); background: var(--ink); color: var(--text-on-ink); font-weight: var(--weight-semibold); } .main:hover { background: var(--ink-hover); } .main:disabled { opacity: .5; cursor: default; }
 .side details { margin-top: 12px; color: var(--text-3); } .side summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; } .side .wide { width: 100%; color: var(--text); }

@@ -39,6 +39,17 @@ They named every shape correctly except the difference between bright and dark n
 
 And two more, seen while fixing those. Pointing at a step pulled hidden papers out on top of their neighbours: pointing now only ties together what is already there. And "What happened" on a phone squeezed the whole map into half the screen, so names ran into each other. The map now keeps its size and slides to what you read.
 
+## Round 3: the reviewer, on real data
+The earlier checks looked at a few chosen things. The new one, `checks/read.mjs`, picks every subject and draws every one-thing story at three sizes. It found about 1,670 faults in the build before this round, and none now.
+
+| Seen | Changed |
+|---|---|
+| A quote with a picture opened without the owner's words | The full words stand under "Your words", handwritten and larger than anything else there |
+| At the Inbox size, things of a picked subject covered each other's words | Each comes out where it covers nobody: at its place, just beside it, or not at all, and then it is counted |
+| Steps of one thing's story lay on each other, and lines between them were hidden or missing | Held-back steps get free room, and lines bow round the other steps |
+| Lines crossed the subject's name | They go round it where they can; a few still cross, mostly at the Inbox size |
+| On a phone a story of 7 to 9 steps fitted, but was a web of lines | On a phone up to 6 steps are drawn on the map; longer stories stay in the panel, which lights each step as it passes |
+
 **Not taken**
 - *Titles only, seen whole.* The owner picked the montage for its pictures, words and decisions. One or two keywords each is the least that keeps it one.
 - *One fixed total under each subject.* The number says how much is held back, so it falls as things come out; the story gives the total.

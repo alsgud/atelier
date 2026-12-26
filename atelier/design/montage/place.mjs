@@ -79,7 +79,7 @@ function lay(m, s, tier, name, F, sizes, kept) {
     b.x = best[0]; b.y = best[1]; spots.push(b);
   }
   const L = Math.min(...spots.map((b) => b.x - b.w / 2)), R = Math.max(...spots.map((b) => b.x + b.w / 2)), T = Math.min(...spots.map((b) => b.y - b.h / 2)), B = Math.max(...spots.map((b) => b.y + b.h / 2)), pad = F === FORMS.tall ? 5 : 9;
-  /* The rest gets a place on the mat too, but no room of its own: it only ever comes out one at a time, on top. */
+  /* The rest gets a place on the mat too, but no room of its own: room.js finds free room near it when it is asked for. */
   for (const b of later) { const r = seed(b.id + '.spot'), want = ((when.indexOf(b.id) + 0.5) / when.length - 0.5) * (R - L); let best = null; for (let i = 0; i < 90; i++) { const x = L + b.w / 2 + r() * Math.max(0, R - L - b.w), y = T + b.h / 2 + r() * Math.max(0, B - T - b.h), v = Math.abs(x - want) * 0.6 + spots.reduce((q, o) => q + [9, 2, 1][o.t] * Math.max(0, (o.w + b.w) / 2 - Math.abs(o.x - x)) * Math.max(0, (o.h + b.h) / 2 - Math.abs(o.y - y)) / b.h, 0); if (!best || v < best[2]) best = [x, y, v]; } b.x = best[0]; b.y = best[1]; spots.push(b); }
   return { s, spots, w: R - L + pad * 2, h: B - T + pad * 2, cx: (L + R) / 2, cy: (T + B) / 2 };
 }

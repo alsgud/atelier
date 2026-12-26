@@ -8,15 +8,15 @@ const Montage = {
   CAP: { 0: 23, 1: 15.5, 2: 13.5 }, SMALL: { 0: 17, 1: 13, 2: 12.5 }, // letters stop growing here, so coming closer makes room instead of posters
   cap(V, o) { return (V.phone ? this.SMALL : this.CAP)[o.t]; },
   /* How large a thing is drawn: with the map, until its letters are large enough. */
-  scale(V, o, lift = o.f1) { // lift: how far it is brought up to be read while you point at it
-    const k = V.cam.k; if (o.kind === 'pic') { const long = Math.max(o.w, o.h); return Math.max(k, lift > 0.01 ? (V.phone ? 92 : 132) * lift / long : 0); }
+  scale(V, o, lift = o.f1, k = V.cam.k) { // lift: how far it is brought up to be read while you point at it
+    if (o.kind === 'pic') { const long = Math.max(o.w, o.h); return Math.max(k, lift > 0.01 ? (V.phone ? 92 : 132) * lift / long : 0); }
     const base = Math.max(Math.min(k, this.cap(V, o) / o.f), !o.t && k * o.f > READ * 0.84 ? READ / o.f : 0); return base + (Math.max(base, (V.phone ? 12 : 13.5) / o.f) - base) * lift;
   },
-  shows(V, o) { // before anyone points or searches
-    if (o.t === 2 || (o.t === 1 && V.pick?.id !== o.sub && V.cam.k < V.near)) return false; if (o.kind === 'pic' && !o.t && V.cam.k * o.home.f < (V.phone ? 8 : 12)) return false; const k = V.cam.k, away = V.pick && V.pick.id !== o.sub, tiny = o.kind === 'pic' ? Math.max(o.w, o.h) * k < (o.t ? 46 : 26) : Math.min(o.f * k, this.cap(V, o)) * (o.t === 1 && V.pick ? 1.32 : o.t ? 1 : 1.19) < READ;
+  shows(V, o, k = V.cam.k) { // before anyone points or searches
+    if (o.t === 2 || (o.t === 1 && V.pick?.id !== o.sub && k < V.near)) return false; if (o.kind === 'pic' && !o.t && k * o.home.f < (V.phone ? 8 : 12)) return false; const away = V.pick && V.pick.id !== o.sub, tiny = o.kind === 'pic' ? Math.max(o.w, o.h) * k < (o.t ? 46 : 26) : Math.min(o.f * k, this.cap(V, o)) * (o.t === 1 && V.pick ? 1.32 : o.t ? 1 : 1.19) < READ;
     return !tiny && !(away && o.t);
   },
-  half(V, o, lift) { const s = this.scale(V, o, lift); return [(o.w * s) / 2, (o.h * s) / 2]; }, // on the screen
+  half(V, o, lift, k) { const s = this.scale(V, o, lift, k); return [(o.w * s) / 2, (o.h * s) / 2]; }, // on the screen
   stroke(p, x1, y1, x2, y2, r, w = 1.4) { const d = Math.hypot(x2 - x1, y2 - y1), j = () => (r() - 0.5) * w * Math.min(3, 1 + d / 90); for (let i = 0; i < 2; i++) { p.moveTo(x1 + j(), y1 + j()); p.bezierCurveTo(x1 + (x2 - x1) * 0.35 + j() * 1.6, y1 + (y2 - y1) * 0.35 + j() * 1.6, x1 + (x2 - x1) * 0.7 + j() * 1.6, y1 + (y2 - y1) * 0.7 + j() * 1.6, x2 + j(), y2 + j()); } },
   /* The outline of a thing, in units of its own letters, so it is the same shape at every size. */
   shape(o) {
@@ -34,9 +34,13 @@ const Montage = {
     p.moveTo(...mid(pt[n - 1], pt[0])); pt.forEach((a, i) => p.quadraticCurveTo(...a, ...mid(a, pt[(i + 1) % n]))); p.closePath(); return (s.mat.path = p);
   },
   /* From the edge of one box to the edge of another, a little bowed, with a head. All on the screen. */
-  arrow(g, a, b, id, q = 1, head = 9) {
-    const r = rnd(id + '.arrow'), edge = (o, tx, ty) => { const dx = tx - o[0], dy = ty - o[1], s = Math.min((o[2] + 5) / (Math.abs(dx) || 1e-6), (o[3] + 5) / (Math.abs(dy) || 1e-6), 1); return [o[0] + dx * s, o[1] + dy * s]; }, bow = (r() < 0.5 ? -1 : 1) * (0.1 + r() * 0.12), mx = (a[0] + b[0]) / 2 - (b[1] - a[1]) * bow, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bow, s = edge(a, mx, my), e = edge(b, mx, my), len = Math.hypot(e[0] - s[0], e[1] - s[1]);
-    if (len < 12) return null; g.setLineDash(q < 1 ? [len * 1.15 * q, len * 3] : []); g.beginPath(); g.moveTo(...s); g.quadraticCurveTo(mx, my, ...e); g.stroke(); g.setLineDash([]); if (q > 0.85) { const an = Math.atan2(e[1] - my, e[0] - mx); g.beginPath(); for (const t of [2.62, -2.55]) { g.moveTo(...e); g.lineTo(e[0] + Math.cos(an + t) * head, e[1] + Math.sin(an + t) * head); } g.stroke(); }
+  bend(a, b, h) { // h: how far it bows to the side
+    const edge = (o, tx, ty) => { const dx = tx - o[0], dy = ty - o[1], s = Math.min((o[2] + 5) / (Math.abs(dx) || 1e-6), (o[3] + 5) / (Math.abs(dy) || 1e-6), 1); return [o[0] + dx * s, o[1] + dy * s]; }, d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, mx = (a[0] + b[0]) / 2 - ((b[1] - a[1]) / d) * h, my = (a[1] + b[1]) / 2 + ((b[0] - a[0]) / d) * h, s = edge(a, mx, my), e = edge(b, mx, my);
+    return { s, e, mx, my, len: Math.hypot(e[0] - s[0], e[1] - s[1]), on: (t) => [(1 - t) ** 2 * s[0] + 2 * t * (1 - t) * mx + t * t * e[0], (1 - t) ** 2 * s[1] + 2 * t * (1 - t) * my + t * t * e[1]] };
+  },
+  arrow(g, a, b, id, q = 1, head = 9, h) { // h: worked out in room.js where it matters what the line passes
+    const r = rnd(id + '.arrow'), { s, e, mx, my, len } = this.bend(a, b, h ?? (r() < 0.5 ? -1 : 1) * (0.1 + r() * 0.12) * Math.hypot(b[0] - a[0], b[1] - a[1])), long = len + Math.abs(h || 0);
+    if (len < 12) return null; g.setLineDash(q < 1 ? [long * 1.15 * q, long * 3] : []); g.beginPath(); g.moveTo(...s); g.quadraticCurveTo(mx, my, ...e); g.stroke(); g.setLineDash([]); if (q > 0.85) { const an = Math.atan2(e[1] - my, e[0] - mx); g.beginPath(); for (const t of [2.62, -2.55]) { g.moveTo(...e); g.lineTo(e[0] + Math.cos(an + t) * head, e[1] + Math.sin(an + t) * head); } g.stroke(); }
     return [(s[0] + 2 * mx + e[0]) / 4, (s[1] + 2 * my + e[1]) / 4];
   },
   lines(g, o, text, font, w, h) { // wrapped once for good, in units of its letters; a wider hand than expected gets smaller letters
@@ -55,12 +59,12 @@ const Montage = {
     g.setTransform(d, 0, 0, d, 0, 0); g.globalAlpha = 1;
     this.count = { things: 0, lines: 0 };
     const top = [];
-    for (const o of P.order) if (o.v > 0.01) (o.f1 > 0.01 || o.l > 0.01 || o === V.sel ? top : (this.thing(g, V, o), 0)) && top.push?.(o);
+    for (const o of P.order) if (o.v > 0.01) (o.lit === 2 || o.found || o.l > 0.01 || o === V.sel ? top : (this.thing(g, V, o), 0)) && top.push?.(o);
     for (const s of P.subs) this.name(g, V, s);
     this.links(g, V); for (const o of top.sort((a, b) => a.l - b.l)) this.thing(g, V, o); g.globalAlpha = 1;
   },
   links(g, V) { // what the thing you point at is tied to
-    const C = V.col; g.strokeStyle = C.chalk; g.lineWidth = 1.5; for (const l of V.lines) { const box = (o) => [...V.spot(o), ...(o.main ? [(o.w / 2) * V.cam.k * 0.8, (o.h / 2) * V.cam.k * 0.8] : this.half(V, o))]; g.globalAlpha = 0.8 * V.lineIn; if (l.unsure) g.globalAlpha *= 0.5; if (this.arrow(g, box(l.a), box(l.b), l.a.id + l.b.id, V.lineIn, 8)) this.count.lines++; }
+    const C = V.col; g.strokeStyle = C.chalk; g.lineWidth = 1.5; for (const l of V.lines) { const box = (o) => [...V.spot(o), ...(o.main ? [(o.w / 2) * V.cam.k * 0.8, (o.h / 2) * V.cam.k * 0.8] : this.half(V, o))]; g.globalAlpha = 0.8 * V.lineIn; if (l.unsure) g.globalAlpha *= 0.5; if (this.arrow(g, box(l.a), box(l.b), l.a.id + l.b.id, V.lineIn, 8, l.h)) this.count.lines++; }
   },
   thing(g, V, o) {
     const s = this.scale(V, o) * (1 + o.l * 0.06) * (0.86 + 0.14 * o.v), [sx, sy] = V.spot(o), hw = (o.w * s) / 2, hh = (o.h * s) / 2; if (sx + hw < -20 || sy + hh < -20 || sx - hw > V.w + 20 || sy - hh > V.h + 20) return; this.count.things++;
@@ -77,6 +81,10 @@ const Montage = {
     g.restore();
   },
   /* The line under a name says it in words where there is room, and in signs where there isn't. */
+  nameHalf(g, V, s, k) { // how large a name and its line will be when the camera is at k
+    const px = clamp(s.f * k, V.phone ? 13 : 16, V.phone ? 27 : 40), sub = V.phone ? 12 : 13, note = this.fits(g, V, s, k * s.w + 2); g.font = `500 ${sub}px ${V.col.sans}`; const W = note.reduce((q, p) => q + (p[1] ? g.measureText(p[1]).width : 0) + (p[0] === 'more' ? 0 : 15) + 9, -9); g.font = `500 ${px}px ${V.col.serif}`;
+    return [Math.max(W, ...s.n.rows.map((r) => g.measureText(r).width)) / 2, (s.n.rows.length * px * 1.08 + sub + 5) / 2];
+  },
   fits(g, V, s, wide) { if (V.phone) return V.note(s, 1); const n = V.note(s); g.font = `500 13px ${V.col.sans}`; return n.reduce((q, p) => q + g.measureText(p[1]).width + (p[0] === 'more' ? 0 : 15) + 9, -9) > wide ? V.note(s, 1) : n; },
   window(g, x, y, h, c) { const w = h * 0.8; g.save(); g.translate(x, y); const p = new Path2D(); p.moveTo(-w / 2, h / 2); p.lineTo(-w / 2, 0); p.arc(0, -h / 2 + w / 2, w / 2, Math.PI, 0); p.lineTo(w / 2, h / 2); p.closePath(); g.fillStyle = c; g.globalAlpha *= 0.6; g.fill(p); g.globalAlpha /= 0.6; g.strokeStyle = c; g.lineWidth = Math.max(1.1, h * 0.085); g.stroke(p); g.beginPath(); g.moveTo(0, -h / 2); g.lineTo(0, h / 2); g.moveTo(-w / 2, h * 0.08); g.lineTo(w / 2, h * 0.08); g.stroke(); g.restore(); },
   tick(g, C, x, y, s = 1) { g.save(); g.translate(x, y); g.scale(s, s); g.strokeStyle = C.done; g.lineWidth = 4; g.beginPath(); g.moveTo(-9, 1); g.quadraticCurveTo(-5, 4, -3, 8); g.quadraticCurveTo(3, -4, 11, -9); g.stroke(); g.restore(); },
