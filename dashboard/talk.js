@@ -283,8 +283,8 @@ const Talk = (() => {
   // ---------- what a message is about ----------
   const DOCS = { 'charter.md': ['Charter', 'charter'], 'rulings.md': ['Rulings', 'rulings'], 'brief.md': ['Brief', 'brief'], 'spec.md': ['Spec', 'spec'], 'design.md': ['Design', 'design'], contracts: ['Contracts', 'contracts'], 'plan.md': ['Lead’s plan', 'plan'], 'ledger.md': ['Lead’s ledger', 'ledger'] };
   const docOf = id => DOCS[String(id).replace(/^atelier[/\\]/, '').toLowerCase()];
-  // A picture's address: from this page's own memory, the conversation's files, what the server said a message is
-  // about (which is what survives a reload), or an item waiting in the Inbox.
+  // A picture's address: from this page's own memory, the conversation's files, an item waiting in the Inbox (which
+  // has its caption), or what the server said a message is about (which is what survives a reload).
   function findPicture(a, id) {
     const at = things.get(`${a}/${id}`);
     if (at) return at;
@@ -292,12 +292,12 @@ const Talk = (() => {
     // The lead may name the file as it knows it (shot.png); it was stored as shot-3f9a1c2b.png.
     const f = files.findLast(x => x.name === id) || (!id.includes('/') && files.findLast(x => plainName(x.name) === id));
     if (f) return { src: local.get(f.name) || f.src, title: f.caption || pretty(f.name) };
-    const on = (convs.get(a)?.list || []).findLast(m => m.about?.id === id && m.about.src)?.about;
-    if (on) return { src: on.src, title: pretty(id) };
     const [ask, name] = id.split('/');
     const q = name && (state?.queue || []).find(x => x.project === a && x.ask?.id === ask)?.ask;
     const g = q && (q.files || []).find(x => x.name === name);
-    return g ? { src: src(q.viewPort, g.url), title: q.captions?.[name] || pretty(name) } : null;
+    if (g) return { src: src(q.viewPort, g.url), title: q.captions?.[name] || pretty(name) };
+    const on = (convs.get(a)?.list || []).findLast(m => m.about?.id === id && m.about.src)?.about;
+    return on ? { src: on.src, title: pretty(id) } : null;
   }
   const answered = x => {
     const t = String(x?.text || '').replace(/\s+/g, ' ').trim(), short = t.length > 90 ? `${t.slice(0, 88).replace(/\s+\S*$/, '')}…` : t;
