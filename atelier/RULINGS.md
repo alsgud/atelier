@@ -94,3 +94,6 @@ _2026-12-26 · C-55, owner 26 Dec 2026: I liked the montage view before so maybe
 
 ## R-31: Atelier stops predicting due dates, in every project. A round is sized by what the owner wants and its cost, shown in tokens as well as dollars, and the owner sees how far along it is instead of a date. The safety stops on each task (spend, hours, rounds) stay. Until the change is built, no lead quotes a predicted date to the owner.
 _2026-12-26 · A-103, owner 27 Dec 2026: Yes, drop the dates_
+
+## R-32: A mark that waits for the owner (an unread message from a lead, a red item that needs them) keeps glowing or moving gently in its place until they have dealt with it, instead of pulsing once. Anything drawn around a number or icon is exactly centred on it. Red stays for needs-you and wrong; a message is never red; reduced motion shows a steady glow.
+_2026-12-26 · C-57, owner 27 Dec 2026: That circle is not centered on the number... Instead of a one-time thing it should just sit there as something that's visibly moving or glowing in some way to attract attention_
