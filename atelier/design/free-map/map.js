@@ -146,7 +146,7 @@ function pop(o) {
 }
 function point(o, now) {
   if (o === hover && !now) return; hover = o; clearTimeout(timer); box.classList.toggle('on', !!o); light(); moved();
-  const show = () => { if (peek) { const q = peek.e; q.classList.remove('in'); setTimeout(() => q.remove(), 170); peek = null; } if (!o) return; const e = pop(o); air.append(e); peek = { o, e, w: e.offsetWidth, h: e.offsetHeight }; peekAt(); e.getBoundingClientRect(); e.classList.add('in'); };
+  const show = () => { if (peek) { const q = peek.e; q.classList.remove('in'); setTimeout(() => q.remove(), 170); peek = null; } if (!o) return; const e = pop(o); air.append(e); e.style.transition = 'none'; peek = { o, e, w: e.offsetWidth, h: e.offsetHeight }; peekAt(); e.getBoundingClientRect(); e.style.transition = ''; e.classList.add('in'); }; // it grows out of the thing itself, never flies in from a corner
   if (now || calm()) show(); else timer = setTimeout(show, o ? (peek ? 45 : 90) : 60);
 }
 function peekAt() { // beside the thing, never over it, always whole
