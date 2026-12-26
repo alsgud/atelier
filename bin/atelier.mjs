@@ -21,7 +21,7 @@ import * as auditor from '../lib/auditor.mjs';
 import * as messages from '../lib/messages.mjs';
 import * as asks from '../lib/asks.mjs';
 import * as chat from '../lib/chat.mjs';
-import { ingestRun } from '../lib/ingest.mjs';
+import { ingestRun, readPlain } from '../lib/ingest.mjs';
 import * as checklist from '../lib/checklist.mjs';
 import * as passcache from '../lib/passcache.mjs';
 import * as journal from '../lib/journal.mjs';
@@ -353,8 +353,8 @@ function agentCard(action, extra = {}) {
   sendDrop(filled({ kind: 'card', action, task: id, why, note, ...extra }), () => `${done} ${id}.`);
 }
 
-// The lead's ask. Never --run: only the owner adds a command. Attachments must be files in the lead's own run
-// folder, named relative to it, because the owner side reads them only from there (lib/ingest.mjs readUnder).
+// The lead's ask. Never --run: only the owner adds a command. Attachments travel as names inside the lead's run
+// folder (runFiles below), because the owner side reads them only from there (lib/ingest.mjs readUnder).
 function agentAsk() {
   const [alias, type, ...words] = args;
   if (!alias || !type) throw new Error('usage: atelier ask <alias> approval|question|feedback|update "<title>" [--body "..." | --body-file f] --do "<what you need from the owner>" [--options "A | B"] [--recommend "A"] [--attach "a.png=What it shows | ..."] [--link url] [--plans id,id] [--lines C-n]');
@@ -375,16 +375,72 @@ function agentSay() {
     ref => `Sent ${ref} to the owner in the conversation.`, { alias });
 }
 
-// --attach "file=caption | ...", each file named relative to the run folder, because the owner side reads
-// attachments only from there (lib/ingest.mjs readUnder). A file elsewhere is refused before anything is sent.
+// --attach "file=caption | ...". The owner side reads attachments only from the sender's run folder
+// (lib/ingest.mjs readUnder), but a lead may only edit atelier/** and ignore files (lib/agentcli.mjs leadSettings),
+// so it can never put a picture there. So a lead's file from its own checkout is copied into the run folder here
+// and the copy is sent: ingest accepts no more than before, and the lead's permissions stay as they are. A name
+// that is in the run folder wins. Tasks keep the run-folder rule: they can write there themselves. Anything else
+// is refused before anything is sent or copied.
 function runFiles(alias) {
   const dir = agentRun(alias);
-  return asks.attachList(flagText('attach')).map(e => {
+  // Only the folder the runner started the lead in (ATELIER_ROOT), never just wherever the command was run from.
+  const lead = process.env.ATELIER_ROLE === 'lead' && !process.env.ATELIER_TASK;
+  const checkout = lead && process.env.ATELIER_ROOT ? path.resolve(process.env.ATELIER_ROOT) : '';
+  const items = asks.attachList(flagText('attach')).map(e => {
     const [file, ...cap] = e.split('=');
-    const rel = path.relative(dir, path.resolve(dir, file.trim()));
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`attach files from your run folder (${dir}): copy ${file.trim()} there first.`);
-    return [rel, ...cap].join('=');
+    const name = file.trim(), inRun = path.resolve(dir, name), rel = path.relative(dir, inRun);
+    const runRel = within(dir, inRun) ? rel : '';
+    if (runRel && (!checkout || fs.existsSync(inRun))) return { rel: runRel, cap };
+    const full = path.resolve(name); // a relative name means what it means where the lead typed it
+    if (checkout && within(checkout, full) && fs.existsSync(full)) return { ...checkoutFile(checkout, full, name), cap };
+    if (runRel) return { rel: runRel, cap }; // nowhere to be found: the owner side says it doesn't exist
+    if (!checkout) throw new Error(`attach files from your run folder (${dir}): copy ${name} there first.`);
+    throw new Error(`attach files from your run folder (${dir}) or your project checkout (${checkout}): put ${name} in your checkout first, then attach it from there.`);
   });
+  // Copy only once every name has passed. The owner side files attachments by name alone, so a copy whose name
+  // is already taken gets a number; each sits in a folder named for its contents, so a later command can't
+  // overwrite one that is still waiting to be read.
+  const taken = new Set(items.filter(i => i.rel).map(i => path.basename(i.rel).toLowerCase()));
+  return items.map(({ rel, cap, buf, base }) => {
+    if (!buf) return [rel, ...cap].join('=');
+    // Only letters, digits, . _ - survive the owner side; anything else would cost the file its extension.
+    const safe = base.replace(/[^\w.-]+/g, '-'), ext = path.extname(safe), stem = safe.slice(0, safe.length - ext.length).slice(0, 80) || 'file';
+    let name = `${stem}${ext}`;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem}-${n}${ext}`;
+    taken.add(name.toLowerCase());
+    const copy = path.join('from-checkout', crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12), name);
+    const to = path.join(dir, copy), tmp = `${to}.${process.pid}.tmp`;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(tmp, buf);
+    renameRetry(tmp, to);
+    return [copy, ...cap].join('=');
+  });
+}
+// Is full somewhere below root (not root itself)?
+function within(root, full) {
+  const rel = path.relative(root, full);
+  return !!rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+// A file of the lead's checkout, read for copying. The copy is a plain new file that the owner side can't tell from
+// any other, so what ingest would refuse in the run folder has to be refused here: links and junctions on the way,
+// hard links, folders. Git's own files (.git, also under its short name) never go out.
+function checkoutFile(checkout, full, name) {
+  const no = why => { throw new Error(`can't attach ${name}: ${why}. Attach a plain file from your project checkout (${checkout}) or your run folder.`); };
+  const parts = path.relative(checkout, full).split(path.sep);
+  if (parts.some(p => p.includes(':'))) no('that is not a plain file name');
+  let at = checkout;
+  for (const part of parts) {
+    at = path.join(at, part);
+    if (fs.lstatSync(at).isSymbolicLink()) no('it goes through a link or junction, which is not accepted');
+  }
+  const real = fs.realpathSync.native(full), top = fs.realpathSync.native(checkout);
+  if (!within(top, real)) no('it leads outside your checkout');
+  if (path.relative(top, real).split(path.sep).some(p => p.toLowerCase() === '.git')) no('files under .git are not sent');
+  if (fs.statSync(full).isDirectory()) no('it is a folder');
+  // 40 MB: the owner side's limit for one attachment (lib/ingest.mjs).
+  const got = readPlain(full, 40 * 1024 * 1024);
+  if (!got.buf) no(got.reason);
+  return { buf: got.buf, base: path.basename(real) };
 }
 function commaList(k) { return flagText(k).split(',').map(s => s.trim()).filter(Boolean); }
 // A number flag, or undefined when it wasn't given. Text where a number belongs is refused here, not sent.

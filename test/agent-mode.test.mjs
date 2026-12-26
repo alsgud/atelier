@@ -87,15 +87,16 @@ const ls = d => { try { return fs.readdirSync(d); } catch { return []; } };
 // is ingested owner side as the runner would. ingest: false leaves drops waiting.
 // stub: true stands in for owner-side handling that lib/ingest.mjs doesn't have yet (the LATER kinds and the card
 // actions add, extend, approve): it answers each drop with an ok receipt and records nothing.
-function agent(argv, { task: t = '', role = '', project: alias = '', agentRoot = AGENT_ROOT, ingest: doIngest = true, stub = false } = {}) {
+function agent(argv, { task: t = '', role = '', project: alias = '', agentRoot = AGENT_ROOT, ingest: doIngest = true, stub = false, checkout = '', cwd = checkout } = {}) {
   const env = {
     SystemRoot: process.env.SystemRoot || '', Path: process.env.PATH || process.env.Path || '', PATH: process.env.PATH || process.env.Path || '',
     ATELIER_AGENT: '1', ATELIER_HOME: agentRoot, ATELIER_VIEW: path.join(agentRoot, 'view'),
     ...(t && { ATELIER_TASK: t }), ...(role && { ATELIER_ROLE: role }), ...(alias && { ATELIER_PROJECT: alias }),
+    ...(checkout && { ATELIER_ROOT: checkout }),
   };
   const ownerBefore = tree(HOME), viewBefore = tree(path.join(agentRoot, 'view'));
   return new Promise(resolve => {
-    const child = spawn(process.execPath, [CLI, ...argv], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, ...argv], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...(cwd && { cwd }) });
     let out = '', err = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { err += d; });
@@ -233,6 +234,109 @@ test('the lead\'s ask is a drop with its attachment named inside the run folder;
   assert.equal(outside.code, 1);
   assert.match(outside.err, /attach files from your run folder/);
   assert.equal(outside.drops.length, 0);
+});
+
+// A lead may only edit atelier/** and ignore files, so its pictures are in its own checkout, not its run folder:
+// the command copies them into the run folder and sends the copies.
+const CHECKOUT = path.join(root, 'checkout');
+const put = (rel, text) => {
+  const file = path.join(CHECKOUT, ...rel.split('/'));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+};
+const fromCheckout = (argv, extra = {}) => agent(argv, { role: 'lead', project: 'alpha', checkout: CHECKOUT, ...extra });
+const inRun = entry => fs.readFileSync(path.join(AGENT_ROOT, 'runs', 'lead-alpha', entry.split('=')[0]), 'utf8');
+const storedAsk = id => {
+  const stored = JSON.parse(fs.readFileSync(path.join(HOME, 'projects', 'alpha', 'asks.json'), 'utf8'));
+  return (stored.asks || stored).find(x => x.id === id);
+};
+const ASK = ['ask', 'alpha', 'question', 'Which inbox reads better?', '--body', 'Two pictures of the Inbox from my checkout. I need you to say which reads better, because the designer starts on the one you pick.', '--do', 'Say which one'];
+
+test('a lead attaches from its checkout with ask, say and checklist ready: the copy is sent, caption and extension kept', async () => {
+  const shot = put('atelier/shots/from checkout.png', 'checkout picture');
+  const copied = /^from-checkout[\\/][0-9a-f]{12}[\\/]from-checkout\.png=The inbox$/;
+
+  const ask = await fromCheckout([...ASK, '--attach', `${shot}=The inbox`]);
+  assert.equal(ask.code, 0, ask.err);
+  const [entry] = ask.drops[0].body.evidence;
+  assert.match(entry, copied);
+  assert.equal(inRun(entry), 'checkout picture');
+  const kept = storedAsk(/^Sent (A-\d+)/.exec(ask.out)[1]);
+  assert.deepEqual([kept.files, kept.captions], [['from-checkout.png'], { 'from-checkout.png': 'The inbox' }], 'ingest took the picture');
+  // Named relative to where the lead stands, at the checkout's top and below it.
+  const say = await fromCheckout(['say', 'alpha', 'Here it is', '--attach', 'atelier/shots/from checkout.png=The inbox']);
+  assert.equal(say.code, 0, say.err);
+  assert.match(say.drops[0].body.evidence[0], copied);
+  const below = await fromCheckout(['say', 'alpha', 'And again', '--attach', 'from checkout.png=The inbox'], { cwd: path.dirname(shot) });
+  assert.equal(below.code, 0, below.err);
+  assert.match(below.drops[0].body.evidence[0], copied);
+
+  const ready = await fromCheckout(['checklist', 'alpha', 'ready', 'C-1', '--how', 'Open the Inbox', '--attach', 'atelier/shots/from checkout.png=The inbox'], { stub: true });
+  assert.equal(ready.code, 0, ready.err);
+  assert.match(ready.drops[0].body.evidence[0], copied);
+  assert.equal(inRun(ready.drops[0].body.evidence[0]), 'checkout picture');
+});
+
+test('files with the same name from different folders do not overwrite each other', async () => {
+  const leadRun = path.join(AGENT_ROOT, 'runs', 'lead-alpha');
+  fs.mkdirSync(leadRun, { recursive: true });
+  fs.writeFileSync(path.join(leadRun, 'same.png'), 'run folder');
+  put('one/same.png', 'first');
+  put('two/same.png', 'second');
+  put('two/copy/same.png', 'first');
+  // The run folder's own file is named relative to it and wins, even though the lead stands in the checkout.
+  const r = await fromCheckout([...ASK, '--attach', 'one/same.png=A | two/same.png=B | same.png=C | two/copy/same.png=D']);
+  assert.equal(r.code, 0, r.err);
+  const sent = r.drops[0].body.evidence;
+  assert.deepEqual(sent.map(inRun), ['first', 'second', 'run folder', 'first']);
+  assert.equal(sent[2], 'same.png=C');
+  assert.equal(new Set(sent.map(e => path.basename(e.split('=')[0]))).size, 4, 'ingest files them by name');
+  assert.equal(storedAsk(/^Sent (A-\d+)/.exec(r.out)[1]).files.length, 4);
+
+  // A later command with the same name leaves an earlier copy, which may still be queued, as it was.
+  put('one/same.png', 'changed');
+  const next = await fromCheckout(['say', 'alpha', 'Newer', '--attach', 'one/same.png']);
+  assert.equal(next.code, 0, next.err);
+  assert.equal(inRun(next.drops[0].body.evidence[0]), 'changed');
+  assert.equal(inRun(sent[0]), 'first');
+});
+
+test('from the checkout, what leads outside, a folder and .git are refused, with nothing sent or copied', async () => {
+  const outsideDir = path.join(root, 'outside');
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, 'secret.png'), SECRET);
+  put('ok.png', 'fine');
+  put('.git/shot.png', 'git');
+  put('sub/.GIT/shot.png', 'git');
+  fs.mkdirSync(path.join(CHECKOUT, 'folder.png'), { recursive: true });
+  fs.symlinkSync(outsideDir, path.join(CHECKOUT, 'away'), 'junction');
+  fs.linkSync(path.join(outsideDir, 'secret.png'), path.join(CHECKOUT, 'hard.png'));
+  const leadRun = path.join(AGENT_ROOT, 'runs', 'lead-alpha');
+  const before = tree(leadRun);
+  const cases = [
+    [path.join(outsideDir, 'secret.png'), /attach files from your run folder .* or your project checkout .*put .* in your checkout first/],
+    ['../outside/secret.png', /put \.\.\/outside\/secret\.png in your checkout first/],
+    [path.join(HOME, 'dashboard-token'), /attach files from your run folder/],
+    ['away/secret.png', /link or junction.*Attach a plain file from your project checkout/],
+    ['hard.png', /hard link.*Attach a plain file/],
+    ['folder.png', /it is a folder.*Attach a plain file/],
+    ['.git/shot.png', /under \.git.*Attach a plain file/],
+    ['sub/.GIT/shot.png', /under \.git/],
+  ];
+  for (const [file, says] of cases) {
+    // A good file named first: one refusal stops the lot, before any copy is made.
+    const r = await fromCheckout(['say', 'alpha', 'Look', '--attach', `ok.png | ${file}`]);
+    assert.equal(r.code, 1, `${file} refused (stdout: ${r.out})`);
+    assert.match(r.err, says, file);
+    assert.equal(r.drops.length, 0, `${file} wrote no drop`);
+    assert.deepEqual(tree(leadRun), before, `${file}: nothing copied`);
+  }
+  // Tasks keep the run-folder rule, whatever their checkout holds.
+  const elsewhere = await agent(['say', 'alpha', 'Look', '--attach', path.join(CHECKOUT, 'ok.png')], { task: 'abcd', role: 'backend', project: 'alpha', checkout: CHECKOUT });
+  assert.equal(elsewhere.code, 1);
+  assert.match(elsewhere.err, /attach files from your run folder \(.*\): copy /);
+  assert.equal(elsewhere.drops.length, 0);
 });
 
 // Every other "drop" row of the design's section 1 table: one drop each, the shape the owner side gets
