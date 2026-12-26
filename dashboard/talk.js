@@ -16,6 +16,298 @@
 // Loaded before app.js, whose helpers (esc, I, get, post, state…) it uses once the page runs. The server side is
 // lib/chat.mjs and GET /api/chat, POST /api/chat-file and the 'chat' action in lib/dashboard.mjs.
 // Everything the lead writes is untrusted: it goes through esc(), and files are shown only from the view port.
+// A picture or video over the whole window, and nothing else on it (atelier/briefs/r8-full-screen.md, C-54).
+//
+// Why it exists: seeing one of the lead's pictures at full size meant another window on the PC, "just an extra step",
+// and it couldn't be zoomed. The owner judges skin, hair edges and sleeves in these, so it always shows the original file.
+//
+// How it holds together:
+//   - it owns every wheel, touch and key while it is open. The phone's own zoom stays blocked (index.html, phone.css);
+//     the pinch here only ever moves the picture;
+//   - it is drawn once per picture. News and refreshes don't come in here, so they can't restart a video or the zoom;
+//   - a place is { k, x, y }: shown pixels per real pixel, and how far the picture's middle is from the window's.
+//     The picture always covers the area it had when it fitted, so it can't be lost, and zooming in around a point
+//     never has to give way to that rule.
+// Talk (below) opens and closes it: the browser's Back, what lies behind, and where the focus returns are its part.
+const Zoom = (() => {
+  const REST_MS = 2500, MAX = 4, PULL = 90;
+  const root = () => document.documentElement, calm = () => root().dataset.motion === 'reduce';
+  const between = (n, low, high) => Math.min(high, Math.max(low, n));
+  const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  let z = null, muted = false;
+
+  const btn = (act, icon, label, key = '') => `<button type="button" class="zm-b" data-zm="${act}" aria-label="${label}" title="${label}${key ? ` (${key})` : ''}">${I(icon)}</button>`;
+  // list: [{ src, title, video, talk }]; from: where the picture is on the page now; at: seconds into a video.
+  function open(box, list, i, { from = null, at = 0, onStep, onClose, onTalk }) {
+    z = { box, list, i: -1, el: null, n: null, fit: 1, v: { k: 1, x: 0, y: 0, p: 0 }, to: { k: 1, x: 0, y: 0, p: 0 }, pts: new Map(), from, onStep, onClose, onTalk };
+    box.classList.add('is-zoom');
+    box.innerHTML = `<div class="zm-bg"></div><div class="zm-st"></div><p class="zm-note" role="status" hidden></p><span class="sr-only" aria-live="polite" data-say></span>
+      <div class="zm-row" role="group" aria-label="Picture controls"><div class="zm-v" hidden>${btn('play', 'pause', 'Pause', 'Space')}<input type="range" min="0" max="0" step="0.01" value="0" aria-label="Place in the video"><span class="zm-t"></span>${btn('sound', 'sound', 'Sound off')}</div>
+      <div class="zm-z">${list.length > 1 ? btn('prev', 'chevron-left', 'Previous', 'Left arrow') + btn('next', 'chevron-right', 'Next', 'Right arrow') : ''}${btn('out', 'minus', 'Zoom out', '-')}<button type="button" class="zm-b zm-k" data-zm="fit" title="Fit to the window (0)"></button>${btn('in', 'plus', 'Zoom in', '+')}${btn('talk', 'talk', 'Talk about this')}</div></div>
+      <div class="zm-x">${btn('close', 'x', 'Close', 'Esc')}</div>`;
+    const seek = $('input');
+    seek.addEventListener('input', () => { if (z.el?.duration) { z.el.currentTime = Number(seek.value); time(); } });
+    show(i, at);
+    wake();
+  }
+  const $ = sel => z.box.querySelector(sel);
+  // Called by Talk when it goes: a video taken off the page would go on being heard.
+  function end() {
+    if (!z) return;
+    clearTimeout(z.timer); clearTimeout(z.slow); cancelAnimationFrame(z.raf);
+    for (const el of [z.el, z.next]) if (el?.tagName === 'VIDEO') el.pause();
+    z.box.classList.remove('is-zoom');
+    z.box.removeAttribute('data-rest');
+    z.box.innerHTML = '';
+    z = null;
+  }
+
+  // ---------- what is on it ----------
+  // The one before stays until the new one can be drawn, so a before and an after swap without a blank between them.
+  function show(i, at = 0) {
+    const x = z.list[i], el = document.createElement(x.video ? 'video' : 'img');
+    if (z.next && z.next !== z.el) { if (z.next.tagName === 'VIDEO') z.next.pause(); z.next.remove(); }
+    if (z.el?.tagName === 'VIDEO') z.el.pause();
+    z.i = i; z.next = el;
+    el.classList.add('zm-it');
+    el.setAttribute('data-stage', '');
+    el.setAttribute('draggable', 'false');
+    el.style.visibility = 'hidden';
+    z.box.setAttribute('aria-label', x.title);
+    if (z.list.length > 1) $('[data-say]').textContent = `${x.title}, ${i + 1} of ${z.list.length}`;
+    note('');
+    clearTimeout(z.slow);
+    z.slow = setTimeout(() => { if (z?.next === el && z.el !== el) note('Loading…'); }, 400);
+    const fail = () => { if (z?.next !== el) return; z.el?.remove(); el.remove(); z.el = z.n = null; note('This can’t be shown right now. Close it and open it again.'); face(); };
+    el.addEventListener('error', fail);
+    if (x.video) {
+      el.setAttribute('playsinline', ''); el.setAttribute('aria-label', x.title); el.setAttribute('preload', 'auto');
+      el.muted = muted;
+      el.addEventListener('loadedmetadata', () => { if (at) el.currentTime = at; ready(el); });
+      for (const t of ['play', 'pause', 'ended', 'timeupdate', 'durationchange', 'volumechange']) el.addEventListener(t, () => { if (z?.el === el) time(); });
+    } else {
+      el.setAttribute('alt', x.title); el.setAttribute('decoding', 'sync');
+      el.addEventListener('load', () => ready(el));
+    }
+    $('.zm-st').append(el);
+    el.src = x.src;
+    if (x.video) el.play()?.catch?.(() => { /* the browser wants another press: the play button is there */ });
+    else if (el.complete && el.naturalWidth) ready(el);
+    face();
+    z.onStep?.(i);
+  }
+  function ready(el) {
+    if (!z || z.next !== el || z.el === el) return;
+    const old = z.n && { w: z.n.w * z.to.k, x: z.to.x, y: z.to.y, r: z.n.w / z.n.h, moved: !fits() };
+    clearTimeout(z.slow); note('');
+    z.el?.remove();
+    // A drawing without a size of its own (an SVG) is given one.
+    z.el = el; z.n = { w: el.videoWidth || el.naturalWidth || 1200, h: el.videoHeight || el.naturalHeight || 900 };
+    cancelAnimationFrame(z.raf);
+    measure();
+    // The same shape as the one before: it takes exactly its place, so one detail can be compared.
+    const same = old?.moved && Math.abs(old.r / (z.n.w / z.n.h) - 1) < 0.01;
+    z.v = z.to = same ? hold({ k: Math.max(z.fit, old.w / z.n.w), x: old.x, y: old.y, p: 0 }) : { k: z.fit, x: 0, y: 0, p: 0 };
+    el.style.visibility = '';
+    const f = z.from; z.from = null;
+    // It grows out of where it was on the page. Taking hold of it on the way works: it is the picture itself that moves.
+    if (f?.width && !calm()) { z.v = { k: Math.max(f.width / z.n.w, 0.01), x: f.left + f.width / 2 - z.W / 2, y: f.top + f.height / 2 - z.H / 2, p: 0 }; paint(); move(z.to, 260); } else paint();
+    face(); time();
+    for (const j of [z.i + 1, z.i - 1]) { const n = z.list[j]; if (n && !n.video && !n.warm) { n.warm = document.createElement('img'); n.warm.src = n.src; } }
+  }
+  const note = words => { const n = $('.zm-note'); n.textContent = words; n.hidden = !words; };
+  const step = by => { const i = z.i + by; if (z.list[i]) show(i); };
+
+  // ---------- where it is ----------
+  function measure() {
+    const r = z.box.getBoundingClientRect();
+    z.W = r.width || innerWidth; z.H = r.height || innerHeight;
+    // The whole window, but a small picture isn't blown up into a blur: from there on, zooming is up to you.
+    z.fit = Math.min(z.W / z.n.w, z.H / z.n.h, 2);
+    z.max = Math.max(MAX, z.fit * MAX);
+    Object.assign(z.el.style, { width: `${z.n.w * z.fit}px`, height: `${z.n.h * z.fit}px` });
+  }
+  const fits = () => !z.n || z.to.k <= z.fit * 1.001;
+  function hold(v) {
+    const mx = Math.max(0, z.n.w * (v.k - z.fit) / 2), my = Math.max(0, z.n.h * (v.k - z.fit) / 2);
+    return { ...v, x: between(v.x, -mx, mx), y: between(v.y, -my, my) };
+  }
+  function paint() {
+    const { k, x, y, p } = z.v;
+    z.el.style.transform = `translate(${z.W / 2 + x - z.n.w * k / 2}px, ${z.H / 2 + y + p - z.n.h * k / 2}px) scale(${k / z.fit})`;
+    $('.zm-bg').style.opacity = String(1 - Math.min(p, 400) / 500);
+  }
+  function move(to, ms = 0) {
+    cancelAnimationFrame(z.raf);
+    z.to = to;
+    face();
+    if (!ms || calm()) { z.v = to; return paint(); }
+    const a = z.v; let t0 = 0;
+    const go = now => {
+      if (!z) return;
+      t0 ||= now;
+      const t = Math.min(1, (now - t0) / ms), e = 1 - (1 - t) ** 3;
+      // All in the same proportion, so the point it zooms around stands still on the way too.
+      z.v = t === 1 ? to : { k: a.k + (to.k - a.k) * e, x: a.x + (to.x - a.x) * e, y: a.y + (to.y - a.y) * e, p: a.p + (to.p - a.p) * e };
+      paint();
+      if (t < 1) z.raf = requestAnimationFrame(go);
+    };
+    z.raf = requestAnimationFrame(go);
+  }
+  // The point at (px, py), measured from the window's middle, stays under the pointer.
+  function zoom(k, px = 0, py = 0, ms = 0) {
+    if (!z.n) return;
+    const a = z.to, to = between(k, z.fit, Math.max(z.max, a.k)), r = to / a.k;
+    move(hold({ k: to, x: px - (px - a.x) * r, y: py - (py - a.y) * r, p: 0 }), ms);
+  }
+  const near = () => between(1, z.fit * 2.5, z.fit * MAX); // the close-up: real size where that is a sensible step
+  function face() {
+    if (!z) return;
+    const set = (act, off) => $(`[data-zm="${act}"]`)?.setAttribute('aria-disabled', String(!!off));
+    const pc = z.n ? `${Math.round(z.to.k * 100)}%` : '–', b = $('[data-zm="fit"]');
+    if (b.textContent !== pc) { b.textContent = pc; b.setAttribute('aria-label', `Zoom ${pc}. Fit to the window`); }
+    set('out', fits()); set('fit', fits()); set('in', !z.n || z.to.k >= z.max * 0.999);
+    set('prev', !z.list[z.i - 1]); set('next', !z.list[z.i + 1]);
+    $('[data-zm="talk"]').hidden = !z.list[z.i].talk;
+    $('.zm-v').hidden = !z.list[z.i].video;
+    z.box.toggleAttribute('data-near', !fits());
+  }
+  function time() {
+    const v = z?.el;
+    if (v?.tagName !== 'VIDEO') return;
+    const s = $('input'), all = Number.isFinite(v.duration) ? v.duration : 0, on = v.currentTime || 0;
+    const say = (act, icon, label, key) => { const b = $(`[data-zm="${act}"]`); if (b.getAttribute('aria-label') === label) return; b.setAttribute('aria-label', label); b.setAttribute('title', label + key); b.innerHTML = I(icon); };
+    say('play', v.paused ? 'play' : 'pause', v.paused ? 'Play' : 'Pause', ' (Space)');
+    say('sound', v.muted ? 'muted' : 'sound', v.muted ? 'Sound on' : 'Sound off', '');
+    s.max = String(all); s.value = String(on);
+    s.setAttribute('aria-valuetext', `${clock(on)} of ${clock(all)}`);
+    s.style.setProperty('--at', `${all ? 100 * on / all : 0}%`);
+    $('.zm-t').textContent = `${clock(on)} / ${clock(all)}`;
+  }
+
+  // ---------- the controls come and go ----------
+  function wake() {
+    if (!z) return;
+    z.box.removeAttribute('data-rest');
+    clearTimeout(z.timer);
+    z.timer = setTimeout(function rest() {
+      if (!z) return;
+      // Not from under the pointer, nor while the keyboard is on them.
+      if (z.tabbed || (matchMedia('(hover: hover)').matches && $('.zm-row:hover, .zm-x:hover'))) z.timer = setTimeout(rest, REST_MS);
+      else z.box.setAttribute('data-rest', '');
+    }, REST_MS);
+  }
+  const DO = {
+    close: () => z.onClose(),
+    prev: () => step(-1), next: () => step(1),
+    in: () => zoom(z.to.k * 1.5, 0, 0, 200), out: () => zoom(z.to.k / 1.5, 0, 0, 200), fit: () => zoom(z.fit, 0, 0, 200),
+    play: () => { const v = z.el; if (v?.tagName === 'VIDEO') { if (v.paused) v.play()?.catch?.(() => {}); else v.pause(); } },
+    sound: () => { muted = !muted; if (z.el?.tagName === 'VIDEO') z.el.muted = muted; time(); },
+    talk: () => z.onTalk(z.i),
+  };
+
+  // ---------- hands ----------
+  const spot = e => ({ x: e.clientX - z.W / 2, y: e.clientY - z.H / 2 });
+  const on = e => { const p = spot(e), { k, x, y } = z.v; return !!z.n && Math.abs(p.x - x) <= z.n.w * k / 2 && Math.abs(p.y - y) <= z.n.h * k / 2; };
+  // Where the fingers and the picture are now: what follows is measured from here, also when a finger comes or goes.
+  function grip() {
+    const [a, b] = [...z.pts.values()];
+    z.hold = a && { v: z.to, x: b ? (a.x + b.x) / 2 : a.x, y: b ? (a.y + b.y) / 2 : a.y, d: b ? Math.hypot(a.x - b.x, a.y - b.y) || 1 : 0 };
+  }
+  function down(e) {
+    if (!z) return;
+    // On a phone the first tap brings the controls back; it doesn't press one that couldn't be seen.
+    z.unseen = e.pointerType !== 'mouse' && z.box.hasAttribute('data-rest');
+    z.tabbed = false;
+    wake();
+    if (!z.n || e.button || e.target.closest('.zm-row, .zm-x')) return;
+    if (!z.pts.size) z.moved = false;
+    if (z.pts.size > 1) return;
+    try { z.box.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+    if (z.v.k >= z.fit) { cancelAnimationFrame(z.raf); z.to = z.v; } // still growing out of the page: let it arrive
+    z.pts.set(e.pointerId, spot(e));
+    if (z.pts.size > 1) z.moved = true;
+    grip();
+  }
+  function drag(e) {
+    if (!z) return;
+    if (e.pointerType === 'mouse') { z.tabbed = false; wake(); }
+    if (!z.pts.has(e.pointerId)) return;
+    z.pts.set(e.pointerId, spot(e));
+    const h = z.hold, was = h.v, [a, b] = [...z.pts.values()];
+    wake();
+    if (b) {
+      const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, k = between(was.k * Math.hypot(a.x - b.x, a.y - b.y) / h.d, z.fit, Math.max(z.max, was.k)), r = k / was.k;
+      return move(hold({ k, x: x - (h.x - was.x) * r, y: y - (h.y - was.y) * r, p: 0 }));
+    }
+    const dx = a.x - h.x, dy = a.y - h.y;
+    if (!z.moved) {
+      if (Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 8)) return;
+      z.moved = true;
+      z.pull = fits() && e.pointerType !== 'mouse' && dy > Math.abs(dx);
+    }
+    if (!fits()) move(hold({ ...was, x: was.x + dx, y: was.y + dy }));
+    else if (z.pull) move({ ...was, p: Math.max(0, dy) });
+  }
+  function up(e) {
+    if (!z?.pts.delete(e.pointerId)) return;
+    if (z.pts.size) return grip();
+    const pulled = z.pull; z.pull = false;
+    if (!pulled) { if (z.to.p) move({ ...z.to, p: 0 }, 200); return; }
+    if (z.v.p > PULL && e.type === 'pointerup') z.onClose(); else move({ ...z.to, p: 0 }, 200);
+  }
+  // Taps are read from the click, which comes last: closing any sooner would let it land on the page behind.
+  function click(e) {
+    if (!z) return;
+    const b = e.target.closest('[data-zm]');
+    if (b) { if (z.unseen) z.unseen = false; else if (b.getAttribute('aria-disabled') !== 'true') DO[b.dataset.zm](); return; }
+    if (z.moved || e.target.closest('.zm-row, .zm-x')) return;
+    if (!on(e)) return z.onClose();
+    const p = spot(e), t = z.tap;
+    if (t && e.timeStamp - t.at < 350 && Math.hypot(p.x - t.x, p.y - t.y) < 30) { z.tap = null; if (fits()) zoom(near(), p.x, p.y, 240); else zoom(z.fit, 0, 0, 240); } else z.tap = { ...p, at: e.timeStamp };
+  }
+  function wheel(e) {
+    if (!z) return;
+    e.preventDefault(); // also Ctrl and wheel, which is a trackpad's pinch: the page never zooms
+    wake();
+    const d = between(e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1), -300, 300), notch = Math.abs(d) >= 50, p = spot(e);
+    if (d && z.n) zoom(z.to.k * Math.exp(-d * (e.ctrlKey && !notch ? 0.01 : 0.002)), p.x, p.y, notch ? 140 : 0);
+  }
+  function key(e) {
+    const range = e.target?.tagName === 'INPUT', video = z.el?.tagName === 'VIDEO', act = { '+': 'in', '=': 'in', '-': 'out', _: 'out', 0: 'fit' }[e.key];
+    wake();
+    if (act) DO[act](); // with Ctrl too, or the page would zoom
+    else if (e.ctrlKey || e.metaKey || e.altKey) return;
+    else if (e.key === 'Escape') z.onClose();
+    else if (e.key === 'Tab') {
+      z.tabbed = true;
+      const all = [...z.box.querySelectorAll('button, input')].filter(n => !n.closest('[hidden]')), i = all.indexOf(document.activeElement);
+      all[i < 0 ? (e.shiftKey ? all.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
+    } else if (/^Arrow(Left|Right)$/.test(e.key) && !range) step(e.key === 'ArrowLeft' ? -1 : 1);
+    else if (e.key === ' ' && video && e.target?.tagName !== 'BUTTON') DO.play();
+    else if (range || !/^(Arrow|Page|Home|End| $)/.test(e.key) || (e.key === ' ' && e.target?.tagName === 'BUTTON')) return;
+    e.preventDefault();
+  }
+  function resize() {
+    if (!z?.n) return;
+    const fit = fits();
+    measure();
+    z.pts.clear();
+    move(fit ? { k: z.fit, x: 0, y: 0, p: 0 } : hold({ ...z.to, k: Math.max(z.fit, z.to.k), p: 0 }));
+  }
+  // Once, on the element it is drawn in.
+  function wire(box) {
+    box.addEventListener('pointerdown', down); box.addEventListener('pointermove', drag);
+    box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+    box.addEventListener('click', click);
+    box.addEventListener('wheel', wheel, { passive: false });
+    // Safari can still scroll or zoom a page that says touch-action: none; a move refused here goes nowhere.
+    box.addEventListener('touchmove', e => { if (z && !e.target.closest('input')) e.preventDefault(); }, { passive: false });
+    addEventListener('resize', resize);
+  }
+  return { open, end, wire, key, at: () => (z ? z.i : -1) };
+})();
+
 const Talk = (() => {
   const POLL_MS = 2000, RETRY_MS = 5000, MAX_TEXT = 20_000, MAX_FILE = 40 * 1024 * 1024, MAX_FILES = 16, KEEP = 'atelier-talk:';
   // GET /api/chat marks what it returns as read, except when asked for a page before a message. Looking at another
@@ -596,9 +888,34 @@ const Talk = (() => {
   const seeHash = (a, id) => `#/see/${enc(a)}/${enc(id)}`;
   const media = (t, id) => { const k = kindOf(id), at = esc(t.src), n = esc(t.title); return k === 'video' ? `<video src="${at}" controls playsinline preload="metadata" aria-label="${n}" data-stage></video>` : k === 'sound' ? `<audio src="${at}" controls aria-label="${n}"></audio>` : k === 'picture' ? `<img src="${at}" alt="${n}" data-stage>` : `<iframe src="${at}" title="${n}"></iframe>`; };
   const thisBtn = (a, kind, id, label = '', cls = 'btn-secondary btn-sm') => `<button type="button" class="btn ${cls} tk-this" data-tk="this" data-project="${esc(a)}" data-kind="${esc(kind)}" data-id="${esc(id)}"${label ? ` data-label="${esc(label)}"` : ''}>${I('talk')}Talk about this</button>`;
-  const fullSize = t => `<a class="link" href="${esc(t.src)}" target="_blank" rel="noopener">Full size ${I('external')}</a>`;
+  const seen = id => ['picture', 'video'].includes(kindOf(id)); // what opens over the window; the rest keeps its own tab
+  const fullSize = (t, id) => seen(id) ? `<button type="button" class="link" data-tk="zoom">Full size ${I('wide')}</button>` : `<a class="link" href="${esc(t.src)}" target="_blank" rel="noopener">Full size ${I('external')}</a>`;
+  // Pictures and videos over the whole window. list: [{ a, id, src, title, on }], on = where it is shown (SPOTS);
+  // without a project there is no lead to talk about it with.
+  function cover(list, i, from, at = 0) {
+    if (viewer) return;
+    for (const x of list) if (x.a) things.set(`${x.a}/${x.id}`, { src: x.src, title: x.title });
+    const over = el('tkOver'), set = n => { viewer = { a: list[n].a, id: list[n].id, t: list[n], first: list[i] }; };
+    set(i); viewerFrom = from;
+    // The conversation behind stays exactly where it is, also at its foot, where news would carry it along.
+    const r = rise; rise = null; r?.cancel(); stick = false;
+    history.pushState({ tk: 'see' }, '', location.href);
+    layers();
+    Zoom.open(over, list.map(x => ({ src: x.src, title: x.title, video: kindOf(x.id) === 'video', talk: !!x.a })), i, {
+      from: boxOf(from?.matches?.('.link') ? document.querySelector('#view [data-stage]') : from), at, onStep: set, onClose: closeView,
+      onTalk: n => about(list[n].a, { kind: 'picture', id: list[n].id, label: list[n].title }),
+    });
+    over.focus({ preventScroll: true });
+  }
+  // The page may have drawn itself again meanwhile: the same picture's place on it.
+  const SPOTS = {
+    chat: x => [...document.querySelectorAll('#tkThread [data-tk="file"], #tkThread [data-tk="about"]')].find(b => b.dataset.id === x.id),
+    page: x => [...document.querySelectorAll('#view a.frame')].find(n => linked(n)?.id === x.id),
+    stage: () => document.querySelector('#view [data-tk="zoom"]'),
+  };
   function look(a, id, t, from) {
     things.set(`${a}/${id}`, t);
+    if (asScreen() && seen(id)) return cover([{ a, id, src: t.src, title: t.title, on: 'chat' }], 0, from);
     if (!asScreen()) {
       beside();
       camefrom = true;
@@ -607,23 +924,26 @@ const Talk = (() => {
     }
     viewer = { a, id, t }; viewerFrom = from;
     const doc = ['doc', 'page'].includes(kindOf(id));
-    el('tkOver').innerHTML = `<div class="bar"><b>${esc(t.title)}</b><button type="button" class="tk-ib" data-tk="unview" aria-label="Close">${I('x')}</button></div><div class="mid${doc ? ' is-doc' : ''}">${media(t, id)}</div><div class="ft">${fullSize(t)}${thisBtn(a, doc ? 'doc' : 'picture', id, t.title, 'btn-secondary btn-lg')}</div>`;
+    el('tkOver').innerHTML = `<div class="bar"><b>${esc(t.title)}</b><button type="button" class="tk-ib" data-tk="unview" aria-label="Close">${I('x')}</button></div><div class="mid${doc ? ' is-doc' : ''}">${media(t, id)}</div><div class="ft">${fullSize(t, id)}${thisBtn(a, doc ? 'doc' : 'picture', id, t.title, 'btn-secondary btn-lg')}</div>`;
+    el('tkOver').setAttribute('aria-label', t.title);
     history.pushState({ tk: 'see' }, '', location.href);
     layers();
-    fly(from, t, id, () => el('tkOver').querySelector('[data-stage]'));
     el('tkOver').querySelector('[data-tk="unview"]').focus({ preventScroll: true });
   }
+  // Where the open picture is, if it is all on screen: one zoomed far in would sweep across the page as it leaves.
+  const seenAt = () => { const r = el('tkOver').querySelector('[data-stage]')?.getBoundingClientRect(); return r && r.width <= innerWidth + 1 && r.height <= innerHeight + 1 ? r : null; };
+  const gone = () => { Zoom.end(); viewer = null; viewerFrom = null; el('tkOver').innerHTML = ''; if (mode !== 'closed') { stick = sc().scrollHeight - sc().scrollTop - sc().clientHeight < 2; jump(); } };
   let camefrom = false; // this page's own link brought you to #/see, so Back can use the history
   function unview() {
     if (!viewer) return;
-    const { t, id } = viewer, stage = el('tkOver').querySelector('[data-stage]')?.getBoundingClientRect(), back = viewerFrom;
-    viewer = null; viewerFrom = null;
-    el('tkOver').innerHTML = '';
+    const { t, id, first } = viewer, stage = seenAt(), onPage = x => x && SPOTS[x.on]?.(x);
+    const back = viewerFrom?.isConnected ? viewerFrom : onPage(first), to = !first || first.id === id ? back : onPage(t);
+    gone();
     layers();
-    if (stage && back?.isConnected) fly(stage, t, id, () => back.querySelector('img, video') || back);
+    if (stage && to?.querySelector('img, video')) fly(stage, t, id, () => to.querySelector('img, video'));
     (back?.isConnected ? back : mode !== 'closed' ? el('tkWho') : el('view'))?.focus({ preventScroll: true });
   }
-  const closeView = () => { if (history.state?.tk === 'see') history.back(); else unview(); };
+  const closeView = () => { if (!viewer || viewer.going) return; if (history.state?.tk === 'see') { viewer.going = true; history.back(); } else unview(); };
   // #/see/<project>/<file>: drawn once, so a refresh of the page never restarts a video.
   async function show(a, id, refreshing) {
     const box = el('view'), key = `${a}/${id}`, on = box.querySelector(':scope > .vw');
@@ -635,7 +955,7 @@ const Talk = (() => {
       t = findPicture(a, id);
     }
     const doc = ['doc', 'page'].includes(kindOf(id)), title = t?.title || pretty(id);
-    const head = `<header class="hf-head"><a class="back" href="#/p/${enc(a)}/overview" data-tk="back">${I('chevron-left')}<span>Back</span></a><h1>${esc(title)}</h1><span class="end">${t?.src ? fullSize(t) + thisBtn(a, doc ? 'doc' : 'picture', id, title) : ''}${button(a)}</span></header>`;
+    const head = `<header class="hf-head"><a class="back" href="#/p/${enc(a)}/overview" data-tk="back">${I('chevron-left')}<span>Back</span></a><h1>${esc(title)}</h1><span class="end">${t?.src ? fullSize(t, id) + thisBtn(a, doc ? 'doc' : 'picture', id, title) : ''}${button(a)}</span></header>`;
     box.innerHTML = `<div class="vw" data-see="${esc(key)}"${t?.src ? '' : ' data-none'}>${head}${t?.src ? `<div class="vw-stage">${media(t, id)}</div>` : '<div class="hf-body"><p class="p-empty"><b>This can’t be opened from here any more.</b><span>Go back and open it from where you first saw it.</span></p></div>'}</div>`;
   }
 
@@ -662,12 +982,11 @@ const Talk = (() => {
   // "Talk about this": puts it in the message you are writing to that project's lead.
   async function about(a, x, from) {
     if (!known(a)) return;
-    const rect = viewer ? el('tkOver').querySelector('[data-stage]')?.getBoundingClientRect() : boxOf(document.querySelector('#view .vw [data-stage]') || from);
+    const rect = viewer ? seenAt() : boxOf(document.querySelector('#view .vw [data-stage]') || from);
     const seeing = viewer;
     if (seeing) {
-      viewer = null; viewerFrom = null;
-      el('tkOver').innerHTML = '';
-      if (mode === 'closed') history.replaceState({ tk: 'talk' }, '', location.href); // the picture's place in the history becomes the talk's
+      gone();
+      if (mode === 'closed' && asScreen()) history.replaceState({ tk: 'talk' }, '', location.href); // the picture's place in the history becomes the talk's
       else history.back();
     }
     await open(a, { push: !seeing, focus: false });
@@ -763,7 +1082,20 @@ const Talk = (() => {
     again: b => again(b.dataset.id),
     edit: b => edit(b.dataset.id),
     about: b => openAbout(b.dataset.kind, b.dataset.id, b),
-    file: b => { const t = findPicture(cur, b.dataset.id); if (t?.src) look(cur, b.dataset.id, t, b); },
+    // Every picture and video of the message, so next and previous go through them; anything else opens beside.
+    file: b => {
+      const id = b.dataset.id, t = findPicture(cur, id), k = b.closest('.tk-m')?.dataset.k;
+      if (!t?.src) return;
+      if (!seen(id)) return look(cur, id, t, b);
+      const m = [...C().list, ...C().out].find(x => (x.clientId || x.id) === k);
+      const list = (m?.files || []).filter(isPic).map(f => ({ a: cur, id: f.name, ...findPicture(cur, f.name), on: 'chat' })), i = list.findIndex(x => x.id === id);
+      cover(i < 0 ? [{ a: cur, id, ...t, on: 'chat' }] : list, Math.max(0, i), b);
+    },
+    zoom: b => {
+      const key = b.closest('.vw')?.dataset.see || '', a = key.slice(0, key.indexOf('/')), id = key.slice(a.length + 1), t = findPicture(a, id), v = document.querySelector('#view video[data-stage]');
+      v?.pause();
+      if (t?.src) cover([{ a, id, ...t, on: 'stage' }], 0, b, v?.currentTime || 0);
+    },
     this: b => {
       const d = b.dataset, box = b.closest('dialog'), from = box?.querySelector('img, video')?.getBoundingClientRect();
       if (d.src) things.set(`${d.project}/${d.id}`, { src: d.src, title: d.label });
@@ -780,19 +1112,25 @@ const Talk = (() => {
     unview: () => closeView(),
     back: (b, e) => { if (camefrom) { e.preventDefault(); camefrom = false; history.back(); } },
   };
-  // A picture or recording shown anywhere on a page (an Inbox item, a thread in Messages): it opens in Atelier, where
-  // it can be talked about, instead of a new tab. Its address says what it belongs to. Ctrl or a middle click still
-  // opens a tab, and so does "Full size".
+  // A picture or recording shown anywhere on a page (an Inbox item, a thread in Messages): it opens over the window,
+  // with the others shown beside it a step away. Its address says what it belongs to; one that names nothing a lead
+  // knows (a gate's own pictures) opens the same, without "Talk about this". Ctrl or a middle click still does what the
+  // browser does with a link.
+  function linked(n) {
+    let u; try { u = new URL(n.href || n.getAttribute('href')); } catch { return null; }
+    const [, kind, , ...p] = u.pathname.split('/').map(decodeURIComponent), name = p.at(-1) || '', title = n.querySelector('.frame-cap b')?.textContent || pretty(name);
+    if (!seen(name)) return null;
+    const task = kind === 'evidence', a = task ? (state?.projects || []).find(x => (x.tasks || []).some(t => t.id === p[0]))?.alias : p[0], of = task ? p[0] : p[1];
+    return { ...(['ask', 'round', 'evidence'].includes(kind) && known(a) ? { a, id: `${of}/${name}` } : { a: '', id: p.join('/') }), src: u.href, title, on: 'page' };
+  }
   function pictureLink(e) {
     const a = e.target.closest?.('#view a.frame[target="_blank"]');
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return false;
-    let u; try { u = new URL(a.href); } catch { return false; }
-    const [, kind, , ...p] = u.pathname.split('/').map(decodeURIComponent), name = p.at(-1);
-    if (!['ask', 'round', 'evidence'].includes(kind) || !['picture', 'video'].includes(kindOf(name || ''))) return false;
-    const [alias, of] = kind === 'evidence' ? [(state?.projects || []).find(x => (x.tasks || []).some(t => t.id === p[0]))?.alias, p[0]] : [p[0], p[1]];
-    if (!known(alias)) return false;
+    const x = linked(a);
+    if (!x) return false;
     e.preventDefault();
-    look(alias, `${of}/${name}`, { src: a.href, title: a.querySelector('.frame-cap b')?.textContent || pretty(name) }, a);
+    const list = [...(a.closest('.frames')?.querySelectorAll('a.frame') || [])].map(linked).filter(Boolean), i = list.findIndex(y => y.src === x.src);
+    cover(i < 0 ? [x] : list, Math.max(0, i), a);
     return true;
   }
   const typing = () => /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement?.tagName || '');
@@ -884,13 +1222,9 @@ const Talk = (() => {
     grip.addEventListener('dblclick', () => { w = width(400); });
     grip.addEventListener('keydown', e => { const d = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (d) { e.preventDefault(); w = width(w + d); } });
 
-    // Pull an open picture down to close it.
-    let py = null;
-    const over = el('tkOver'), mid = () => over.querySelector('.mid');
-    over.addEventListener('pointerdown', e => { if (!e.target.closest('button, a, video, .is-doc')) py = e.clientY; });
-    over.addEventListener('pointermove', e => { if (py == null || !mid()) return; const d = Math.max(0, e.clientY - py); mid().style.transform = `translateY(${d}px) scale(${1 - Math.min(d, 300) / 1500})`; });
-    const drop = e => { if (py == null) return; const d = e.clientY - py; py = null; if (d > 90 && e.type === 'pointerup') closeView(); else if (mid()) mid().style.transform = ''; };
-    addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
+    Zoom.wire(el('tkOver'));
+    // While a picture is open every key is its own: the page behind has J, K, T, arrows and more of the same.
+    document.addEventListener('keydown', e => { if (Zoom.at() >= 0) { e.stopPropagation(); Zoom.key(e); } }, true);
 
     // Back on a phone closes the picture first, then the conversation; going on to a page and back finds it open.
     addEventListener('popstate', e => {
@@ -921,5 +1255,6 @@ const Talk = (() => {
     if (was && known(was.cur) && (!asScreen() || history.state?.tk === 'talk')) open(was.cur, { push: false, focus: false, as: was.mode === 'full' ? 'full' : 'panel' });
   }
 
-  return { start, resume, marks, open, button, about: thisBtn, show, holds: n => !!n?.closest?.('#tk') };
+  return { start, resume, marks, open, button, about: thisBtn, show, // An open picture counts too: the page must not reload itself for a new version under it.
+    holds: n => !!viewer || !!n?.closest?.('#tk') };
 })();

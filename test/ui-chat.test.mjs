@@ -1,7 +1,8 @@
 // Talking with a project's lead (dashboard/talk.js, C-49), as the page runs it: an answer that arrives while the owner
 // is typing never moves the box, its caret, the draft or (scrolled up) the thread; a message that didn't get through is
 // sent again under the same clientId, so it is never there twice; nothing the lead writes becomes markup; and a draft
-// belongs to its project and survives a reload. The page here is a small stand-in for a browser (no dependencies in
+// belongs to its project and survives a reload. Pictures and videos open over the window, zoom, and are left alone by
+// news (C-54). The page here is a small stand-in for a browser (no dependencies in
 // this repo) holding the real markup from index.html; the run in a real browser is in task e862's evidence.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -154,7 +155,7 @@ async function page(s, kept = new Map()) {
     place: () => 'app', byRecent: l => [...l], titleWords: t => t, hhmm: () => '10:00', vport: p => p, I: n => `<svg class="icon" data-icon="${n}"></svg>`,
     location: { protocol: 'http:', hostname: 'pc', hash: '#/p/app/overview', href: 'http://pc/' }, history: { state: null, pushState() {}, back() {} },
     sessionStorage: { getItem: k => kept.get(`tab:${k}`) || null, setItem: (k, v) => kept.set(`tab:${k}`, v) },
-    matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), addEventListener() {}, requestAnimationFrame() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), addEventListener() {}, requestAnimationFrame() {}, cancelAnimationFrame() {},
     MutationObserver: class { observe() {} }, crypto, URL, Promise, console, innerWidth: 1440, innerHeight: 900,
     setTimeout: (f, ms = 0) => { timers.set(++seq, { at: now + ms, f }); return seq; }, clearTimeout: id => timers.delete(id),
   };
@@ -163,9 +164,9 @@ async function page(s, kept = new Map()) {
   vm.runInContext(`${esc}\n${cap}\n${TALK}\nthis.Talk = Talk;`, ctx);
   ctx.Talk.start(); ctx.Talk.resume();
   await settle();
-  const fire = (n, type, more = {}) => { const e = { type, target: n, preventDefault() { e.stopped = true; }, ...more }; for (let p = n; p?.on; p = p.parentNode) (p.on[type] || []).forEach(f => f(e)); (doc.on[type] || []).forEach(f => f(e)); return e; };
+  const fire = (n, type, more = {}) => { const e = { type, target: n, preventDefault() { e.stopped = true; }, stopPropagation() {}, ...more }; for (let p = n; p?.on; p = p.parentNode) (p.on[type] || []).forEach(f => f(e)); (doc.on[type] || []).forEach(f => f(e)); return e; };
   return {
-    doc, $, ctx, toasts, box, say: $('tkSay'), settle,
+    doc, $, ctx, toasts, box, fire, say: $('tkSay'), settle,
     async pass(ms) { const end = now + ms; for (;;) { const next = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0]; if (!next) break; now = next[1].at; timers.delete(next[0]); next[1].f(); await settle(); } now = end; },
     async click(n) { assert.ok(n, 'the button is there'); fire(n, 'click'); await settle(); },
     type(words, caret = words.length) { const t = $('tkSay'); t.focus(); t.value = words; t.selectionStart = t.selectionEnd = caret; fire(t, 'input'); },
@@ -391,6 +392,146 @@ test('a decision opened before the page has it in the Inbox is fetched first, ne
   await p.pass(1500);
   assert.equal(p.ctx.location.hash, '#/inbox/ask%3Aapp%3AA-2', 'it opens as soon as the Inbox has it');
   assert.equal(card().textContent, 'Open in Inbox');
+});
+
+// ── Pictures and videos over the window (Zoom). The window here is 1440 by 900 ──
+const SHOTS = [['before-0a1b2c3d.png', 2560, 1440], ['after-0a1b2c3e.png', 2560, 1440], ['tall-0a1b2c3f.png', 1200, 2400], ['clip-0a1b2c40.mp4', 1280, 720]];
+async function gallery(captions = {}) {
+  const s = server();
+  s.say('app', { text: 'The shelf', files: SHOTS.map(([name]) => ({ name, url: `/view/ok/${name}`, caption: captions[name] || '' })) });
+  const p = await opened(s), over = p.$('tkOver'), steps = [];
+  p.doc.documentElement.dataset.motion = 'reduce'; // no travel between places: each is there at once
+  p.ctx.history = { state: null, pushState(x) { steps.push(x); }, back() {} };
+  const it = () => over.querySelectorAll('.zm-it').at(-1);
+  // The browser has read the file: its real size is known.
+  const arrive = () => { const n = it(), [, w, h] = SHOTS.find(([name]) => n.src.endsWith(name)); if (n.tagName === 'VIDEO') { Object.assign(n, { videoWidth: w, videoHeight: h, duration: 40, currentTime: n.currentTime || 0 }); p.fire(n, 'loadedmetadata'); } else { Object.assign(n, { naturalWidth: w, naturalHeight: h }); p.fire(n, 'load'); } };
+  const place = () => { const n = it(), [x, y, k] = n.style.transform.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number); return { x, y, w: parseFloat(n.style.width) * k, h: parseFloat(n.style.height) * k }; };
+  const touch = (type, id, x, y) => p.fire(over, type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y });
+  const thumb = i => p.$('tkThread').querySelectorAll('.tk-pic')[i];
+  return { s, p, over, it, arrive, place, touch, thumb, steps, key: (key, more) => p.fire(over, 'keydown', { key, ...more }), async show(i) { await p.click(thumb(i)); arrive(); } };
+}
+const close = (a, b, why, d = 0.01) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= d, `${why}: ${a} is not ${b}`));
+
+test('a picture in the conversation opens over the window from its original file, never in a tab, and Escape returns to it', async () => {
+  const g = await gallery();
+  g.p.type('Half a thought');
+  await g.show(0);
+  assert.equal(g.over.hidden, false);
+  assert.equal(g.it().src, 'http://pc:4999/view/ok/before-0a1b2c3d.png', 'the file itself, on its own origin');
+  close(Object.values(g.place()), [0, 45, 1440, 810], 'fitted in the middle');
+  assert.equal(g.p.ctx.location.hash, '#/p/app/overview', 'the page behind is the same one');
+  assert.equal(g.steps.length, 1, 'Back has something to close');
+  assert.equal(g.p.$('tk').inert, true);
+  assert.equal(g.over.querySelectorAll('a').length, 0, 'nothing here leads to another tab');
+  g.key('Escape');
+  assert.equal(g.over.hidden, true);
+  assert.equal(g.over.children.length, 0);
+  assert.equal(g.p.doc.activeElement, g.thumb(0), 'the focus is where it was');
+  assert.equal(g.p.say.value, 'Half a thought');
+});
+
+test('the wheel zooms around the pointer, up to four times real size, and the page never gets it', async () => {
+  const g = await gallery();
+  await g.show(0);
+  const at = [1040, 370], under = () => { const l = g.place(); return [(at[0] - l.x) / l.w, (at[1] - l.y) / l.h]; }, was = under();
+  for (let i = 0; i < 5; i++) assert.ok(g.p.fire(g.over, 'wheel', { deltaY: -100, deltaMode: 0, clientX: at[0], clientY: at[1] }).stopped, 'kept from the page');
+  assert.ok(g.place().w > 3000);
+  close(under(), was, 'the same detail is under the pointer', 1e-6);
+  assert.ok(g.p.fire(g.over, 'wheel', { deltaY: -5, deltaMode: 0, ctrlKey: true, clientX: at[0], clientY: at[1] }).stopped, 'a trackpad’s pinch too');
+  for (let i = 0; i < 20; i++) g.key('+');
+  close([g.place().w], [2560 * 4], 'four times');
+  // pulled as far as it goes, it still covers the place it had when it fitted
+  g.p.fire(g.over, 'pointerdown', { pointerId: 1, pointerType: 'mouse', clientX: 0, clientY: 0 });
+  g.p.fire(g.over, 'pointermove', { pointerId: 1, pointerType: 'mouse', clientX: 90000, clientY: 90000 });
+  g.p.fire(g.over, 'pointerup', { pointerId: 1, pointerType: 'mouse', clientX: 90000, clientY: 90000 });
+  close([g.place().x, g.place().y], [0, 45], 'it can’t be lost');
+  g.key('0');
+  close(Object.values(g.place()), [0, 45, 1440, 810], '0 fits it again');
+});
+
+test('two fingers zoom around what is between them; fitted, one finger down closes it and a small pull does not', async () => {
+  const g = await gallery();
+  await g.show(0);
+  const was = (l => [(700 - l.x) / l.w, (400 - l.y) / l.h])(g.place());
+  g.touch('pointerdown', 1, 650, 400); g.touch('pointerdown', 2, 750, 400);
+  g.touch('pointermove', 1, 500, 420); g.touch('pointermove', 2, 800, 420);
+  close([g.place().w], [1440 * 3], 'three times as far apart, three times as big', 0.5);
+  close((l => [(650 - l.x) / l.w, (420 - l.y) / l.h])(g.place()), was, 'the detail stays between the fingers', 1e-6);
+  g.touch('pointerup', 1, 500, 420); g.touch('pointerup', 2, 800, 420);
+  g.touch('pointerdown', 1, 600, 200); g.touch('pointermove', 1, 600, 500); g.touch('pointerup', 1, 600, 500);
+  assert.equal(g.over.hidden, false, 'zoomed in, a finger down moves it');
+  g.key('0');
+  g.touch('pointerdown', 1, 600, 200); g.touch('pointermove', 1, 600, 250); g.touch('pointerup', 1, 600, 250);
+  assert.equal(g.over.hidden, false);
+  g.touch('pointerdown', 1, 600, 200); g.touch('pointermove', 1, 600, 400); g.touch('pointerup', 1, 600, 400);
+  assert.equal(g.over.hidden, true);
+});
+
+test('next keeps the detail when the shape is the same, and starts fitted when it isn’t', async () => {
+  const g = await gallery();
+  await g.show(0);
+  g.p.fire(g.over, 'wheel', { deltaY: -300, deltaMode: 0, clientX: 1000, clientY: 300 });
+  const was = g.place();
+  g.key('ArrowRight');
+  assert.ok(g.over.querySelectorAll('.zm-it').length === 2, 'the one before stays until the next can be drawn');
+  g.arrive();
+  assert.match(g.it().src, /after/); assert.equal(g.over.querySelectorAll('.zm-it').length, 1);
+  close(Object.values(g.place()), Object.values(was), 'the same detail in the same place');
+  g.key('ArrowRight'); g.arrive();
+  close(Object.values(g.place()), [495, 0, 450, 900], 'a tall one fits');
+});
+
+test('a message or a refresh while it is open changes nothing: the same picture, zoom, video and place in the thread', async () => {
+  const g = await gallery();
+  const calls = [];
+  Element_.prototype.play = function () { calls.push('play'); this.paused = false; return Promise.resolve(); };
+  Element_.prototype.pause = function () { calls.push('pause'); this.paused = true; };
+  try {
+    await g.show(3);
+    const v = g.it();
+    assert.equal(v.tagName, 'VIDEO'); assert.equal(v.hasAttribute('controls'), false, 'our own controls, not the browser’s');
+    v.currentTime = 12;
+    g.p.fire(g.over, 'wheel', { deltaY: -200, deltaMode: 0, clientX: 900, clientY: 300 });
+    const how = v.style.transform, y = g.p.box.scrollTop, src = v.src;
+    for (let i = 0; i < 6; i++) g.s.say('app', { text: `News ${i}` });
+    await g.p.pass(4000);
+    assert.match(g.p.words(), /News 5/, 'the thread has it');
+    assert.equal(g.it(), v); assert.equal(v.isConnected, true);
+    assert.deepEqual([v.style.transform, v.src, v.currentTime], [how, src, 12]);
+    assert.deepEqual(calls, ['play'], 'played once, never stopped or started again');
+    assert.equal(g.p.box.scrollTop, y, 'the conversation behind did not follow the news');
+    assert.equal(g.p.ctx.Talk.holds(null), true, 'and the page won’t reload itself for a new version');
+    g.key(' ');
+    assert.equal(calls.at(-1), 'pause');
+    g.key(' '); g.key('Escape');
+    assert.equal(calls.at(-1), 'pause', 'closed, it is no longer heard');
+    assert.equal(g.p.$('tkJump').textContent, '6 new', 'what came meanwhile is one press away');
+  } finally { delete Element_.prototype.play; delete Element_.prototype.pause; }
+});
+
+test('a picture’s name never becomes markup when it is open', async () => {
+  const bad = '"><img src="x" onerror="alert(1)">', g = await gallery({ 'before-0a1b2c3d.png': bad });
+  await g.show(0);
+  assert.equal(g.over.querySelectorAll('img').length, 1);
+  assert.equal(g.it().getAttribute('alt'), bad);
+  assert.equal(g.over.getAttribute('aria-label'), bad);
+});
+
+test('an Inbox item’s pictures open the same way, a gate’s too, and its pages keep their tab', async () => {
+  const s = server(), p = await opened(s);
+  const link = (path, cap) => `<a href="http://pc:4999${path}" target="_blank" class="frame"><span class="frame-cap"><b>${cap}</b></span></a>`;
+  p.$('view').innerHTML = `<div class="frames">${link('/ask/sig/app/A-1/one.png', 'One')}${link('/view/sig/app/design/screens/two.png', 'Two')}${link('/view/sig/app/design/index.html', 'All')}</div>`;
+  const [one, two, all] = p.$('view').querySelectorAll('a'), over = p.$('tkOver'), press = n => p.fire(n, 'click', { button: 0 });
+  assert.ok(press(one).stopped, 'no tab');
+  assert.equal(over.hidden, false);
+  assert.equal(over.querySelector('[data-zm="talk"]').hidden, false);
+  p.fire(over, 'keydown', { key: 'ArrowRight' });
+  assert.equal(over.querySelectorAll('.zm-it').at(-1).src, two.getAttribute('href'), 'the two of them, a step apart');
+  p.fire(over, 'keydown', { key: 'Escape' });
+  assert.ok(press(two).stopped);
+  assert.equal(over.querySelector('[data-zm="talk"]').hidden, true, 'the lead can’t be pointed at a gate’s file by name');
+  p.fire(over, 'keydown', { key: 'Escape' });
+  assert.ok(!press(all).stopped, 'a page is not a picture');
 });
 
 test('the page loads the talk before app.js, and writing in it does not stop the page’s own news', () => {
