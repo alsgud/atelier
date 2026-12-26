@@ -8,15 +8,15 @@ const Montage = {
   CAP: { 0: 23, 1: 15.5, 2: 13.5 }, SMALL: { 0: 17, 1: 13, 2: 12.5 }, // letters stop growing here, so coming closer makes room instead of posters
   cap(V, o) { return (V.phone ? this.SMALL : this.CAP)[o.t]; },
   /* How large a thing is drawn: with the map, until its letters are large enough. */
-  scale(V, o) {
-    const k = V.cam.k; if (o.kind === 'pic') { const long = Math.max(o.w, o.h); return Math.max(k, o.f1 > 0.01 ? (V.phone ? 92 : 132) * o.f1 / long : 0); }
-    const base = Math.max(Math.min(k, this.cap(V, o) / o.f), !o.t && k * o.f > READ * 0.84 ? READ / o.f : 0); return base + (Math.max(base, (V.phone ? 12 : 13.5) / o.f) - base) * o.f1;
+  scale(V, o, lift = o.f1) { // lift: how far it is brought up to be read while you point at it
+    const k = V.cam.k; if (o.kind === 'pic') { const long = Math.max(o.w, o.h); return Math.max(k, lift > 0.01 ? (V.phone ? 92 : 132) * lift / long : 0); }
+    const base = Math.max(Math.min(k, this.cap(V, o) / o.f), !o.t && k * o.f > READ * 0.84 ? READ / o.f : 0); return base + (Math.max(base, (V.phone ? 12 : 13.5) / o.f) - base) * lift;
   },
   shows(V, o) { // before anyone points or searches
     if (o.t === 2 || (o.t === 1 && V.pick?.id !== o.sub && V.cam.k < V.near)) return false; if (o.kind === 'pic' && !o.t && V.cam.k * o.home.f < (V.phone ? 8 : 12)) return false; const k = V.cam.k, away = V.pick && V.pick.id !== o.sub, tiny = o.kind === 'pic' ? Math.max(o.w, o.h) * k < (o.t ? 46 : 26) : Math.min(o.f * k, this.cap(V, o)) * (o.t === 1 && V.pick ? 1.24 : o.t ? 1 : 1.19) < READ;
     return !tiny && !(away && o.t);
   },
-  half(V, o) { const s = this.scale(V, o); return [(o.w * s) / 2, (o.h * s) / 2]; }, // on the screen
+  half(V, o, lift) { const s = this.scale(V, o, lift); return [(o.w * s) / 2, (o.h * s) / 2]; }, // on the screen
   stroke(p, x1, y1, x2, y2, r, w = 1.4) { const d = Math.hypot(x2 - x1, y2 - y1), j = () => (r() - 0.5) * w * Math.min(3, 1 + d / 90); for (let i = 0; i < 2; i++) { p.moveTo(x1 + j(), y1 + j()); p.bezierCurveTo(x1 + (x2 - x1) * 0.35 + j() * 1.6, y1 + (y2 - y1) * 0.35 + j() * 1.6, x1 + (x2 - x1) * 0.7 + j() * 1.6, y1 + (y2 - y1) * 0.7 + j() * 1.6, x2 + j(), y2 + j()); } },
   /* The outline of a thing, in units of its own letters, so it is the same shape at every size. */
   shape(o) {
@@ -44,7 +44,7 @@ const Montage = {
     for (; px > 9; px -= 0.5) { g.font = `${px}px ${font}`; rows = ['']; for (const word of text.split(' ')) { const next = rows.at(-1) ? rows.at(-1) + ' ' + word : word; if (g.measureText(next).width > w * 20 && rows.at(-1)) rows.push(word); else rows[rows.length - 1] = next; } if (rows.length * px * 1.26 <= h * 20 + 4 && rows.every((x) => g.measureText(x).width <= w * 20 + 1)) break; }
     return (o.wrap = { font, px: px / 20, rows });
   },
-  write(g, o, s, text, font, color, w, h, x = 0, y = 0, center) { const f = o.f * s, t = this.lines(g, o, text, font, w, h), px = t.px * f, lead = px * 1.26; g.font = `${px}px ${font}`; g.fillStyle = color; g.textAlign = center ? 'center' : 'left'; g.textBaseline = 'middle'; t.rows.forEach((r, i) => g.fillText(r, center ? x * f : (x - w / 2) * f, y * f + (i - (t.rows.length - 1) / 2) * lead)); },
+  write(g, o, s, text, font, color, w, h, x = 0, y = 0, center) { const f = o.f * s, t = this.lines(g, o, text, font, w, h), px = Math.max(t.px * f, Math.min(f, 10.2)), lead = px * 1.26; g.font = `${px}px ${font}`; g.fillStyle = color; g.textAlign = center ? 'center' : 'left'; g.textBaseline = 'middle'; t.rows.forEach((r, i) => g.fillText(r, center ? x * f : (x - w / 2) * f, y * f + (i - (t.rows.length - 1) / 2) * lead)); },
 
   draw(g, V, P) {
     const C = V.col, d = V.dpr, { x, y, k } = V.cam; g.lineCap = g.lineJoin = 'round';
@@ -81,10 +81,10 @@ const Montage = {
   /* A subject's name, always there, and one quiet line under it: who is at work, what finished today, how much more there is. */
   name(g, V, s) {
     const C = V.col, k = V.cam.k, px = clamp(s.f * k, V.phone ? 13 : 16, V.phone ? 27 : 40) * (1 + s.l * 0.03), rows = s.n.rows, [x, y] = V.toScreen(s.x, s.y); s.nameK = px / (s.f * k); s.hit = null; if (x < -300 || x > V.w + 300 || y < -200 || y > V.h + 200) return; this.count.things++;
-    const lh = px * 1.08, plain = px / (1 + s.l * 0.03), sub = V.phone ? 12 : 13, note = this.fits(g, V, s, k * s.w + 2), h = rows.length * lh + (note.length ? sub + 5 : 0); let y0 = y - h / 2 + lh / 2; g.globalAlpha = 0.35 + 0.65 * s.a; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `500 ${px}px ${C.serif}`; g.fillStyle = C.chalk; const w = Math.max(...rows.map((r) => g.measureText(r).width)); for (const r of rows) { g.fillText(r, x, y0); y0 += lh; }
+    const lh = px * 1.08, plain = px / (1 + s.l * 0.03), sub = V.phone ? 12 : 13, note = this.fits(g, V, s, k * s.w + 2), h = rows.length * lh + sub + 5; let y0 = y - h / 2 + lh / 2; g.globalAlpha = 0.35 + 0.65 * s.a; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `500 ${px}px ${C.serif}`; g.fillStyle = C.chalk; const w = Math.max(...rows.map((r) => g.measureText(r).width)); for (const r of rows) { g.fillText(r, x, y0); y0 += lh; }
     g.font = `500 ${sub}px ${C.sans}`; const gap = 9, parts = note.map(([kind, text]) => [kind, text, (text ? g.measureText(text).width : 0) + (kind === 'more' ? 0 : 15)]), W = parts.reduce((q, p) => q + p[2] + gap, -gap); let x0 = x - W / 2; const yy = y0 - lh / 2 + sub / 2 + 5; g.textAlign = 'left';
     for (const [kind, text, wide] of parts) { if (kind === 'more') g.fillStyle = C.chalk2; else if (kind === 'done') { this.tick(g, C, x0 + 5, yy, 0.5); g.fillStyle = C.chalk2; } else { const c = kind === 'stuck' ? C.needs : C.active; this.window(g, x0 + 5, yy, 13, c); g.fillStyle = c; } if (text) g.fillText(text, x0 + (kind === 'more' ? 0 : 15), yy + 0.5); x0 += wide + gap; }
-    s.half = [Math.max((w * plain) / px, W) / 2, (rows.length * plain * 1.08 + (note.length ? sub + 5 : 0)) / 2];
+    s.half = [Math.max((w * plain) / px, W) / 2, (rows.length * plain * 1.08 + sub + 5) / 2];
     if (s === V.sel) { g.strokeStyle = C.ring; g.lineWidth = 2.5; g.strokeRect(x - Math.max(w, W) / 2 - 8, y - h / 2 - 5, Math.max(w, W) + 16, h + 10); }
     s.hit = [x - Math.max(w, W) / 2 - 6, y - h / 2 - 4, x + Math.max(w, W) / 2 + 6, y + h / 2 + 4]; g.globalAlpha = 1;
   },

@@ -59,7 +59,7 @@ const Story = {
     const o = s.o, sel = o === V.sel && !s.self, li = el('li', `at${s.hot ? ' ' + s.hot : ''}${s.self ? ' self' : ''}`), b = el('button', 'step'), body = el('span', 'body'), kick = el('small', '', s.what); if (s.done && V.fresh(o)) kick.append(svg('<path d="m5 13 4 4L19 7"/>'));
     const name = o.kind === 'said' ? `“${clip(o.n.words, 90)}”` : o.kind === 'rule' && o.n.plain ? o.n.plain : o.n.name; body.append(kick, el('span', o.kind === 'said' ? 'hand' : 'txt', name)); if (s.why) body.append(el('em', '', s.why)); const r = replaced(o); if (r && !s.self) body.append(el('em', '', `Later ${r[1]} by: ${r[0].n.name}`));
     b.append(s.hot ? windowMark() : svg(ICON[o.kind]), body); if (o.kind === 'pic') b.append(Object.assign(new Image(), { src: src(o), alt: '' })); b.dataset.id = o.id; b.dataset.i = i; b.setAttribute('aria-expanded', sel); b.setAttribute('aria-label', `${s.live ? 'Now' : longDay(s.t)}. ${s.what}. ${name}`); li.append(b); if (sel) { li.classList.add('sel'); li.append(this.more(o)); }
-    b.onpointerenter = (e) => e.pointerType === 'mouse' && this.point(o); b.onpointerleave = (e) => e.pointerType === 'mouse' && this.point(null); b.onfocus = () => b.matches(':focus-visible') && this.point(o); b.onclick = () => { if (s.self) return open(o); if (V.sel === o) return open(o); this.go(o); };
+    b.onpointerenter = (e) => e.pointerType === 'mouse' && this.point(o); b.onpointerleave = (e) => e.pointerType === 'mouse' && this.point(null); b.onfocus = () => { if (!b.matches(':focus-visible')) return; this.quiet = performance.now() + 500; this.point(o); }; b.onclick = () => { if (s.self) return open(o); if (V.sel === o) return open(o); this.go(o); };
     return li;
   },
   /* The step you chose, opened where it is: its picture, every word of it, and where to go from here. */
@@ -71,14 +71,14 @@ const Story = {
   back() { const b = this.now.back; this.show(b); b.back = null; this.draw(); V.sel ? this.go(V.sel) : 0; light(); },
   /* Go to the step of this thing: unfold it if it was folded, and choose it there and on the map. */
   go(o, scroll = 1) {
-    const st = this.now; if (!st) return; const i = st.steps.findIndex((s) => s.o === o && !s.self); V.sel = o; if (i >= 0 && !st.steps[i].main && !st.all) st.open.add(i); const ol = $('ol'), y = ol.scrollTop; this.draw(); ol.scrollTop = y; this.at = o; light(); keep(o);
+    const st = this.now; if (!st) return; const i = st.steps.findIndex((s) => s.o === o && !s.self); V.sel = o; if (i >= 0 && !st.steps[i].main && !st.all) st.open.add(i); const ol = $('#story ol'), y = ol.scrollTop, held = $('#story').contains(document.activeElement); this.draw(); ol.scrollTop = y; this.at = o; light(); keep(o); if (held) ($(`[data-i="${i}"]`, ol) || $('h2', $('#story'))).focus({ preventScroll: true });
     const li = $(`[data-i="${i}"]`, ol)?.parentNode; if (li && scroll) { const top = li.offsetTop - ol.offsetTop - (V.phone ? 34 : 80); this.quiet = performance.now() + 700; ol.scrollTo({ top, behavior: calm() ? 'auto' : 'smooth' }); } if (i >= 0) say(`${st.steps[i].what}: ${o.n.name}`);
   },
   point(o) { if (this.at === o) return; this.at = o; hover = o; light(); if (o) keep(o); },
   /* The other way round: something on the map is pointed at, so its step shows it. */
   mark(o) { for (const b of $$('#story .lit')) b.classList.remove('lit'); if (o && this.now) for (const b of $$('#story .step')) if (b.dataset.id === o.id) b.parentNode.classList.add('lit'); },
   /* On a phone there is no pointing: the step that passes the top of the list is the one that lights up. */
-  passing() { if (!V.phone || !this.now || performance.now() < (this.quiet || 0)) return; const ol = $('#story ol'), line = ol.getBoundingClientRect().top + 60, b = $$('.step', ol).find((x) => x.getBoundingClientRect().bottom > line); if (b && ol.scrollTop > 4) { const o = P.by[b.dataset.id]; if (o !== this.at) { if (V.sel && V.sel !== o) { V.sel = null; const s = $('li.sel', ol); if (s) { const gone = s.offsetTop < b.parentNode.offsetTop ? $('.more-in', s)?.offsetHeight || 0 : 0; $('.more-in', s)?.remove(); s.classList.remove('sel'); if (gone) ol.scrollTop -= gone; } } this.point(o); this.mark(o); } } },
+  passing() { if (!V.phone || !this.now || performance.now() < (this.quiet || 0)) return; const ol = $('#story ol'), line = ol.getBoundingClientRect().top + 60, b = $$('.step', ol).find((x) => x.parentNode.getBoundingClientRect().bottom > line); if (b && ol.scrollTop > 4) { const o = P.by[b.dataset.id]; if (o !== this.at) { if (V.sel && V.sel !== o) { V.sel = null; const s = $('li.sel', ol); if (s) { const gone = s.offsetTop < b.parentNode.offsetTop ? $('.more-in', s)?.offsetHeight || 0 : 0; $('.more-in', s)?.remove(); s.classList.remove('sel'); if (gone) ol.scrollTop -= gone; } } this.point(o); this.mark(o); } } },
 };
 const longDay = (t) => { const d = day(t, P.now), w = new Date(t).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); return d === 'today' || d === 'yesterday' ? d[0].toUpperCase() + d.slice(1) : w; };
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 3).replace(/[\s.,…]+\S*$/, '') + '…' : s);

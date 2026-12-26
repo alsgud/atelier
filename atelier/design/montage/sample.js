@@ -12,17 +12,18 @@ const field = (y) => p(`M0 ${y}Q180 ${y - 40} 400 ${y}V400H0Z`, '#6f8f4e') + [0,
 
 /* ── Short ways to write a thing and a link ── */
 const part = (id, name, line) => ({ id, kind: 'part', name, line, sub: id, main: 1 });
-const idea = (id, sub, name, h, words = name) => ({ id, kind: 'idea', name, words, sub, t: t(Math.abs(h)), open: h < 0 ? 0 : 1, tasks: h < 0 ? 2 : 0 });
+const idea = (id, sub, name, h, words = name) => ({ id, kind: 'idea', name, words, sub, t: t(Math.abs(h)), asked: t(Math.abs(h) + (h < 0 ? 70 : 0)), status: h < 0 ? 'approved' : 'open', open: h < 0 ? 0 : 1, tasks: h < 0 ? 2 : 0 });
 const rule = (id, sub, name, h, line, said) => ({ id, kind: 'rule', name, words: said || line, line, sub, t: t(h), ...(said ? { said: 1 } : {}) });
 const said = (id, sub, words, h) => ({ id, kind: 'said', name: words, words, said: 1, sub, t: t(h) });
 const doc = (id, sub, name, h, line) => ({ id, kind: 'doc', name, line, sub, t: t(h) });
 const pic = (id, sub, name, h, drawn, big = 0) => ({ id, kind: 'pic', name, sub, t: t(h), pic: 1, big, drawn });
 const task = (id, sub, role, name, ...life) => { const s = life.map(([h, k]) => [t(h), k]); return { id, kind: 'task', name, words: name, role, sub, t: s.at(-1)[0], state: s.at(-1)[1], life: s }; };
-const piece = (id, sub, name, line) => ({ id, kind: 'piece', name, line, sub });
 const link = (a, b, why, n = 1, unsure = false) => ({ a, b, why, n, ...(unsure ? { unsure } : {}) });
-const pack = (name, nodes, links, left = '') => {
-  const on = { idea: 'this idea is about it', rule: 'this decision is about it', said: 'you said this about it', doc: 'this paper is about it', pic: 'a picture of it', task: 'this work was done here', piece: 'a piece of it' };
-  const map = { name, now, looked: now, left, nodes, links: [...nodes.filter((n) => !n.main).map((n) => link(n.id, n.sub, on[n.kind])), ...links], art: {}, sizes: {} };
+/* keys: the keyword each thing carries on the map, two to four words. Your own words only ever as you wrote them. */
+const pack = (name, nodes, links, inside, keys, top, left = '') => {
+  const on = { idea: 'this idea is about it', rule: 'this decision is about it', said: 'you said this about it', doc: 'this paper is about it', pic: 'a picture of it', task: 'this work was done here' };
+  for (const n of nodes) { if (n.main) n.pieces = inside[n.id] || []; else n.key = keys[n.id] || n.name; if (n.kind === 'rule') n.plain = n.line; }
+  const map = { name, now, left, top, nodes, links: [...nodes.filter((n) => !n.main).map((n) => link(n.id, n.sub, on[n.kind])), ...links], art: {}, sizes: {} };
   for (const n of nodes) if (n.drawn) { [map.art[n.id], map.sizes[n.id]] = n.drawn; delete n.drawn; } return map;
 };
 
@@ -35,11 +36,15 @@ const greengate = pack('Greengate', [
   pic('p1', 'box', 'The first box', 200, art(420, 320, '#e7dcc6', crate(80, 170, 260), c(140, 160, 34, '#b8433c'), c(196, 150, 40, '#8aa55a'), carrot(268, 100, 0.95), carrot(300, 108, 0.8)), 1), pic('p2', 'box', 'The box, wrapped like a present', 21, art(420, 460, '#26463c', crate(70, 230, 280), carrot(150, 160, 1.1), c(220, 214, 44, '#8aa55a'), carrot(280, 168, 1), l('M210 226V322M70 274H350', '#e4d6b4', 14), l('M210 228C150 180 170 240 210 228C270 180 250 244 210 228', '#e4d6b4', 9)), 3),
   pic('p3', 'fields', 'The north field, this morning', 6, art(560, 340, '#f0c98e', c(430, 96, 40, '#fbe7b4'), field(190).replaceAll('400', '560')), 2), pic('p4', 'shop', 'One big green button', 60, art(320, 460, '#f4f1ea', b(26, 34, 268, 150, '#d9e3c6', 10), carrot(120, 76, 0.9), carrot(200, 80, 0.8), b(26, 214, 190, 16, '#4b5548'), b(26, 244, 240, 10, '#a9b09f'), b(26, 352, 268, 70, '#3f7d4a', 35)), 1), pic('p5', 'van', 'The round on a Friday', 44, art(480, 320, '#dfe6e4', l('M30 270C120 250 90 120 200 140S300 260 450 60', '#8aa39c', 16), c(200, 140, 13, '#b8433c'), c(330, 200, 13, '#b8433c'), c(450, 60, 13, '#3f7d4a')), 1), pic('p6', 'box', 'The ugly carrot', 49, art(300, 340, '#d8c7a4', carrot(130, 110, 2.1), carrot(178, 120, 1.7))),
   task('aa11', 'shop', 'frontend', 'Swapping one vegetable in the basket', [25, 'next'], [22, 'working']), task('bb22', 'people', 'backend', 'Keeping nuts away from two families', [20, 'next'], [16, 'working'], [5, 'stuck']), task('cc33', 'box', 'designer', 'The box as a present', [30, 'working'], [23, 'review'], [21, 'done']), task('dd44', 'van', 'builder', 'Vans go round closed roads', [24, 'next'], [15, 'working'], [4, 'done']), task('ee55', 'fields', 'researcher', 'Which weather guess is best?', [14, 'working'], [9, 'review'], [8, 'done']), task('ff66', 'box', 'builder', 'Fewer half-empty boxes', [3, 'next']), task('gg77', 'shop', 'designer', 'Photos with real mud', [60, 'working'], [40, 'done']),
-  piece('s1', 'shop', 'Basket', 'Holds the box you are choosing'), piece('s2', 'shop', 'Your account', 'Your address and your box'), piece('s3', 'box', 'Weights', 'Makes every box weigh the same'), piece('s4', 'fields', 'Weather', 'Rain and sun for each field'), piece('s5', 'van', 'The map', 'Roads, from open maps'), piece('s6', 'people', 'Allergies', 'What each family can’t eat'),
 ], [
   link('shop', 'box', 'tells it which size was chosen', 9), link('fields', 'box', 'says what is ripe', 7), link('box', 'van', 'says when a box is ready', 6), link('people', 'box', 'says what must stay out', 8), link('people', 'van', 'gives it the addresses', 3), link('van', 'people', 'may tell them when it is late', 1, true),
-  link('aa11', 'w1', 'this work is for this idea', 3), link('bb22', 'w2', 'this work is for this idea', 3), link('cc33', 'q1', 'this work follows your words', 2), link('dd44', 'w3', 'this work is for this idea', 2), link('gg77', 'G-6', 'this work mentions this decision', 2), link('gg77', 'p3', 'this work made it', 1), link('cc33', 'p2', 'this work made it', 3), link('p2', 'q1', 'made after you said this', 3), link('p1', 'p2', 'grew into this', 3), link('p6', 'G-1', 'made after you said this', 2), link('p4', 'G-2', 'made after this decision', 2), link('p3', 'q2', 'made after you said this', 2), link('p3', 'w5', 'made for this idea', 2), link('p5', 'q3', 'made after you said this', 2), link('p5', 'G-3', 'made after this decision', 1), link('d1', 'G-4', 'this paper names this decision', 1), link('ee55', 'd1', 'this work made it', 1), link('s6', 'G-5', 'this decision is about it', 1),
-], 'One decision about prices is left off this map');
+  link('aa11', 'w1', 'this work is for this idea', 3), link('bb22', 'w2', 'this work is for this idea', 3), link('cc33', 'q1', 'this work follows your words', 2), link('dd44', 'w3', 'this work is for this idea', 2), link('gg77', 'G-6', 'this work mentions this decision', 2), link('gg77', 'p3', 'this work made it', 1), link('cc33', 'p2', 'this work made it', 3), link('p2', 'q1', 'made after you said this', 3), link('p1', 'p2', 'grew into this', 3), link('p6', 'G-1', 'made after you said this', 2), link('p4', 'G-2', 'made after this decision', 2), link('p3', 'q2', 'made after you said this', 2), link('p3', 'w5', 'made for this idea', 2), link('p5', 'q3', 'made after you said this', 2), link('p5', 'G-3', 'made after this decision', 1), link('d1', 'G-4', 'this paper names this decision', 1), link('ee55', 'd1', 'this work made it', 1),
+], { shop: ['Basket', 'Your account'], box: ['Weights'], fields: ['Weather'], van: ['The map'], people: ['Allergies'] }, {
+  w1: 'Swap one vegetable', w2: 'No allergy mistakes', w3: 'Van never waits', w4: 'A recipe card', w5: 'Show the field',
+  'G-1': 'Ugly carrots welcome', 'G-2': 'One green button', 'G-3': 'Tuesdays and Fridays', 'G-4': 'Admit a wrong guess', 'G-5': 'Ask once', 'G-6': 'Real mud',
+  q1: 'like a present', q2: 'this morning', q3: 'mine came at 6', d1: 'The weekly guess', d2: 'How the shop looks', d3: 'When a road closes',
+  aa11: 'Swapping one vegetable', bb22: 'Keeping nuts away', cc33: 'The present box', dd44: 'Round closed roads', ee55: 'Best weather guess', ff66: 'Fewer empty boxes', gg77: 'Photos with mud',
+}, ['w1', 'q1', 'G-1', 'w2', 'w3', 'w5'], 'One decision about prices is left off this map');
 
 const birdsong = pack('Birdsong', [
   part('hear', 'Hearing a song', 'Cleans the sound and finds the song in it'), part('name', 'Naming the bird', 'Matches the song to a bird'), part('book', 'Your bird book', 'Every bird you have met'),
@@ -47,9 +52,10 @@ const birdsong = pack('Birdsong', [
   rule('B-1', 'hear', 'No sound ever leaves the phone', 200, 'Listening happens on the phone itself.'), rule('B-2', 'book', 'Drawn, not photographed', 90, 'Every bird is a drawing.', 'photos feel like homework, draw them'), said('b4', 'name', 'it said robin, it was clearly a wren', 30), doc('b5', 'name', 'Birds that sound alike', 100, 'Twelve pairs people mix up.'),
   pic('b6', 'book', 'The robin’s page', 24, art(400, 500, '#ece6d8', bird(190, 230, 1.7, '#7d6a55', '#c9643a'), b(110, 420, 180, 14, '#4c4438'), b(140, 446, 120, 8, '#a89c86')), 3), pic('b7', 'book', 'The wren’s page', 20, art(400, 500, '#26343b', bird(200, 230, 1.35, '#a07a50', '#d9c09a'), b(130, 420, 140, 14, '#dfe6e4')), 1), pic('b8', 'hear', 'A song, seen', 60, art(520, 220, '#10181d', l(`M20 110${Array.from({ length: 40 }, (_, i) => `L${32 + i * 12} ${110 + Math.sin(i * 1.7) * (14 + 60 * Math.exp(-(((i - 20) / 9) ** 2)))}`).join('')}`, '#8fc7b0', 4)), 1),
   task('hh11', 'hear', 'builder', 'Hearing a song through wind', [9, 'next'], [2, 'working']), task('ii22', 'name', 'ml', 'Two birds that sound the same', [26, 'working'], [12, 'done']), task('jj33', 'book', 'designer', 'The first two pages', [28, 'working'], [20, 'done']),
-  piece('b9', 'hear', 'Wind and noise', 'Takes the wind out'),
 ], [
   link('hear', 'name', 'passes on the clean song', 5), link('name', 'book', 'turns to the right page', 4), link('hh11', 'b3', 'this work is for this idea', 3), link('ii22', 'b4', 'this work follows your words', 2), link('ii22', 'b5', 'this work follows this paper', 1), link('b6', 'b2', 'made for this idea', 3), link('b7', 'b6', 'the same look, for another bird', 2), link('b6', 'B-2', 'made after you said this', 2), link('jj33', 'b6', 'this work made it', 2), link('b1', 'b4', 'came from these words', 2),
-]);
+], { hear: ['Wind and noise'] }, {
+  b1: 'Say when unsure', b2: 'A page to frame', b3: 'Works in the wind', 'B-1': 'Never leaves the phone', 'B-2': 'Drawn, not photographed', b4: 'clearly a wren', b5: 'Birds that sound alike', hh11: 'Through the wind', ii22: 'Two alike', jj33: 'First two pages',
+}, ['b3', 'b1', 'b2', 'B-2']);
 
 export default [greengate, birdsong];

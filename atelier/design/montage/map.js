@@ -42,7 +42,7 @@ V.toScreen = (x, y) => [(x - V.cam.x) * V.cam.k + V.w / 2, (y - V.cam.y) * V.cam
    does, so on a small screen what stands beside one is pushed clear of it, by exactly as much as it would touch. */
 V.spot = (o) => {
   const [x, y] = V.toScreen(o.x, o.y), n = o.t === 0 && o.home?.half; let dy = o.dy || 0;
-  if (n) { const [hw, hh] = Montage.half(V, o), [nx, ny] = V.toScreen(o.home.x, o.home.y), over = clamp((hw + n[0] - Math.abs(x - nx)) / 12, 0, 1); dy += Math.sign(y - ny) * clamp(hh + n[1] + (o.kind === 'pic' && y < ny ? 5 : 2) - Math.abs(y - ny), 0, 16) * over; }
+  if (n) { const [hw, hh] = Montage.half(V, o, 0), [nx, ny] = V.toScreen(o.home.x, o.home.y), over = clamp((hw + n[0] - Math.abs(x - nx)) / 12, 0, 1); dy += Math.sign(y - ny) * clamp(hh + n[1] + (o.kind === 'pic' && y < ny ? 5 : 2) - Math.abs(y - ny), 0, 16) * over; }
   return [x + (o.dx || 0), y + dy];
 };
 V.toMap = (x, y) => [(x - V.w / 2) / V.cam.k + V.cam.x, (y - V.h / 2) / V.cam.k + V.cam.y];
@@ -50,7 +50,7 @@ V.step = (ms) => (calm() ? 1 : 1 - Math.exp(-V.dt / ms));
 V.stateOf = (o) => o.state;
 V.fresh = (o) => (o.state ? o.state === 'done' && P.now - o.n.t < 24 * HOUR : o.kind === 'idea' && !o.n.open && o.n.status !== 'moved' && o.n.status !== 'dropped' && P.now - o.n.t < 24 * HOUR);
 /* The quiet line under a subject: who is at work, what finished in the last day, and how much is held back. */
-V.note = (s, small) => { const mine = s.mine, live = mine.filter((o) => ['working', 'review'].includes(o.state)), stuck = mine.filter((o) => o.state === 'stuck'), done = mine.filter((o) => o.state && V.fresh(o)).length, more = mine.filter((o) => !o.want).length, out = []; if (stuck.length) out.push(['stuck', small ? '' : stuck.length > 1 ? `${stuck.length} stuck` : 'Stuck']); if (live.length) out.push(['work', small ? (live.length > 1 ? `${live.length}` : '') : live.length > 1 ? `${live.length} working` : ROLE[live[0].n.role] || 'Agent']); if (done) out.push(['done', `${done}${small ? '' : ' today'}`]); if (more) out.push(['more', `${more} more`]); return out; };
+V.note = (s, small) => { const mine = s.mine, live = mine.filter((o) => ['working', 'review'].includes(o.state)), stuck = mine.filter((o) => o.state === 'stuck'), done = mine.filter((o) => o.state && V.fresh(o)).length, more = mine.filter((o) => !o.out).length, out = []; if (stuck.length) out.push(['stuck', small ? '' : stuck.length > 1 ? `${stuck.length} stuck` : 'Stuck']); if (live.length) out.push(['work', small ? (live.length > 1 ? `${live.length}` : '') : live.length > 1 ? `${live.length} working` : ROLE[live[0].n.role] || 'Agent']); if (done) out.push(['done', `${done}${small ? '' : ' today'}`]); if (more) out.push(['more', `${more} more`]); return out; };
 const need_ = () => { if (!need) { need = true; requestAnimationFrame(frame); } };
 
 /* Take the places made for this kind of screen. The same every time. */
@@ -83,7 +83,7 @@ const ease = (t) => 1 - Math.pow(1 - t, 3.4);
 function fly(to, ms = 520) { glide = null; if (calm() || !ms) { Object.assign(V.cam, to); tween = null; need_(); return; } tween = { from: { ...V.cam }, to, t: 0, ms }; need_(); }
 function zoom(f, x = V.w / 2, y = V.h / 2, soft) { const [lo, hi] = limits(), base = tween && soft ? tween.to : V.cam, k = clamp(base.k * f, lo, hi), mx = (x - V.w / 2) / base.k + base.x, my = (y - V.h / 2) / base.k + base.y, to = { k, x: mx - (x - V.w / 2) / k, y: my - (y - V.h / 2) / k }; if (soft) fly(to, 240); else { tween = null; Object.assign(V.cam, to); need_(); } }
 /* Slide only if the thing isn't on the free part of the screen, and only as far as needed. */
-function keep(o) { const cam = tween ? tween.to : V.cam, m = o.main ? o.mat : o, [t, r, b, l] = pad(), sx = (m.x - cam.x) * cam.k + V.w / 2, sy = (m.y - cam.y) * cam.k + V.h / 2, hw = Math.min((V.w - l - r) / 2 - 4, Math.max((m.w * cam.k) / 2, o.main ? 0 : 66) + 14), hh = Math.min((V.h - t - b) / 2 - 4, Math.max((m.h * cam.k) / 2, o.main ? 0 : 40) + 12), x = clamp(sx, l + hw, V.w - r - hw), y = clamp(sy, t + hh, V.h - b - hh); if (Math.abs(x - sx) + Math.abs(y - sy) > 1) fly({ k: cam.k, x: cam.x + (sx - x) / cam.k, y: cam.y + (sy - y) / cam.k }, 320); }
+function keep(o) { const cam = tween ? tween.to : V.cam, m = o.main ? { x: o.x, y: o.y, w: ((o.half?.[0] || 60) * 2) / cam.k, h: ((o.half?.[1] || 30) * 2) / cam.k } : o, [t, r, b, l] = pad(), sx = (m.x - cam.x) * cam.k + V.w / 2, sy = (m.y - cam.y) * cam.k + V.h / 2, hw = Math.min((V.w - l - r) / 2 - 4, Math.max((m.w * cam.k) / 2, o.main ? 0 : 66) + 14), hh = Math.min((V.h - t - b) / 2 - 4, Math.max((m.h * cam.k) / 2, o.main ? 0 : 40) + 12), x = clamp(sx, l + hw, V.w - r - hw), y = clamp(sy, t + hh, V.h - b - hh); if (Math.abs(x - sx) + Math.abs(y - sy) > 1) fly({ k: cam.k, x: cam.x + (sx - x) / cam.k, y: cam.y + (sy - y) / cam.k }, 320); }
 
 /* ── Who is lit, and what is out ── */
 function light() {
@@ -119,7 +119,7 @@ function frame(now) {
   aim(V, 'lineIn', V.lines.length ? 1 : 0, V.step(110));
   for (const o of P.all) {
     const step = f && !o.lit ? rest : 1, away = V.pick && (o.main ? o !== V.pick : V.pick.id !== o.sub); aim(o, 'a', away ? Math.min(step, o.lit ? 1 : 0.26) : o.main && f && !o.lit ? 0.6 : step, soft); aim(o, 'l', o === hover || o === V.sel ? 1 : 0, V.step(55)); if (o.main) { aim(o, 'on', o === V.pick ? 1 : 0, q); continue; }
-    const forced = o === hover || o === V.sel || (o.lit === 1 && !hits.length) || o.found; /* Words too dim to read are not drawn either: while you search, or beside a subject you picked, only names and pictures stay. */ o.want = forced || (Montage.shows(V, o) && !(o.kind !== 'pic' && ((asked && !o.lit) || away))); if (o.v < 0.02) { o.dx = o.ax || 0; o.dy = o.ay || 0; } else { aim(o, 'dx', o.ax || 0, q); aim(o, 'dy', o.ay || 0, q); } aim(o, 'v', o.want ? 1 : 0, V.step(o.want ? 90 : 60)); aim(o, 'f1', forced ? 1 : V.pick?.id === o.sub && o.t === 1 && o.f * V.cam.k < READ ? 0.6 : 0, V.step(70));
+    const forced = o === hover || o === V.sel || (o.lit === 1 && !hits.length) || o.found; /* Words too dim to read are not drawn either: while you search, or beside a subject you picked, only names and pictures stay. */ o.out = Montage.shows(V, o) && !(o.kind !== 'pic' && away); o.want = forced || (o.out && !(o.kind !== 'pic' && asked && !o.lit)); if (o.v < 0.02) { o.dx = o.ax || 0; o.dy = o.ay || 0; } else { aim(o, 'dx', o.ax || 0, q); aim(o, 'dy', o.ay || 0, q); } aim(o, 'v', o.want ? 1 : 0, V.step(o.want ? 90 : 60)); aim(o, 'f1', forced ? 1 : V.pick?.id === o.sub && o.t === 1 && o.f * V.cam.k < READ ? 0.6 : 0, V.step(70));
   }
   Montage.draw(g, V, P); if (more) need_(); else if (!window.settled && V.w) window.settled = 1;
 }
@@ -156,7 +156,7 @@ function pick(s, o) { // go to a subject: its things come out, its story opens; 
   if (!kept) kept = { cam: { ...(tween ? tween.to : V.cam) } }; if (query || group) { quietly(); }
   V.pick = s; V.sel = null; hover = null; clearTimeout(timer); unpeek(); const st = Story.subject(s); Story.show(st); $('.low').classList.add('off'); fly(fit([s], 9)); if (o && !o.main) Story.go(o, 1); else light(); say(`${s.n.name}. ${st.steps.length} steps.`);
 }
-function leave() { const k = kept; Story.hide(); V.pick = V.sel = null; hover = null; kept = null; unpeek(); $('.low').classList.remove('off'); if (query || group) return clear(); light(); if (k) fly(k.cam); box.focus({ preventScroll: true }); }
+function leave() { if (query || group) { clear(); return box.focus({ preventScroll: true }); } const k = kept; Story.hide(); V.pick = V.sel = null; hover = null; kept = null; unpeek(); $('.low').classList.remove('off'); light(); if (k) fly(k.cam); box.focus({ preventScroll: true }); }
 /* A tap or a click. A subject, or anything standing on it, picks it. Inside a picked one a thing goes to its step, and the
    same thing once more opens it large. */
 function tapped(o) {

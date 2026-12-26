@@ -1,10 +1,13 @@
-/* Works out everything the free-form map can show about one project, from what is really there: the checklist (the
+/* Works out everything the montage map can show about one project, from what is really there: the checklist (the
    owner's ideas), the rulings (their decisions), the code on the team's branch, papers, task cards, the event log and
    chosen pictures. It only reads.
      node collect.mjs <names.json> <out.json> [atelier home]
-   Grown from ../map/collect.mjs (parts, import links, the story of a task). New here: ideas, decisions, papers and
+   Grown from ../map/collect.mjs (parts, import links, the story of a task). Ideas, decisions, papers and
    pictures are things of their own, and EVERY LINK CARRIES ITS REASON IN WORDS, because the page shows that reason.
-   names.json holds what files can't say: plain names and which subject something is about. The lead owns it.
+   The story needs real times, so: a wish has the day it was asked and the day it was settled, also when it was carried
+   to a later round; a decision has the moment it was written down, not just its date; a paper the day it was first
+   written, not last touched. What has no time says so (dayOnly) instead of getting one.
+   names.json holds what files can't say: plain names, keywords, and which subject something is about. The lead owns it.
    The result holds the owner's real project, so this refuses to write inside a git checkout. */
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -27,9 +30,7 @@ const link = (a, b, why, n = 1, more = {}) => { if (a === b || !nodes.has(a) || 
 
 /* ── Subjects: what things gather round. In a code project they are its parts. ── */
 for (const s of N.subjects) {
-  add({ id: s.id, kind: 'part', name: s.name, line: s.is, sub: s.id, main: 1 });
-  (s.pieces || []).forEach(([name], i) => add({ id: `${s.id}.${i}`, kind: 'piece', name, line: `Inside ${s.name}`, sub: s.id }));
-  (s.pieces || []).forEach((_, i) => link(`${s.id}.${i}`, s.id, 'is inside it', 3));
+  add({ id: s.id, kind: 'part', name: s.name, line: s.is, sub: s.id, main: 1, pieces: (s.pieces || []).map(([name]) => name) });
 }
 
 /* ── Subjects that use each other, read from import lines (see project-map-data.md) ── */
@@ -69,9 +70,12 @@ for (const c of cards) c.subs = front(count(files(c).map(subjectOf))).map(([s]) 
 
 /* ── The owner's ideas: every checklist line once. The same words asked again in a later round are one idea. ── */
 const same = new Map(), asWords = new Map(), ideas = [];
-for (const r of JSON.parse(readFileSync(join(home, 'projects', N.alias, 'checklist.json'), 'utf8'))) for (const i of r.items) {
-  const key = i.text.toLowerCase().replace(/\W+/g, ' ').trim(), old = asWords.get(key), t = ms(i.judgedAt || i.readyAt || r.at);
-  if (old) { Object.assign(old, { status: i.status, t, again: (old.again || 0) + 1 }); same.set(i.id, old.id); } else { const o = { id: i.id, text: i.text, status: i.status, t }; asWords.set(key, o); same.set(i.id, i.id); ideas.push(o); }
+const rounds = JSON.parse(readFileSync(join(home, 'projects', N.alias, 'checklist.json'), 'utf8')), wish = new Map(rounds.flatMap((r) => r.items.map((i) => [i.id, i])));
+const final = (i) => { for (let n = 0; i.carriedTo && wish.has(i.carriedTo) && n < 20; n++) i = wish.get(i.carriedTo); return i; }; // moved to a later round: what became of it there
+for (const r of rounds) for (const first of r.items) {
+  const i = { ...final(first), id: first.id, text: first.text };
+  const key = i.text.toLowerCase().replace(/\W+/g, ' ').trim(), old = asWords.get(key), t = ms(i.judgedAt || i.droppedAt || i.movedAt || i.readyAt || r.at);
+  if (old) { Object.assign(old, { status: i.status, t, again: (old.again || 0) + 1 }); same.set(i.id, old.id); } else { const o = { id: i.id, text: i.text, status: i.status, t, asked: ms(r.at) }; asWords.set(key, o); same.set(i.id, i.id); ideas.push(o); }
 }
 const suggest = {};
 for (const i of ideas) {
@@ -80,12 +84,13 @@ for (const i of ideas) {
   if (name === null) continue; // the lead left it off
   const sub = where || votes[0]?.[0]; if (!sub) continue;
   const open = i.status === 'open' || i.status === 'sent-back' || i.status === 'ready';
-  add({ id: i.id, kind: 'idea', name: name || i.text, words: i.text, sub, t: i.t, open: open ? 1 : 0, tasks: mine.filter((c) => c.status === 'done').length, again: i.again });
+  add({ id: i.id, kind: 'idea', name: name || i.text, words: i.text, sub, t: i.t, asked: i.asked, status: i.status, open: open ? 1 : 0, tasks: mine.filter((c) => c.status === 'done').length, again: i.again });
   link(i.id, sub, where ? 'this idea is about it' : `${votes[0][1] === 1 ? 'a task' : `${votes[0][1]} tasks`} for this idea worked here`, 3);
   for (const [s, n] of votes.slice(0, 3)) if (s !== sub && n > 1) link(i.id, s, `${n} tasks for this idea worked here`, 1.5);
 }
 
 /* ── The owner's decisions ── */
+const written = {}; { let t = 0; for (const l of text('log', '--reverse', '-p', '-U0', '--format=@@@%cI', N.ref, '--', 'atelier/RULINGS.md').split('\n')) { if (l.startsWith('@@@')) t = ms(l.slice(3)); const q = /^\+## (R-\d+):/.exec(l); if (q) written[q[1]] ??= t; } }
 const rules = {};
 for (const b of text('show', `${N.ref}:atelier/RULINGS.md`).split(/^## /m).slice(1)) {
   const [h, ...r] = b.split('\n'), i = h.indexOf(':'), id = h.slice(0, i), foot = /_(\d{4}-\d\d-\d\d) · ([\s\S]*?)_\s*$/.exec(r.join('\n').trim());
@@ -95,7 +100,9 @@ for (const b of text('show', `${N.ref}:atelier/RULINGS.md`).split(/^## /m).slice
   const quote = cut(foot?.[2]) || (N.quotesInText ? cut(words, 1) : undefined);
   rules[id] = { words, quote, t: ms(foot?.[1]) };
 }
-for (const [id, [name, sub]] of Object.entries(N.rules || {})) { const r = rules[id]; if (!r) { console.log('No such decision:', id); continue; } add({ id, kind: 'rule', name, words: r.quote || r.words, said: r.quote ? 1 : 0, line: r.words, sub, t: r.t }); link(id, sub, 'this decision is about it', 3); }
+/* The day under a decision and the moment it was saved have to agree; if they don't, only the day is used. */
+const near = (saved, date) => saved && saved - date > -14 * 36e5 && saved - date < 40 * 36e5;
+for (const [id, [name, sub]] of Object.entries(N.rules || {})) { const r = rules[id]; if (!r) { console.log('No such decision:', id); continue; } add({ id, kind: 'rule', name, words: r.quote || r.words, said: r.quote ? 1 : 0, line: r.words, sub, ...(near(written[id], r.t) ? { t: written[id] } : { t: r.t, dayOnly: 1 }) }); link(id, sub, 'this decision is about it', 3); }
 for (const id in N.rules || {}) for (const m of (rules[id]?.words || '').matchAll(/\b(replaces|updates|narrows|widens|refined|refines|lifted|corrects?|[Cc]orrection to|strengthens) (?:\w+ )?(R-\d+)/g)) link(id, m[2], `${/corr/i.test(m[1]) ? 'corrects' : /repl/.test(m[1]) ? 'replaces' : 'changes'} this earlier decision`, 2.5);
 
 /* ── Papers. The one line that pops up is the lead's, from the names file. Without one, the paper's first sentence that
@@ -106,7 +113,7 @@ const plain = (src) => src.replace(/\r/g, '').replace(/```[\s\S]*?```/g, '').spl
 for (const [path, name, sub, line] of N.docs || []) {
   if (!known.has(path)) { console.log('No such paper:', path); continue; }
   const src = text('show', `${N.ref}:${path}`); if (line && JARGON.test(line)) console.log('This line is not plain:', name, '=>', line);
-  add({ id: `d:${path}`, kind: 'doc', name, line: line || plain(src), sub, path, t: ms(text('log', '-1', '--format=%cI', N.ref, '--', path).trim()) }); link(`d:${path}`, sub, 'this paper is about it', 3);
+  add({ id: `d:${path}`, kind: 'doc', name, line: line || plain(src), sub, path, t: ms(text('log', '--follow', '--diff-filter=A', '--format=%cI', N.ref, '--', path).trim().split('\n').at(-1)) || ms(text('log', '-1', '--format=%cI', N.ref, '--', path).trim()) }); link(`d:${path}`, sub, 'this paper is about it', 3);
   for (const id of new Set(src.match(/\b[RC]-\d+\b/g) || [])) { const to = id[0] === 'C' ? same.get(id) : id; if (to && nodes.get(to)?.sub === sub) link(`d:${path}`, to, `this paper names this ${id[0] === 'C' ? 'idea' : 'decision'}`, 1.2); }
 }
 
@@ -135,9 +142,14 @@ for (const p of N.pics || []) {
 }
 for (const [a, b, why] of [...(story2?.links || []), ...(N.also || [])]) link(a, b, why, 2.9);
 
-/* What an old idea was built by, when those tasks are no longer on the map. */
-const out = { name: N.name, now, sha: text('rev-parse', '--short', N.ref).trim(), looked: 0, left: N.left || '', nodes: [...nodes.values()], links: [...links.values()] };
-const asks = join(home, 'projects', N.alias, 'asks.json'); if (existsSync(asks)) out.looked = Math.max(0, ...JSON.parse(readFileSync(asks, 'utf8')).map((a) => ms(a.answer?.at)));
+/* ── Keywords and plain sentences: "keys": { id: [keyword, plain sentence] }, and "top": the ones that stand first. ── */
+const bare = []; for (const n of nodes.values()) if (!n.main) {
+  const [key, say] = N.keys?.[n.id] || []; if (say) { n.plain = say; if (JARGON.test(say)) console.log('This sentence is not plain:', n.name, '=>', say); } if (n.kind === 'pic' && !key) n.key = n.name;
+  if (key && n.kind === 'said' && !n.words.toLowerCase().includes(key.toLowerCase())) console.log('Not the owner\'s own words, left out:', key); else if (key) n.key = key; else if (n.kind !== 'pic') bare.push(n.id);
+}
+if (bare.length) console.log(`${bare.length} things have no keyword yet:`, bare.slice(0, 12).join(', '));
+
+const out = { name: N.name, now, sha: text('rev-parse', '--short', N.ref).trim(), left: N.left || '', top: N.top || [], nodes: [...nodes.values()], links: [...links.values()] };
 writeFileSync(outFile, JSON.stringify(out));
 if (process.env.SUGGEST) writeFileSync(outFile + '.suggest.txt', Object.entries(suggest).map((x) => x.join(' ')).join('\n'));
 const k = count(out.nodes.map((n) => n.kind)).map((x) => x.reverse().join(' ')); console.log(`${out.name}: ${k.join(', ')}; ${out.links.length} links. Things without a link: ${out.nodes.filter((n) => !out.links.some((l) => l.a === n.id || l.b === n.id)).length}`);
