@@ -214,10 +214,10 @@ const roundFacts = r => `<dl class="m-facts"><div><dt>Ready for you by</dt><dd>$
 const LINE_WORD = { open: 'To build', ready: 'Ready', accepted: 'Accepted', 'sent-back': 'Sent back', moved: 'Next round', dropped: 'Dropped' };
 function roundCard(p) {
   const r = p.checklist;
-  if (!r) return `<section class="p-sec m-round"><h2 class="p-h">Checklist</h2><p class="p-quiet">No checklist yet. The lead proposes a small one for you to approve; new work can’t start until you have.</p></section>`;
+  if (!r) return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">Checklist</h2><p class="p-quiet">No checklist yet. The lead proposes a small one for you to approve; new work can’t start until you have.</p></section>`;
   const state = { proposed: 'Waiting for you to approve it', active: 'Being built', review: 'Ready for your review', done: 'Finished. The lead proposes the next one.' }[r.status] || r.status;
   const done = r.items.filter(i => i.status === 'accepted').length, of = r.items.filter(i => i.status !== 'dropped').length;
-  return `<section class="p-sec m-round"><h2 class="p-h">Checklist · round ${r.n}</h2><p class="m-goal">${esc(r.goal)}</p><p class="p-quiet" style="margin:0">${esc(state)} · ${done} of ${of} accepted</p>${roundFacts(r)}
+  return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">Checklist · round ${r.n}</h2><p class="m-goal">${esc(r.goal)}</p><p class="p-quiet" style="margin:0">${esc(state)} · ${done} of ${of} accepted</p>${roundFacts(r)}
     <ul class="m-check">${r.items.map(i => `<li class="is-${esc(i.status)}"><span class="m-state">${esc(LINE_WORD[i.status] || i.status)}</span><span>${esc(i.text)}${i.feedback ? `<small>You said: ${esc(i.feedback)}</small>` : ''}</span></li>`).join('')}</ul>
     ${r.outside?.length ? `<p class="p-quiet">Outside this checklist: ${r.outside.map(o => `${esc(o.title)} ($${esc(o.cost.toFixed(2))}), because ${esc(o.why)}`).join('; ')}</p>` : ''}</section>`;
 }
@@ -2610,21 +2610,13 @@ const Activity = (() => {
       }
       root.querySelector('.act').classList.toggle('is-stale', !!failedAt);
       if (fd.html === drawnHTML) return;
-      const box = root.querySelector('[data-act-feed]');
-      const fresh = fd.keys.slice(0, fd.keys.indexOf(drawnKeys[0]));
-      const today = box.querySelector('.act-list[data-day="Today"]');
-      // Only new events at the head, and Today already drawn: add them in place, the rest stays (scroll, focus, hover).
-      if (drawnKeys.length && fresh.length && fd.keys.indexOf(drawnKeys[0]) > 0 && today && box.querySelector('.act-list')?.dataset.day === 'Today') {
-        const byKey = new Map(shown(d).map(e => [keyOf(e), e]));
-        today.insertAdjacentHTML('afterbegin', fresh.map(k => row(byKey.get(k))).join(''));
-        for (const li of [...today.children].slice(0, fresh.length)) li.classList.add('is-entering');
-        const n = today.closest('.act-day').querySelector('h2 .n'), nn = String(shown(d).filter(e => dayOf(e.ts) === 'Today').length);
-        if (n.textContent !== nn) { n.textContent = nn; tick(n); }
-        limit += fresh.length;
-        drawnKeys = [...fresh, ...drawnKeys]; drawnHTML = feed(d).html;
-        return;
-      }
-      box.innerHTML = fd.html; drawnKeys = fd.keys; drawnHTML = fd.html;
+      // News arrives above and among the ones drawn: show as many more, so none drops off the foot of the list you're
+      // reading.
+      const fresh = fd.keys.indexOf(drawnKeys[0]), end = drawnKeys.length ? shown(d).map(keyOf).indexOf(drawnKeys.at(-1)) : -1;
+      if (end >= limit) limit = end + 1;
+      const next = feed(d);
+      syncFeed(root.querySelector('[data-act-feed]'), next.html, new Set(next.keys.slice(0, Math.max(0, fresh))));
+      drawnKeys = next.keys; drawnHTML = next.html;
       return;
     }
     view.innerHTML = frame(head(d), `<div class="act${failedAt ? ' is-stale' : ''}">${filters()}<div class="act-feed" data-act-feed>${fd.html}</div></div>`);
@@ -2632,6 +2624,35 @@ const Activity = (() => {
     drawnKeys = fd.keys; drawnHTML = fd.html; mounted = sig;
   }
   const tick = el => { el.classList.remove('is-tick'); void el.offsetWidth; el.classList.add('is-tick'); };
+
+  // Redraws the feed by changing only what differs: the days and rows already there stay the same elements. Swapping
+  // the whole feed made every day off the screen forget its height (content-visibility in activity.css) and took away
+  // what the browser holds the view to, so an owner at the bottom was thrown up the list (26 Dec).
+  function syncFeed(box, html, entering) {
+    const t = document.createElement('template'); t.innerHTML = html;
+    const dayOfSection = x => x.querySelector('.act-list')?.dataset.day;
+    const days = new Map([...box.querySelectorAll(':scope > .act-day')].map(x => [dayOfSection(x), x]));
+    merge(box, [...t.content.children].map(n => {
+      const old = n.matches('.act-day') && days.get(dayOfSection(n));
+      if (!old) return n;
+      const list = old.querySelector('.act-list'), rows = new Map([...list.children].map(li => [li.dataset.key, li]));
+      merge(list, [...n.querySelector('.act-list').children].map(li => {
+        const was = rows.get(li.dataset.key);
+        if (was && was.innerHTML === li.innerHTML) return was;
+        if (entering.has(li.dataset.key)) li.classList.add('is-entering');
+        return li;
+      }));
+      const count = old.querySelector('h2 .n'), now = n.querySelector('h2 .n').textContent;
+      if (count.textContent !== now) { count.textContent = now; tick(count); }
+      return old;
+    }));
+  }
+  // Makes these the parent's children, in order, moving as few as it can.
+  function merge(parent, nodes) {
+    const keep = new Set(nodes);
+    [...parent.children].forEach(c => { if (!keep.has(c)) c.remove(); });
+    nodes.forEach((n, i) => { if (parent.children[i] !== n) parent.insertBefore(n, parent.children[i] || null); });
+  }
 
   // The address is the filter: #/activity?p=<alias>&only=problems
   function fromHash() {
@@ -2695,7 +2716,7 @@ const Activity = (() => {
     else if (e.target.closest('[data-act-more]')) {
       const b = e.target.closest('[data-act-more]'), d = data(), at = drawnKeys.length;
       limit += PAGE; const fd = feed(d);
-      b.closest('[data-act-feed]').innerHTML = fd.html; drawnKeys = fd.keys; drawnHTML = fd.html;
+      syncFeed(b.closest('[data-act-feed]'), fd.html, new Set()); drawnKeys = fd.keys; drawnHTML = fd.html;
       // Focus moves to the first of the newly shown events, so the keyboard carries on where it was.
       document.querySelector(`.acts li[data-key="${CSS.escape(fd.keys[at])}"] .act-row`)?.focus({ preventScroll: true });
     }
@@ -3329,6 +3350,17 @@ const day = iso => { const t = Date.parse(iso); return t ? new Date(t).toLocaleD
 // The project and task pages redraw in regions (data-r). A region whose words changed replaces the one on screen;
 // folds the owner opened stay open, typed text and picked answers stay, and a region the owner is typing in, has a
 // menu open in, or holds a sent answer (data-hold) waits for the next refresh.
+// A section off the screen is not drawn (content-visibility in project.css): it stands at the height it had when last
+// seen, and a new one in its place would stand at a 320px guess until seen. That made the page shorter under an owner
+// at the bottom, and the browser pulled the screen up (26 Dec). The new one starts from the old one's height.
+function keepHeight(old, el) {
+  [old, ...old.querySelectorAll('.p-sec, .p-fact')].forEach((o, i) => {
+    const n = i ? el.querySelectorAll('.p-sec, .p-fact')[i - 1] : el;
+    if (!n || !o.matches('.p-sec, .p-fact') || !o.clientHeight) return;
+    const css = getComputedStyle(o);
+    n.style.containIntrinsicBlockSize = `auto ${o.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)}px`;
+  });
+}
 function patchRegions(root, regions, parts, fill) {
   for (const [r, html] of regions) {
     if (parts.get(r) === html) continue;
@@ -3342,6 +3374,7 @@ function patchRegions(root, regions, parts, fill) {
     old.querySelectorAll('textarea[id]').forEach(t => { const n = el.querySelector(`#${CSS.escape(t.id)}`); if (n && t.value !== t.defaultValue) n.value = t.value; });
     old.querySelectorAll('input[type="radio"]:checked').forEach(i => { const n = el.querySelector(`input[name="${CSS.escape(i.name)}"][value="${CSS.escape(i.value)}"]`); if (n) n.checked = true; });
     fill?.(el);
+    keepHeight(old, el);
     old.replaceWith(el);
     parts.set(r, html);
   }
@@ -3704,9 +3737,9 @@ const Project = (() => {
     const regions = [['head', head(p, S)], ['tabs', tabs(a, tab, S)]];
     let body;
     if (tab === 'overview') {
-      const r = [['now', roundCard(p) + now(p, S, own)], ['facts', facts(p, S, C)], ['needs', needs(S, own)], ['work', work(p, S)], ['recent', recent(p)]];
+      const r = [['round', roundCard(p)], ['now', now(p, S, own)], ['facts', facts(p, S, C)], ['needs', needs(S, own)], ['work', work(p, S)], ['recent', recent(p)]];
       regions.push(...r);
-      body = `<div class="p-grid${failedAt ? ' is-stale' : ''}">${r[0][1]}${r[1][1]}<div class="p-col">${r[2][1]}${r[3][1]}${r[4][1]}</div></div>`;
+      body = `<div class="p-grid${failedAt ? ' is-stale' : ''}">${r[0][1]}${r[1][1]}${r[2][1]}<div class="p-col">${r[3][1]}${r[4][1]}${r[5][1]}</div></div>`;
     } else {
       const html = tab === 'messages' ? messagesTab(p) : tab === 'tasks' ? tasksTab(p, S) : tab === 'outcomes' ? outcomesTab(p, S) : tab === 'audits' ? auditsTab(p, S) : docsTab(p, sub);
       const one = `<div class="p-col p-list" data-r="list">${html}</div>`;
