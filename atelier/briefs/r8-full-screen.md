@@ -9,7 +9,9 @@ One viewer, inside the dashboard page, for every picture and video in the conver
 - **"Not like a player":** the picture or video is all there is. No framed box, no title block, no bar that stays. Only quiet controls that fade when the pointer rests and return on a move or tap: close, zoom out, the zoom level (tap it to fit again), zoom in, and next and previous when the message has several. A video plays in place with our own small play/pause, seek line and sound, on the same fading row, not the browser's player bar.
 - **Zoom:** wheel and trackpad pinch on the PC, pinch on the phone, double-click or double-tap between fit and close-up, and the + - 0 keys. It zooms around the pointer or the fingers, from fit up to at least 4 times real size. Drag to move around; the picture can't be lost off screen. Videos zoom and move the same way, also while playing.
 - **Closing:** Esc, the close button, a click on the empty part, a swipe down on the phone when not zoomed in, and the browser's Back button. It returns to the same place in the conversation, with keyboard focus where it was and nothing typed lost.
-- Inbox pictures already go through the same stage in dashboard/talk.js. If they get this viewer for free, good. Don't widen the job for other screens.
+- **Full resolution:** pictures open from the original file (often 2560 wide), because the owner judges small details in them: skin, hair edges, sleeves.
+- **Comparing:** next and previous keep the zoom and position when the two pictures have the same shape, so a before and an after can be compared on one detail.
+- Inbox items get the same viewer for their pictures and videos (they already share the stage in dashboard/talk.js). Don't widen the job to other screens.
 
 ## Watch out for
 - The phone blocks all pinching and double-tap zoom on purpose (owner, 23 Dec: dashboard/index.html, dashboard/phone.css). Keep that for the page. Only the viewer handles its own pinch; the page behind must never zoom or scroll.
