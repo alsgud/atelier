@@ -3712,7 +3712,8 @@ const Project = (() => {
     const view = $('view');
     const root = view.querySelector(':scope > .project');
     // What to hold on to: only from a tab of this project. Read before the page or the row is replaced.
-    const mine = !!root?.dataset.key.startsWith(`${a}/`);
+    // A task page's root is a `.project` too, with no key.
+    const mine = !!root?.dataset.key?.startsWith(`${a}/`);
     // On the phone the tab row scrolls sideways; a new one starts at its left end, with the tab just pressed off screen.
     const x = mine ? root.querySelector('.p-tabs')?.scrollLeft : 0;
     const keepSide = () => { if (x) view.querySelector(':scope > .project').querySelector('.p-tabs').scrollLeft = x; };

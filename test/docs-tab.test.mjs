@@ -21,7 +21,8 @@ const SRC = cut('  function draw(p, tab, sub) {') + cut('  function keepTabs(pag
 const DESKTOP = { vh: 900, short: 901, tabsAt: 60, position: 'sticky', top: '52px', appBar: 0 };
 const PHONE = { vh: 844, short: 937, tabsAt: 186, position: 'static', top: 'auto', appBar: 52 };
 
-// Draws `to` over a page already showing `from` (a data-key; '' is no project page), scrolled to y.
+// Draws `to` over a page already showing `from` (a data-key; '' is no project page; null is a task page, whose root
+// is also a `.project` but has no data-key), scrolled to y.
 function press({ layout, from, y, to = 'docs', sub, side = 0, height = layout.short }) {
   let scroll = y, tall = 5000, html = '', page = null;
   // The tab row scrolls sideways on the phone, and a redrawn row starts at its left end.
@@ -39,7 +40,7 @@ function press({ layout, from, y, to = 'docs', sub, side = 0, height = layout.sh
     querySelector: s => (s === '.p-tabs' ? row
       : { getBoundingClientRect: () => { clamp(); return { top: layout.tabsAt + 44 - scroll }; } }),
   });
-  const old = from ? { dataset: { key: from }, querySelector: () => row } : null;
+  const old = from === '' ? null : { dataset: from === null ? {} : { key: from }, querySelector: () => row };
   const view = {
     get offsetHeight() { clamp(); return tall; },
     set innerHTML(v) { html = v; row = tabRow(0); page = makePage(); tall = height; },
@@ -114,6 +115,10 @@ test('a link to one document still lands on it, and nothing moves it afterwards'
 
 test('arriving from anywhere but another tab of this project adds no height', () => {
   for (const from of ['', 'other/overview/']) assert.equal(press({ layout: DESKTOP, from, y: 300 }).minHeight, '', from || 'no page');
+});
+
+test('a project opens from one of its task pages, whose root has no data-key', () => {
+  for (const to of ['overview', 'docs', 'tasks']) assert.equal(press({ layout: DESKTOP, from: null, y: 300, to }).minHeight, '', to);
 });
 
 test('tabbing onto a tab doesn’t scroll the page: the row sits inside what the page keeps clear for it', () => {
