@@ -571,6 +571,9 @@ function keepPlace(draw) {
   const restore = () => { root.style.overflowAnchor = ''; };
   if (!was) { scrollTo({ top: y0, behavior: 'instant' }); return restore(); }
   const put = () => {
+    // Held room is worked out afresh each time: the Office's rooms first stand at a guessed height, and room held
+    // against that too-short page stayed under it once they took their real one, up to a screen and a half of blank.
+    view.style.removeProperty('--hold');
     const by = was.el.isConnected ? was.el.getBoundingClientRect().top - was.top : now.get(was.key).el.getBoundingClientRect().top - was.top;
     if (Math.abs(by) < 0.5) return;
     const to = scrollY + by;
@@ -580,7 +583,7 @@ function keepPlace(draw) {
     if (short() > 0) {
       // A short screen first swallows the room into its own stretch, so ask for too much and give the rest back.
       const hold = h => view.style.setProperty('--hold', `${Math.ceil(h)}px`);
-      const much = (parseFloat(view.style.getPropertyValue('--hold')) || 0) + view.offsetHeight + short();
+      const much = view.offsetHeight + short();
       hold(much);
       hold(much + short());
     }
@@ -1306,7 +1309,8 @@ const Inbox = (() => {
     return chain;
   }
   const focusTitle = () => { if (S.active) $('ttl')?.focus({ preventScroll: true }); };
-  const toTop = () => { if (S.active) scrollTo({ top: 0 }); };
+  // Another item starts at its top: room held for the last one (keepPlace) goes with it.
+  const toTop = () => { if (S.active) { $('view').style.removeProperty('--hold'); scrollTo({ top: 0 }); } };
   function setHash(id) {
     const h = id ? `#/inbox/${encodeURIComponent(id)}` : '#/inbox';
     if (S.active && location.hash !== h) { ownHash = true; history.replaceState(null, '', h); ownHash = false; }
@@ -1556,7 +1560,7 @@ const Inbox = (() => {
       const k = decodeURIComponent(location.hash.split('/')[2] || '');
       if (k && list().some(x => x.id === k)) openItem(k);
       // A key that isn't waiting shows the notice (inboxPick); plain #/inbox from the notice opens the first item.
-      else if (k ? k !== S.open : S.open && !list().some(x => x.id === S.open)) { S.open = k || null; S.dock = 'ready'; S.note = ''; S.choice = ''; render(true); focusTitle(); }
+      else if (k ? k !== S.open : S.open && !list().some(x => x.id === S.open)) { S.open = k || null; S.dock = 'ready'; S.note = ''; S.choice = ''; $('view').style.removeProperty('--hold'); render(true); focusTitle(); }
       renderChrome();
       return true;
     },

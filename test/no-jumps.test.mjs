@@ -119,11 +119,11 @@ const HELPER = cut('const ROWS =', '\nfunction holdY').replace(/\nfunction holdY
 // `ids` is what is drawn; `sticky` rows stay where they are in the window.
 function stand({ ids, y = 0, sticky = [], bar = 0, extra = {} }) {
   const VH = 800, H = 100;
-  let list = ids, scroll = y;
+  let list = ids, scroll = y, under = 0; // `under`: height not yet drawn below the rows
   const style = { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; }, getPropertyValue(k) { return this[k] || ''; } };
   const view = { id: 'view', style };
   const held = () => parseFloat(view.style['--hold']) || 0; // room after the content, swallowed first by a short page
-  const tall = () => Math.max(VH, list.length * H + H + held());
+  const tall = () => Math.max(VH, list.length * H + H - under + held());
   const at = () => (scroll = Math.max(0, Math.min(scroll, tall() - VH)));
   Object.defineProperty(view, 'offsetHeight', { get: tall });
   const rowOf = id => ({
@@ -152,6 +152,7 @@ function stand({ ids, y = 0, sticky = [], bar = 0, extra = {} }) {
     box, view, root,
     draw(next) { at(); list = next; els = list.map(rowOf); },
     grow(next) { at(); list = next; }, // taller, with the same elements on the page
+    squeeze(px) { under = px; },
     top: id => rowOf(id).getBoundingClientRect().top,
     get y() { return at(); },
   };
@@ -257,6 +258,23 @@ test('a section that turns out shorter a frame later, at the foot, still leaves 
   frame();
   assert.equal(p.top('r13') - before, 0);
   assert.equal(p.root.style.overflowAnchor, '');
+});
+
+// The Office when a task finishes (27 Dec): its rooms first stand at a guessed height, so room was held for a page
+// that only looked too short, and stayed under it as blank once they took their real height.
+test('room held against a too-short first layout is given back when the page grows', () => {
+  const frames = [];
+  const p = stand({ ids: ROWS20, y: FOOT, extra: { requestAnimationFrame: f => frames.push(f) } });
+  const frame = () => frames.splice(0).forEach(f => f());
+  const before = p.top('r13');
+  p.box.keepPlace(() => { p.draw(ROWS20); p.squeeze(600); });
+  assert.ok(parseFloat(p.view.style['--hold']) > 0, 'held while the page looks short');
+  frame();
+  p.squeeze(0);
+  frame();
+  assert.equal(p.view.style['--hold'], undefined);
+  assert.equal(p.root.scrollHeight, FOOT + 800);
+  assert.equal(p.top('r13') - before, 0);
 });
 
 // The screens' own redraws, with keepPlace the real one: each must come through it.
