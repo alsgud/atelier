@@ -91,18 +91,22 @@ for (const b of text('show', `${N.ref}:atelier/RULINGS.md`).split(/^## /m).slice
   const [h, ...r] = b.split('\n'), i = h.indexOf(':'), id = h.slice(0, i), foot = /_(\d{4}-\d\d-\d\d) · ([\s\S]*?)_\s*$/.exec(r.join('\n').trim());
   // Only a quote that is really set off as one: it opens after a space or bracket, and closes before a space or stop.
   // Only a quote that is really set off as one, and in the text only one that is said to be the owner's.
-  const words = h.slice(i + 1).trim(), cut = (x, lead) => [...(x || '').matchAll(/(^|[\s(])'((?:[^']|'(?=\w))+)'(?=[\s).,;:]|$)/g)].filter((m) => !lead || /(owner\S*|words|added|sees?|were|was|is) ?(\w+ ){0,4}[^\w']{0,3}$/i.test(x.slice(Math.max(0, m.index - 44), m.index + m[1].length))).map((m) => m[2].trim()).filter((q) => /^\w/.test(q) && q.split(/\s+/).length > 3)[0];
+  const words = h.slice(i + 1).trim().replace(/ ?\((?:[A-Z]:|~)[\\/][^)]*\)/g, '').replace(/(?:\b[A-Z]:|~)[\\/][^\s,;)]+/g, 'a folder on your PC'), cut = (x, lead) => [...(x || '').matchAll(/(^|[\s(])'((?:[^']|'(?=\w))+)'(?=[\s).,;:]|$)/g)].filter((m) => !lead || /(owner\S*|words|added|sees?|were|was|is) ?(\w+ ){0,4}[^\w']{0,3}$/i.test(x.slice(Math.max(0, m.index - 44), m.index + m[1].length))).map((m) => m[2].trim()).filter((q) => /^\w/.test(q) && q.split(/\s+/).length > 3)[0];
   const quote = cut(foot?.[2]) || (N.quotesInText ? cut(words, 1) : undefined);
   rules[id] = { words, quote, t: ms(foot?.[1]) };
 }
 for (const [id, [name, sub]] of Object.entries(N.rules || {})) { const r = rules[id]; if (!r) { console.log('No such decision:', id); continue; } add({ id, kind: 'rule', name, words: r.quote || r.words, said: r.quote ? 1 : 0, line: r.words, sub, t: r.t }); link(id, sub, 'this decision is about it', 3); }
 for (const id in N.rules || {}) for (const m of (rules[id]?.words || '').matchAll(/\b(replaces|updates|narrows|widens|refined|refines|lifted|corrects?|[Cc]orrection to|strengthens) (?:\w+ )?(R-\d+)/g)) link(id, m[2], `${/corr/i.test(m[1]) ? 'corrects' : /repl/.test(m[1]) ? 'replaces' : 'changes'} this earlier decision`, 2.5);
 
-/* ── Papers ── */
-for (const [path, name, sub] of N.docs || []) {
+/* ── Papers. The one line that pops up is the lead's, from the names file. Without one, the paper's first sentence that
+   reads as plain English; without that, nothing, and the page says "A paper about ...". Reports open with their task,
+   date and file names, so the first sentence as it stands is usually about the report and not about the subject. ── */
+const JARGON = /\b[A-Z]{1,2}-\d+|`|[\w-]+\.(?:md|mjs|js|py|ps1|json|png|toml)\b|\w\/\w|\w_\w|https?:|\[|^(?:status|task|research(?:ed|er)?|owner|labels?|goal|updates|consolidated)\b|\b(?=[a-z]*\d)(?=\d*[a-z])[a-z\d]{4}\b/i;
+const plain = (src) => src.replace(/\r/g, '').replace(/```[\s\S]*?```/g, '').split(/\n\s*\n|\n(?=[#|>*-])/).filter((p) => /^[A-Z*]/.test(p)).flatMap((p) => p.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?]) (?=[A-Z])/)).find((s) => s.length > 40 && s.length < 170 && /[.!?]$/.test(s) && !JARGON.test(s)) || '';
+for (const [path, name, sub, line] of N.docs || []) {
   if (!known.has(path)) { console.log('No such paper:', path); continue; }
-  const src = text('show', `${N.ref}:${path}`), head = src.split('\n').find((l) => /^[A-Z*][^|#]{50,}/.test(l)) || '';
-  add({ id: `d:${path}`, kind: 'doc', name, line: head.replace(/[*_`]|\[([^\]]*)\]\([^)]*\)/g, '$1').split(/(?<=[.!?]) /)[0].slice(0, 190), sub, path, t: ms(text('log', '-1', '--format=%cI', N.ref, '--', path).trim()) }); link(`d:${path}`, sub, 'this paper is about it', 3);
+  const src = text('show', `${N.ref}:${path}`); if (line && JARGON.test(line)) console.log('This line is not plain:', name, '=>', line);
+  add({ id: `d:${path}`, kind: 'doc', name, line: line || plain(src), sub, path, t: ms(text('log', '-1', '--format=%cI', N.ref, '--', path).trim()) }); link(`d:${path}`, sub, 'this paper is about it', 3);
   for (const id of new Set(src.match(/\b[RC]-\d+\b/g) || [])) { const to = id[0] === 'C' ? same.get(id) : id; if (to && nodes.get(to)?.sub === sub) link(`d:${path}`, to, `this paper names this ${id[0] === 'C' ? 'idea' : 'decision'}`, 1.2); }
 }
 
@@ -115,7 +119,7 @@ for (const c of cards) {
   link(c.id, sub, end[1] === 'done' ? 'this work was done here' : 'this work is here', 3);
   for (const o of c.subs.slice(1, 3)) if (o !== sub) link(c.id, o, end[1] === 'done' ? 'this work also touched it' : 'this work may touch it too', 1);
   for (const w of c.wants) link(c.id, same.get(w), 'this work is for this idea', 2.8);
-  for (const r of c.cites) if (nodes.has(r)) link(c.id, r, 'this work follows this decision', c.cites.size > 6 ? 0.8 : 1.4);
+  for (const r of c.cites) if (nodes.has(r)) link(c.id, r, 'this work mentions this decision', c.cites.size > 6 ? 0.8 : 1.4);
 }
 
 /* ── Pictures, chosen by hand. A picture made by a task belongs to that task's idea. ── */

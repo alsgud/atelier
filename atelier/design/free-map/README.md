@@ -23,7 +23,8 @@ A project as something to wander in: its ideas, decisions, your words, parts, wo
 
 - **Search is answered on the map.** What matches comes forward, the view goes where most of it is, and pictures (or your own words) pop up beside it. Clearing restores the exact view. It looks for the start of words in names, words and lines; nothing leaves the page.
 - **Work:** a small lit window marks each agent, readable at any distance. "1 stuck", "2 working" and "finished today" light their things. Replay plays the last 26 hours; the camera never moves by itself.
-- **An agent's mark** stands on or beside its card, where it hides least, and holds still while you drag.
+- **An agent's mark** stands on or beside its thing, where it hides least. In the vault a thin line ties it to its dot when it stands beside it.
+- **Names and marks hold still.** Each picks its place once per step of zoom, from places that never change, and keeps it while you drag, point or watch a replay. Names never make way for marks; marks keep off names. Build it this way too: choosing afresh in every frame made names hop from one side of their dot to the other.
 - **A phone opens** on the part that holds what is stuck, with as much of the map around it as fits. The map watches its own frame: the browser doesn't announce a frame's first size.
 - **Talk about this** is a stand-in: it sends nothing.
 
@@ -67,8 +68,9 @@ All names and words are treated as untrusted text (`textContent` only).
 In the names file, in plain words. The two real ones took an hour or two of reading; kept up as work goes on, it is one line per new thing.
 1. **5 to 15 subjects**, as the owner would say them.
 2. **For each idea, decision and paper: a short name (up to about 6 words) and its subject.** This matters most. `SUGGEST=1` proposes subjects from the text.
-3. **Pictures:** which ones, a caption, what each one shows, and the few large ones. Up to about 60. Leave out anything personal.
-4. **Your words** worth keeping as quotes.
+3. **For each paper: one plain line on what it says.** Reports open with their task, date and file names, so their first sentence rarely helps. Without a line, `collect.mjs` takes the first sentence that is plain, or the page says "A paper about ...". It warns about a line with an id or file name in it.
+4. **Pictures:** which ones, a caption, what each one shows, and the few large ones. Up to about 60. Leave out anything personal.
+5. **Your words** worth keeping as quotes.
 
 ## Speed (410 things, this PC, two full runs)
 | | Vault | Montage |
@@ -89,7 +91,14 @@ As a phone, with the processor slowed four times: drawn after 0.4 to 0.8 s, drag
 | Milanote, Are.na, Kinopio | Pictures of very different sizes, slightly askew | Columns, bright card colours |
 | Kumu | Focus on one thing and what it touches | Coloured rings |
 
+## Checks
+Both run headless on any built page, also the made-up one. The second word is a folder that has `playwright-core`.
+
+    node checks/still.mjs page.html <folder>                   does a name or mark jump while you point or replay? Measured on the screen
+    node checks/use.mjs page.html <folder> [word] [word]       fingers, mouse, keys and search, in a sandboxed frame
+
 ## Not sure, not tested
+- Opened large, a decision shows its full text as written, often with ids and file names in it. A plain sentence per decision would suit the owner better; that is more naming work for a lead.
 - A real iPhone. Handwriting there will be Bradley Hand or Noteworthy; only Segoe Print was seen.
 - A real screen reader.
 - More than about 500 things. The drawing would hold; working out a first map grows with the square of the number.

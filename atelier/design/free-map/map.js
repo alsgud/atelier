@@ -96,36 +96,46 @@ function frame(now) {
   for (const o of P.all) { aim(o, 'a', !f || o.lit === 2 ? 1 : o.lit ? 0.96 : o.n.main ? Math.max(rest, 0.5) : rest, slow); aim(o, 'l', o === hover || o === V.sel ? 1 : hits.length && o.lit === 2 && !group ? 0.45 : 0, V.step(55)); aim(o, 'g', V.time && born(o) > V.time ? 0 : 1, V.step(110)); }
   const d = V.dpr; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = V.col.board; g.fillRect(0, 0, V.w, V.h);
   const { x, y, k } = V.cam; g.setTransform(k * d, 0, 0, k * d, (V.w / 2 - x * k) * d, (V.h / 2 - y * k) * d); T().draw(g, V, P);
-  g.setTransform(d, 0, 0, d, 0, 0); strings(); if (T().names(g, V, P) || V.more) more = true; V.more = false;
+  g.setTransform(d, 0, 0, d, 0, 0); ties(); strings(); if (T().names(g, V, P) || V.more) more = true; V.more = false;
   if (more) need_(); else if (!window.settled && V.w) { window.settled = 1; }
 }
+/* In the vault, a mark that had to stand beside its dot is tied to it by a thin line. */
+function ties() { if (take !== 'vault') return; g.lineWidth = 1.5; for (const [o] of marks) { const p = stands.of?.get(o); if (!p || (p[0] === -16 && p[1] === -16)) continue; const [x, y] = V.toScreen(o.vx, o.vy), [a, c, w] = p; g.strokeStyle = V.stateOf(o) === 'stuck' ? V.col.needs : V.col.active; g.globalAlpha = V.focus && !o.lit ? 0.3 : 0.85; g.beginPath(); g.moveTo(x, y); g.lineTo(x + clamp(0, a + 16, a + w - 16), y + c + 16); g.stroke(); } g.globalAlpha = 1; }
 /* A thin line from each picture that popped up to the thing it belongs to. */
 function strings() { if (!pops.length) return; g.strokeStyle = V.col.chalk2; g.lineWidth = 1.2; for (const p of pops) { const [x, y] = V.toScreen(...at(p.o)); g.globalAlpha = 0.7; g.beginPath(); g.moveTo(x, y); g.lineTo(clamp(x, p.x + 10, p.x + p.w - 10), clamp(y, p.y + 6, p.y + p.h - 6)); g.stroke(); } g.globalAlpha = 1; }
 
 /* ── Agents at work: small lit windows that stay readable at any distance ── */
 const crew = $('#crew'), marks = new Map();
-/* Where an agent's mark stands on the montage: on or beside its own card, wherever it hides least; never on another
-   mark, and a subject's name or your own words count most. Settled once per step of zoom, so it holds still while you drag and during a replay. */
+/* Where an agent's mark stands: on or beside its own thing, wherever it hides least; never on another mark, and a
+   subject's name or your own words count most. Settled once per step of zoom and kept for as long as the mark shows, so
+   it holds still while you drag or point, and during a replay when others come and go. */
 const COVERS = { part: 6, said: 3, rule: 3, idea: 3, pic: 1.5, task: 0.4, doc: 0.4, piece: 1 }; let stands = {};
-function stand(o, wide) {
-  const k = V.cam.k, step = [take, wide, Math.round(Math.log2(k) * 3), P.m.name].join(), had = (stands.step === step ? stands : (stands = { step, of: new Map(), k })).of;
+function stand(o, wide, mode) {
+  const n = Math.round(Math.log2(V.cam.k) * 3), step = [take, mode, n, P.m.name].join(), had = (stands.step === step ? stands : (stands = { step, of: new Map() })).of, K = 2 ** (n / 3);
+  if (!had.has(o) && take === 'vault') {
+    const s = Vault.sides(g, V, P), near = [], r = o.r * K, off = (b) => [(b.vx - o.vx) * K, (b.vy - o.vy) * K]; let best = null;
+    for (const b of P.all) if (b !== o) { const [x, y] = off(b), q = b.r * K; near.push([b.n.main ? 30 : b.kind === 'pic' ? 1.5 : 0.8, x - q, y - q, x + q, y + q]); if (b.n.main) { const px = Vault.size(b, K), w = b.unit * px; near.push([8, ...Vault.frame(Vault.spot(b, s.get(b), x, y, K, px, w), w, px)]); } }
+    for (const [b, [x, y, W]] of had) { const [a, c] = off(b); near.push([40, a + x - 3, c + y - 3, a + x + W + 3, c + y + 35]); }
+    for (const y of [-16, r + 4, -r - 36, r + 22, -r - 54, r + 40, -r - 72]) for (const x of [-16, -wide / 2, 16 - wide, r + 4, -wide - r - 4]) { let cost = Math.hypot(x + clamp(-x, 16, wide - 16), y + 16) * 9; /* how far its nearest end is from its own dot */ for (const [c, a, b, d, e] of near) cost += c * Math.max(0, Math.min(x + wide, d) - Math.max(x, a)) * Math.max(0, Math.min(y + 32, e) - Math.max(y, b)); if (!best || cost < best[0]) best = [cost, x, y]; }
+    had.set(o, [best[1], best[2], wide]);
+  }
   if (!had.has(o)) {
-    const K = stands.k, w = o.mw * K, h = o.mh * K, box = (b, x, y) => [x - (b.mw * K) / 2, y - (b.mh * K) / 2, x + (b.mw * K) / 2, y + (b.mh * K) / 2], near = P.all.filter((b) => b !== o).map((b) => [COVERS[b.kind] || 1, ...box(b, (b.mx - o.mx) * K, (b.my - o.my) * K)]);
+    const w = o.mw * K, h = o.mh * K, box = (b, x, y) => [x - (b.mw * K) / 2, y - (b.mh * K) / 2, x + (b.mw * K) / 2, y + (b.mh * K) / 2], near = P.all.filter((b) => b !== o).map((b) => [COVERS[b.kind] || 1, ...box(b, (b.mx - o.mx) * K, (b.my - o.my) * K)]);
     for (const [b, [x, y, W]] of had) near.push([40, (b.mx - o.mx) * K + x, (b.my - o.my) * K + y, (b.mx - o.mx) * K + x + W, (b.my - o.my) * K + y + 32]);
     let best = null; const rows = [-h / 2 - 34, -16, h / 2 + 2], cols = [-w / 2 - wide - 4, -w / 2, -wide / 2, w / 2 - wide, w / 2 + 4];
-    for (const y of rows) for (const x of cols) { let cost = Math.hypot(x + wide / 2, y + 16) * 3 + (k > limits()[0] * 2.4 && y === -16 && Math.abs(x + wide / 2) < (w + wide) / 2 - 2 ? 3000 : 0); for (const [c, a, b, d, e] of near) cost += c * Math.max(0, Math.min(x + wide, d) - Math.max(x, a)) * Math.max(0, Math.min(y + 32, e) - Math.max(y, b)); if (!best || cost < best[0]) best = [cost, x, y]; }
+    for (const y of rows) for (const x of cols) { let cost = Math.hypot(x + wide / 2, y + 16) * 3 + (K > limits()[0] * 2.4 && y === -16 && Math.abs(x + wide / 2) < (w + wide) / 2 - 2 ? 3000 : 0); for (const [c, a, b, d, e] of near) cost += c * Math.max(0, Math.min(x + wide, d) - Math.max(x, a)) * Math.max(0, Math.min(y + 32, e) - Math.max(y, b)); if (!best || cost < best[0]) best = [cost, x, y]; }
     had.set(o, [best[1], best[2], wide]);
   }
   const [x, y] = had.get(o); return [x + 16, y + 16];
 }
 function team() {
-  const now = busy(); for (const [o, m] of marks) if (!now.includes(o)) { m.remove(); marks.delete(o); }
+  const now = busy(); for (const [o, m] of marks) if (!now.includes(o)) { m.remove(); marks.delete(o); stands.of?.delete(o); }
   for (const o of now) { const s = V.stateOf(o); let m = marks.get(o); if (!m) { m = el('button', 'live', windowMark(), el('b', '', ROLE[o.n.role] || 'Agent'), el('span', '', o.n.name)); m.onclick = (e) => { e.stopPropagation(); tapped(o); }; m.onpointerenter = (e) => e.pointerType === 'mouse' && point(o); m.onpointerleave = (e) => e.pointerType === 'mouse' && point(null); crew.append(m); marks.set(o, m); } m.classList.toggle('stuck', s === 'stuck'); $('b', m).textContent = s === 'stuck' ? 'Stuck' : ROLE[o.n.role] || 'Agent'; m.setAttribute('aria-label', `${s === 'stuck' ? 'Stuck' : ROLE[o.n.role] || 'Agent'}: ${o.n.name}`); }
   moved();
 }
 function moved() {
-  V.tags = []; const put = [], whole = limits()[0] / 0.75, plain = V.cam.k < whole * 1.7, small = V.w < 768 && V.cam.k < whole * 3.4;
-  for (const [o, m] of marks) { let [x, y] = V.toScreen(...at(o)); if (take === 'montage') { const [a, c] = stand(o, small ? 32 : 104); x += a; y += c; } else for (const b of put) if (Math.abs(b[0] - x) < (small ? 34 : plain ? 110 : 250) && Math.abs(b[1] - y) < 34) y = b[1] + 35; put.push([x, y]); V.tags.push([x - 18, y - 18, x + (small ? 18 : 92), y + 18]); m.classList.toggle('small', small); m.classList.toggle('plain', (plain || take === 'montage') && o !== hover); m.classList.toggle('back', !!V.focus && !o.lit); m.style.transform = `translate(${x}px,${y}px)`; }
+  V.tags = []; const whole = limits()[0] / 0.75, plain = V.cam.k < whole * 1.7, small = V.w < 768 && V.cam.k < whole * 3.4;
+  for (const [o, m] of marks) { const [x0, y0] = V.toScreen(...at(o)), full = !small && !plain && take === 'vault', role = (ROLE[o.n.role] || 'Agent').length, wide = small ? 32 : take === 'montage' ? 104 : 46 + 6.8 * (role + (full ? o.n.name.length + 1.5 : 0)), [a, c] = stand(o, wide, small ? 's' : full ? 'f' : 'p'), x = x0 + a, y = y0 + c; V.tags.push([x - 18, y - 18, x + wide - 14, y + 18]); m.classList.toggle('small', small); m.classList.toggle('plain', (plain || take === 'montage') && o !== hover); m.classList.toggle('back', !!V.focus && !o.lit); m.style.transform = `translate(${x}px,${y}px)`; }
   if (peek) peekAt(); if (pops.length && (tween || glide || V.moving)) pops.forEach(popAt);
 }
 
@@ -164,7 +174,7 @@ function point(o, now) {
   if (now || calm()) show(); else timer = setTimeout(show, o ? (peek ? 45 : 90) : 60);
 }
 function peekAt() { // beside the thing, never over it, always whole
-  const { o, e, w, h } = peek, [x, y] = V.toScreen(...at(o)), k = V.cam.k, rx = (take === 'vault' ? o.r * 1.4 : Math.min(o.mw / 2, V.w / k / 3)) * k + 16, ry = (take === 'vault' ? o.r * 1.4 : Math.min(o.mh / 2, V.h / k / 3)) * k + 16, [t, r, b, l] = pad(), top = t - 14, low = V.h - b + 8 - h, right = V.w - 10 - w;
+  const { o, e, w, h } = peek, [x, y] = V.toScreen(...at(o)), k = V.cam.k, rx = (take === 'vault' ? o.r * 1.4 : Math.min(o.mw / 2, V.w / k / 3)) * k + 16, ry = (take === 'vault' ? o.r * 1.4 : Math.min(o.mh / 2, V.h / k / 3)) * k + 16, [t, r, b, l] = pad(), top = t - (V.w < 768 ? 2 : 14), low = V.h - b + 8 - h, right = V.w - 10 - w;
   const tries = [[x + rx, y - h * 0.42], [x - rx - w, y - h * 0.42], [x - w / 2, y - ry - h], [x - w / 2, y + ry + (take === 'vault' ? 18 : 0)]]; if (V.w < 768) tries.unshift(tries.pop(), tries.pop());
   let best = null; for (const [i, [a, c]] of tries.entries()) { const px = clamp(a, 10, Math.max(10, right)), py = clamp(c, top, Math.max(top, low)), over = Math.max(0, Math.min(px + w, x + rx * 0.8) - Math.max(px, x - rx * 0.8)) * Math.max(0, Math.min(py + h, y + ry * 0.8) - Math.max(py, y - ry * 0.8)), hides = P.all.filter((z) => z.lit === 1 && z !== o).slice(0, 40).filter((z) => { const [zx, zy] = V.toScreen(...at(z)); return zx > px - 8 && zx < px + w + 8 && zy > py - 8 && zy < py + h + 8; }).length, s = over * 0.05 + Math.abs(px - a) + Math.abs(py - c) * 0.6 + i * 6 + hides * 60; if (!best || s < best[2]) best = [px, py, s]; }
   const [px, py] = best; e.style.setProperty('--x', `${px}px`); e.style.setProperty('--y', `${py}px`); e.style.setProperty('--ox', `${clamp(x - px, 0, w)}px`); e.style.setProperty('--oy', `${clamp(y - py, 0, h)}px`);
@@ -202,11 +212,12 @@ function far(cam, p) { const n = hits.filter((o) => { const [x, y] = at(o); retu
 /* The best answers bring their pictures with them, each beside its own thing and never over another. */
 function spread() {
   wipe(); const cam = tween ? tween.to : V.cam, S = (o) => { const [x, y] = at(o); return [(x - cam.x) * cam.k + V.w / 2, (y - cam.y) * cam.k + V.h / 2]; }, phone = V.w < 768, most = phone ? 3 : V.w > 1200 ? 7 : 5, used = new Set(), put = [], [t, , b] = pad();
+  const lit = new Set(hits), tall = take === 'montage' ? P.all.filter((z) => z.n.main || lit.has(z)).map((z) => { const [zx, zy] = S(z), a = (z.mw * cam.k) / 2, e = (z.mh * cam.k) / 2; return [z.n.main ? 14 : z.kind === 'pic' ? 9 : 4, zx - a, zy - e, zx + a, zy + e]; }) : []; // on the montage things have a real size: keep off subjects' names first, then the pictures and words that were found
   for (const o of hits) {
     if (pops.length >= most) break; const pic = look(o).find((p) => !used.has(p)), mine = o.kind === 'idea' ? o.n.words : quote(o), text = !pic && mine && !look(o).length && !(take === 'montage' && o.mh * cam.k > 40) ? mine : null; if ((!pic && !text) || (o.kind === 'part' && hits.length > 3)) continue; const [x, y] = S(o); if (x < 0 || y < t || x > V.w || y > V.h - b) continue;
     const own = o.kind === 'pic'; if (take === 'montage' && own && o.mw * cam.k > 96) { used.add(pic); continue; } // already there, large enough to see
     const im = pic && V.picture(pic, 0), a = clamp(im ? im.naturalWidth / im.naturalHeight : 1.4, 0.7, 2.1), h = phone ? 92 : 124, w = text ? (phone ? 168 : 196) : Math.max(h * a, 104), cut = text && (text.length > 72 ? text.slice(0, 70).replace(/[\s.,]+\S*$/, '') + '…' : text), H = text ? Math.ceil(cut.length / (phone ? 14.5 : 18)) * 21 + 42 : h + (o.n.name.length * 6.2 > w - 16 ? 44 : 28); let best = null;
-    for (let i = 0; i < 40; i++) { const an = i * 2.399 + 0.6, d = 52 + i * 5.5, px = x + Math.cos(an) * (d + w / 2) - w / 2, py = y + Math.sin(an) * (d + H / 2) - H / 2; if (px < 10 || py < t || px + w > V.w - 10 || py + H > V.h - b) continue; if (put.some((q) => px < q[0] + q[2] + 9 && px + w + 9 > q[0] && py < q[1] + q[3] + 9 && py + H + 9 > q[1])) continue; const cover = hits.filter((z) => { const [zx, zy] = S(z); return zx > px - 6 && zx < px + w + 6 && zy > py - 6 && zy < py + H + 6; }).length + 3 * P.subs.filter((z) => { const [zx, zy] = S(z), r = take === 'vault' ? 26 : 14; return zx > px - 40 && zx < px + w + 40 && zy > py - r - 10 && zy < py + H + r; }).length, s = d + cover * 34; if (!best || s < best[2]) best = [px, py, s]; }
+    for (let i = 0; i < 40; i++) { const an = i * 2.399 + 0.6, d = 52 + i * 5.5, px = x + Math.cos(an) * (d + w / 2) - w / 2, py = y + Math.sin(an) * (d + H / 2) - H / 2; if (px < 10 || py < t || px + w > V.w - 10 || py + H > V.h - b) continue; if (put.some((q) => px < q[0] + q[2] + 9 && px + w + 9 > q[0] && py < q[1] + q[3] + 9 && py + H + 9 > q[1])) continue; const cover = take === 'montage' ? tall.reduce((n, [c, a, e, x2, y2]) => n + c * Math.max(0, Math.min(px + w, x2) - Math.max(px, a)) * Math.max(0, Math.min(py + H, y2) - Math.max(py, e)), 0) / (w * H) : hits.filter((z) => { const [zx, zy] = S(z); return zx > px - 6 && zx < px + w + 6 && zy > py - 6 && zy < py + H + 6; }).length + 3 * P.subs.filter((z) => { const [zx, zy] = S(z), r = take === 'vault' ? 26 : 14; return zx > px - 40 && zx < px + w + 40 && zy > py - r - 10 && zy < py + H + r; }).length, s = d + cover * 34; if (!best || s < best[2]) best = [px, py, s]; }
     if (!best) continue; if (pic) used.add(pic); put.push([best[0], best[1], w, H]); const e = el('button', `pop mini${text ? ' note' : ''}`), f = el('div', 'fan'), i = new Image(); if (text) { e.style.height = H + 'px'; e.append(el('span', '', quote(o) ? `“${cut}”` : cut), el('small', '', about(o))); } else { i.alt = ''; i.src = src(pic); f.append(i); e.append(f, el('div', 'cap', o.n.name)); } e.style.setProperty('--w', w + 'px'); e.style.setProperty('--h', h + 'px'); const p = { o, e, w, h: H, x: best[0], y: best[1], dx: best[0] - x, dy: best[1] - y }; e.style.setProperty('--ox', `${x - p.x}px`); e.style.setProperty('--oy', `${y - p.y}px`);
     e.onclick = () => open(o); e.onpointerenter = (v) => v.pointerType === 'mouse' && ((hover = o), light()); e.onpointerleave = (v) => v.pointerType === 'mouse' && ((hover = null), light()); air.append(e); pops.push(p); popAt(p, 1); e.getBoundingClientRect(); setTimeout(() => e.classList.add('in'), calm() ? 0 : (pops.length - 1) * 45);
   }
@@ -279,6 +290,7 @@ function steps_() {
   return s.filter((x) => x[2]).sort((a, b) => a[0] - b[0]);
 }
 function replay(on) {
+  for (const m of marks.values()) m.remove(); marks.clear(); stands = {}; // both ways from a clean start, so afterwards every mark is back where it was
   clearInterval(tick); tick = 0; $('#replay').hidden = !on; $('.low').hidden = on; if (!on) { V.time = 0; team(); light(); $('#play').focus({ preventScroll: true }); return; }
   if (query || group) clear(); V.sel = null; point(null, 1); steps = steps_(); const r = $('#time'); r.max = steps.length; r.value = 0; moment(0); if (steps.length) run(true); else $('#replay b').textContent = 'Nothing happened in the last day.';
 }

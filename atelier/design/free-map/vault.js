@@ -38,27 +38,46 @@ const Vault = {
     }
     g.globalAlpha = 1;
   },
+  /* Where a name stands against its own dot: under, over, right or left of it. */
+  spot(o, side, x, y, k, px, w) { const main = o.kind === 'part', R = Math.max(o.r * (main ? 1.2 : 1.35), 2.6 / k) * k; return [[x, y + R + (main ? 9 : 4)], [x, y - R - px - (main ? 12 : 6)], [x + R + 12 + w / 2, y - px * 0.6], [x - R - 12 - w / 2, y - px * 0.6]][side]; },
+  size: (o, k) => (o.kind === 'part' ? Math.max(15, Math.min(34, (9 + k * 11) * (0.86 + Math.min(0.5, o.deg / 110)))) : 12.5),
+  frame: ([cx, top], w, px) => [cx - w / 2 - 3, top - 2, cx + w / 2 + 3, top + px + 4],
+  /* The side is chosen once per step of zoom, from things that never change: the places. Not from who is working, what is
+     lit or where the pointer is, or a name would hop over its dot while somebody reads it. Agents' marks keep off the names, never the other way round. */
+  sides(g, V, P) {
+    const v = P.vault, step = Math.round(Math.log2(V.cam.k) * 3); if (v.step === step) return v.side; const K = 2 ** (step / 3), side = new Map(), put = P.all.filter((o) => o.kind === 'pic' || o.n.main || o.n.open).map((o) => { const r = o.r * K * (o.kind === 'pic' ? 1.1 : 0.8); return [o.vx * K - r, o.vy * K - r * 0.8, o.vx * K + r, o.vy * K + r * 0.8, o]; });
+    for (const o of v.order) if (o.kind === 'part') {
+      if (!o.unit) { g.font = `500 100px ${V.col.serif}`; o.unit = g.measureText(o.tag).width / 100; } const px = this.size(o, K); let least = 1e9, best = 0;
+      for (let i = 0; i < 4; i++) { const f = this.frame(this.spot(o, i, o.vx * K, o.vy * K, K, px, o.unit * px), o.unit * px, px); let c = i * 60; for (const b of put) if (b[4] !== o) c += Math.max(0, Math.min(b[2], f[2]) - Math.max(b[0], f[0])) * Math.max(0, Math.min(b[3], f[3]) - Math.max(b[1], f[1])) * (b[4] ? 1 : 6); if (c < least) { least = c; best = i; } }
+      if (v.side && v.side.get(o) !== best) o.la = Math.min(o.la, 0.15); // a new side after zooming: it fades in there
+      side.set(o, best); put.push(this.frame(this.spot(o, best, o.vx * K, o.vy * K, K, px, o.unit * px), o.unit * px, px));
+    }
+    v.step = step; return (v.side = side);
+  },
+  /* A subject's name on the screen, for whatever has to keep off it. */
+  nameBox(g, V, P, o, k = V.cam.k) { const side = this.sides(g, V, P).get(o), px = this.size(o, k), w = o.unit * px, [x, y] = V.toScreen(o.vx, o.vy); return this.frame(this.spot(o, side, x, y, k, px, w), w, px); },
   names(g, V, P) { // screen space. Fixed order, so while you drag, a name never gives way to another and back
-    const { k } = V.cam, C = V.col, put = P.all.filter((o) => o.kind === 'pic' || o.n.main || o.n.open).map((o) => { const [x, y] = V.toScreen(o.vx, o.vy), r = o.r * k * (o.kind === 'pic' ? 1.1 : 0.8); return [x - r, y - r * 0.8, x + r, y + r * 0.8, o]; }).concat(V.cards), lens = V.lens(), R = V.touch ? 150 : 170; let moving = false; g.textAlign = 'center'; g.textBaseline = 'top'; g.lineJoin = 'round';
+    const { k } = V.cam, C = V.col, side = this.sides(g, V, P), put = P.all.filter((o) => o.kind === 'pic' || o.n.main || o.n.open).map((o) => { const [x, y] = V.toScreen(o.vx, o.vy), r = o.r * k * (o.kind === 'pic' ? 1.1 : 0.8); return [x - r, y - r * 0.8, x + r, y + r * 0.8, o]; }).concat(V.cards, P.subs.map((o) => [...this.nameBox(g, V, P, o), o])), lens = V.lens(), R = V.touch ? 150 : 170; let moving = false; g.textAlign = 'center'; g.textBaseline = 'top'; g.lineJoin = 'round';
     const list = V.focus ? [...P.vault.order].sort((a, b) => b.lit - a.lit || b.w - a.w) : P.vault.order; let many = 0; const t0 = performance.now();
     for (const o of list) {
-      const [x, y] = V.toScreen(o.vx, o.vy); let want = 0;
+      const [x, y] = V.toScreen(o.vx, o.vy), main = o.kind === 'part'; let want = 0;
       if (o.g > 0.5 && x > -80 && x < V.w + 80 && y > -30 && y < V.h + 30) {
-        const d = lens ? Math.hypot(x - lens[0], y - lens[1]) : 1e9, main = o.kind === 'part';
+        const d = lens ? Math.hypot(x - lens[0], y - lens[1]) : 1e9;
         if (V.focus) want = o.lit === 2 ? 1 : o.lit === 1 && many < 34 ? 0.9 : main ? 0.3 : 0;
         else want = main ? 1 : Math.max(k * o.w > (o.kind === 'piece' ? 13 : 24) ? 0.86 : 0, d < R ? Math.min(1, (1 - d / R) * 2.1) : 0);
         if (want > 0.05) {
-          const px = main ? Math.max(15, Math.min(34, (9 + k * 11) * (0.86 + Math.min(0.5, o.deg / 110)))) : 12.5; g.font = `${main ? 500 : o.n.open || o.lit === 2 ? 600 : 400} ${px}px ${main ? C.serif : C.sans}`; const key = Math.round(px * 4) + '|' + g.font.slice(0, 3); if (o.nk !== key && !main && performance.now() - t0 > 14) { moving = true; continue; } if (o.nk !== key) { o.nk = key; o.nw = g.measureText(o.tag).width; }
-          const R1 = Math.max(o.r * (1 + o.l * 0.35), 2.6 / k) * k, frame = (cx, t) => [cx - o.nw / 2 - 3, t - 2, cx + o.nw / 2 + 3, t + px + 4]; let cx = V.focus && x > 0 && x < V.w ? clamp(x, Math.min(V.w / 2, o.nw / 2 + 8), Math.max(V.w / 2, V.w - o.nw / 2 - 8)) : x, top = y + R1 + (main ? 9 : 4), box = frame(cx, top);
-          if (main) { // a subject is always named: under it, over it, or beside it, wherever it covers least
-            let least = 1e9; for (const [a, t] of [[x, top], [x, y - R1 - px - 12], [x + R1 + 12 + o.nw / 2, y - px * 0.6], [x - R1 - 12 - o.nw / 2, y - px * 0.6]]) { const f = frame(a, t); let c = 0; for (const b of [...put, ...V.tags]) if (b[4] !== o) c += Math.max(0, Math.min(b[2], f[2]) - Math.max(b[0], f[0])) * Math.max(0, Math.min(b[3], f[3]) - Math.max(b[1], f[1])) * (b[4] ? 1 : 6); if (c < least - 60) { least = c; cx = a; top = t; box = f; } }
+          const px = this.size(o, k);
+          if (main) { o.nw = o.unit * px; o.box = [...this.spot(o, side.get(o), x, y, k, px, o.nw), px]; if (o.lit === 1) many++; }
+          else {
+            const bold = o.n.open || o.lit === 2 ? 600 : 400; if (o.nk !== bold) { if (performance.now() - t0 > 14) { moving = true; continue; } g.font = `${bold} ${px}px ${C.sans}`; o.nk = bold; o.nw = g.measureText(o.tag).width; }
+            const spot = this.spot(o, 0, x, y, k, px, o.nw), on = clamp(x, 0, V.w); spot[0] = x - on + clamp(on, Math.min(V.w / 2, o.nw / 2 + 8), Math.max(V.w / 2, V.w - o.nw / 2 - 8)); // near the edge it leans in, lit or not
+            const box = this.frame(spot, o.nw, px); o.box = [...spot, px];
+            if ([...put, ...V.tags].some((b) => b[4] !== o && b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1])) want = 0; else { put.push(box); if (o.lit === 1) many++; }
           }
-          o.box = [cx, top, px];
-          if (!main && [...put, ...V.tags].some((b) => b[4] !== o && b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1])) want = 0; else { put.push(box); if (o.lit === 1) many++; }
         }
       }
       if (Math.abs(o.la - want) > 0.01) { o.la += (want - o.la) * V.step(65); moving = true; } else o.la = want;
-      if (o.la > 0.03 && o.box) { const [bx, by, px] = o.box, main = o.kind === 'part'; g.font = `${main ? 500 : o.n.open || o.lit === 2 ? 600 : 400} ${px}px ${main ? C.serif : C.sans}`; g.globalAlpha = Math.min(1, o.la) * o.g; g.strokeStyle = C.board; g.lineWidth = 4; g.strokeText(o.tag, bx, by); g.fillStyle = main || o.lit === 2 || o.n.open || o.la > 0.93 ? C.chalk : C.chalk2; g.fillText(o.tag, bx, by); }
+      if (o.la > 0.03 && o.box) { const [bx, by, px] = o.box; g.font = `${main ? 500 : o.n.open || o.lit === 2 ? 600 : 400} ${px}px ${main ? C.serif : C.sans}`; g.globalAlpha = Math.min(1, o.la) * o.g; g.strokeStyle = C.board; g.lineWidth = 4; g.strokeText(o.tag, bx, by); g.fillStyle = main || o.lit === 2 || o.n.open || o.la > 0.93 ? C.chalk : C.chalk2; g.fillText(o.tag, bx, by); }
     }
     g.globalAlpha = 1; return moving;
   },

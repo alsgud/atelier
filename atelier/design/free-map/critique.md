@@ -44,6 +44,16 @@ Each round asked: is it free-form, does it invite wandering, would the owner rec
 | On a busy PC the map could think its frame had no size | It watches its own size |
 | The first phone checks ran in a frame that was not 390 wide | The check now proves the frame's size first; everything was run again |
 
+## After the review
+| Seen | Changed |
+|---|---|
+| In the vault, subjects' names hopped to another side of their dot when an agent came or went, or when you only pointed (up to 84 times in a replay) | A side is chosen once per step of zoom, from the places alone |
+| Agents' marks dropped back when another left | A mark keeps its place for as long as it shows |
+| The old check said nothing moved, but it compared places that can't change | `checks/still.mjs` measures where names and marks really are on the screen |
+| A paper's pop-up was often a task id or a file name | One hand-written plain line for each paper |
+| Search notes covered the subject's name and the pictures they were about | They keep off names first, then what was found |
+| On a phone the pop-up touched the search box | It stays below it |
+
 ## Accessibility
 | Check | Result |
 |---|---|
