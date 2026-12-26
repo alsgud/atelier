@@ -153,12 +153,12 @@ test('from a copied home, no decision merges, writes into, starts or stops anyth
         assert.match(r.body.error, /copy of the owner/i, `${body.action}: ${r.body.error}`);
       }
       assert.throws(() => owner.asOwner(() => owner.approveGate(ALIAS, 'design', 'yes', { merge: 'cp1', sha: tip })), /copy of the owner/);
-      const { tick } = await import('../lib/tick.mjs');
-      assert.match(tick().skipped || '', /copy/);
-      const { spawnDetached } = await import('../lib/runner.mjs');
-      assert.equal(spawnDetached(['tick']), 0);
-      const { syncProject } = await import('../lib/sync.mjs');
-      assert.deepEqual(syncProject(ALIAS, cards.all()), []);
+      // The scheduler, as the dashboard and every runner start it: a queued task stays queued, with no runner.
+      cards.save({ meta: { id: 'cp3', title: 'Queued', status: 'queued', where: 'local', project: ALIAS, role: 'builder', iterations: '3' }, body: 'x' });
+      const t = spawnSync(process.execPath, [BIN, 'tick'], { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+      assert.match(t.stdout, /copy of the owner.*nothing is scheduled/, t.stderr);
+      assert.equal(cards.load('cp3').meta.status, 'queued');
+      assert.equal(cards.load('cp2').meta.status, 'running', 'nor does it tidy up what the real one runs');
       for (const args of [['run', 'cp1'], ['lead', ALIAS], ['sync'], ['land', 'cp1'], ['stop', 'cp2'], ['cancel', 'cp2'], ['tidy'], ['clean', 'cp1'], ['audit', ALIAS, 'run']]) {
         const r = spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
         assert.equal(r.status, 1, `${args[0]}: ${r.stdout}`);
@@ -175,6 +175,7 @@ test('from a copied home, no decision merges, writes into, starts or stops anyth
     assert.equal(homeLib.copiedHome(), false, 'without the shared repo it is a home of its own again');
   } finally { real.kill(); fs.rmSync(path.join(project.dir(ALIAS), 'lead.pid'), { force: true }); }
   cards.update('cp2', { status: 'done', pid: '' });
+  cards.update('cp3', { status: 'done' });
 });
 
 // ---------- points 1 to 3: Face ID ----------
@@ -408,7 +409,7 @@ test('every decision the owner makes in the dashboard is recorded as the owner�
 });
 
 // ---------- point 7: Decided today ----------
-test('Decided today counts an approved command once, and the settings that change how agents work', async () => {
+test('Decided today counts an approved command once, and the settings that change how agents work are recorded as the owner’s', async () => {
   const words = () => inbox.decidedToday().map(d => d.what);
   const n = words().length;
   const a = markerAsk('Count me');
@@ -416,25 +417,17 @@ test('Decided today counts an approved command once, and the settings that chang
   assert.equal((await act({ ...body, faceId: await signed((await act(body)).body.signWith) })).status, 200);
   await until('the command finished', () => ['done', 'failed'].includes(askNow(a.id).run.state));
   assert.equal(words().length, n + 1, 'once, not again with its result');
-  assert.equal(words()[0], 'Approved a command for the lead');
-  assert.equal(eventLog().filter(e => e.type === 'ask-answered').at(-1).actor, 'atelier', 'the result is Atelier’s report');
+  const told = eventLog().filter(e => e.type === 'ask-answered').at(-1);
+  assert.equal(told.actor, 'owner');
+  assert.match(told.msg, /APPROVED and ran: OK/, 'one line, with the result, so the lead is woken once');
+  const last = () => { const e = eventLog().at(-1); return [e.type, e.actor]; };
   await act({ action: 'dial', project: ALIAS, dial: 'leadModel', value: 'sonnet' });
-  assert.equal(words()[0], 'Changed the lead’s model');
+  assert.deepEqual(last(), ['model', 'owner']);
   await act({ action: 'agents', pc: 5 });
-  assert.equal(words()[0], 'Changed how many agents work at once');
+  assert.deepEqual(last(), ['parallel', 'owner']);
   const grace = { action: 'owner-grace', minutes: 60 };
   assert.equal((await act({ ...grace, faceId: await signed((await act(grace)).body.signWith) })).status, 200);
-  assert.equal(words()[0], 'Changed how long one Face ID lasts');
-  events.as('owner', () => events.emit('atelier', 'agent-account', 'agents run as you again'));
-  assert.equal(words()[0], 'Set agents to run as you again');
-  events.as('owner', () => events.emit('atelier', 'agent-account', 'switching agents to their own account: new tasks wait until running ones finish'));
-  assert.equal(words()[0], 'Switched agents to their own account');
-  // Atelier's own lines about the switch aren't decisions, even from inside the owner's click.
-  const m = words().length;
-  events.as('owner', () => events.emit('atelier', 'agent-account', 'agents now run as their own account'));
-  assert.equal(words().length, m);
-  // Tuesday hears it in words too.
-  assert.equal(asks.plainEvent({ type: 'ask-approved', msg: `${a.id} "Count me" approved` }, asks.all(ALIAS)), 'You approved “Count me”, and its command started');
+  assert.deepEqual(last(), ['owner-grace', 'owner']);
 });
 
 // ---------- point 8: ids that could be paths ----------

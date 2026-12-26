@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, assertNotCopy, resolveRepo, repoAlias, runDir, agentRunFolder, AGENT, AGENT_HOME } from '../lib/home.mjs';
+import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, assertNotCopy, copiedHome, resolveRepo, repoAlias, runDir, agentRunFolder, AGENT, AGENT_HOME } from '../lib/home.mjs';
 import * as cards from '../lib/card.mjs';
 import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
@@ -114,7 +114,7 @@ try {
 async function main() {
   if (AGENT) return agentMain();
   // Commands that work in a project's real repo or on running programs do nothing from a copy of the owner's data
-  // (lib/home.mjs). tick, and a gate's merge, refuse for themselves.
+  // (lib/home.mjs). The scheduler (schedule below) and a gate's merge refuse for themselves.
   if (['run', 'lead', 'sync', 'land', 'stop', 'cancel', 'tidy', 'clean', 'ruling', 'new', 'cloud', 'foreman'].includes(cmd) || (cmd === 'audit' && (!args[1] || args[1] === 'run'))) assertNotCopy();
   switch (cmd) {
     case 'init': return init();
@@ -861,6 +861,9 @@ function byLead() {
 // The scheduler, run from a command. What it does is not the caller's doing: without this, its events, and those of
 // every runner it starts (which inherits this environment), were logged as the lead's.
 function schedule() {
+  // From a copy of the owner's data it would start agents in their real repos and push them (27 Dec 2026,
+  // lib/home.mjs). Every tick comes through here, the dashboard's and a runner's too: they start this command.
+  if (copiedHome()) return { skipped: 'This is a copy of the owner’s Atelier data, so nothing is scheduled from it.', changes: [] };
   const kept = {};
   for (const k of ['ATELIER_ROLE', 'ATELIER_PROJECT', 'ATELIER_TASK']) { kept[k] = process.env[k]; delete process.env[k]; }
   try { return events.as('atelier', () => tick()); } finally {
@@ -1747,7 +1750,7 @@ async function watchCmd() {
     }
     held = news.keep;
     // OWNER DECIDED only for a line that says the owner did it, or Atelier's own report that a command they approved has
-    // run (asks.ran). One that names nobody was taken for the owner's too, so any shell that could add a line to the
+    // run (asks.ran, before it recorded the owner). One that names nobody was taken for the owner's too, so any shell that could add a line to the
     // log could speak for them (audit finding 2). It still arrives, as team news.
     const owners = e => OWNER.has(e.type) && (e.actor === 'owner' || (e.actor === 'atelier' && e.type === 'ask-answered' && /^A-\d+ "[^\n]*" APPROVED and ran: /.test(e.msg || '')));
     const out = news.lines.map(e => `${owners(e) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
