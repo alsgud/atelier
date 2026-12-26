@@ -1,0 +1,107 @@
+# Tidier project pages: hand-off
+
+One rule decides everything: **a thing is said once, where the owner would look for it; the rest waits one tap away.** Approval pending: everything marked *drop* is a proposal to the owner (`changes.md` is the one-page list in their words).
+
+    node build.mjs out.html [pictures]    one page, no network, made-up data
+
+`?state=busy|quiet|wrong|off|new|loading|offline`, `?theme=light`, `?bare` (no sample bar), `?view=was|list`. The optional folder holds pictures of today's pages for the "Today" switch.
+
+| File | What it is |
+|---|---|
+| `pages.css` | Exactly what is added to the dashboard's own sheets (except "Sample only"). Tokens only |
+| `pages.js` | The pages, on the server's data. A model for `dashboard/app.js`, not a drop-in: no patching, no real actions |
+| `sample.js` | Made-up project in the shape of `/api/overview`, `/api/project`, `/api/activity`. NEW marks fields the server doesn't send |
+| `wireframes.html`, `critique.md`, `changes.md` | Three arrangements, two critique rounds, the list for the owner |
+
+## Where things live
+**Overview · Map · Tasks · Outcomes · Docs · Settings.** Six tabs fit at 358 px with no scrolling; on the phone they lose their counts and keep the red dot. The dot means something there needs the owner now.
+- **Map** is a tab (`../map`, unchanged but for its own title, day button and Talk, which the page already has). A small one in words sits beside Overview on the PC, and is the second thing on the phone. A place on any task opens the map at that room.
+- **The conversation** stays the Talk button: a panel on the PC, a tab in the bottom bar on the phone. "Talk about this" stays on documents, outcomes and past questions. The record of what was asked is Docs › Questions and answers.
+- **Old addresses keep working:** `/messages` → `/docs/questions`, `/audits` → `/outcomes/audits`, `/criteria` → `/outcomes`, `#/activity?p=x` → `/activity` and `#/settings?p=x` → `/settings` inside the project. Jump entries (Ctrl K) for Messages and Audits point to the new homes.
+
+## Every item of today, and where it went
+Why, in short: **R** said more than once on the page. **I** already in the Inbox. **S** rarely changed (in the event log from 17 Oct to 25 Dec: 91 setting changes in all projects against 627 checklist lines judged). **O** the owner asked for it.
+
+| Today | Verdict | Where, and why |
+|---|---|---|
+| **Head:** back, name, Talk | keep | |
+| Not on GitHub | keep | Now a link to its Inbox item; an icon on the phone |
+| Lead on/off + Lead menu (restart, stop with confirm) | merge | One button. R |
+| Start the lead | keep | In the same place, primary, when it is off |
+| "Updated just now" | drop | Silent while well. "Last updated … Retrying" stays |
+| **Overview:** Now sentence | keep | First thing seen |
+| Its explanation and button | merge | The list under it is the button. R |
+| Phase track | fold | Shown until building starts |
+| Outcome pips on it | merge | The Outcomes tab says 3/7. R |
+| Figures line | drop | Each figure is in a tab, a list or the money line. R |
+| Paced ("waiting for your plan window") | merge | The task's own word on its row, as today's sentence says it |
+| Needs you now, When you have a minute | keep | Same words, right under the sentence. Five at most, then "All n in the Inbox" |
+| Checklist: goal, dates, cost, count | keep | One sentence, near the top (it was at the bottom) |
+| Checklist lines, "You said" | merge | With In progress: each line shows the task working on it |
+| Accepted and moved lines | fold | "Show the 2 you accepted…" |
+| Outside this checklist | keep | "Outside this round", with why. Its cost is on the task's page |
+| In progress: glyph, step | merge | This round |
+| Role and age on a card | move | Role to the Tasks tab, age to the task's page |
+| Five-stage bar on a card | drop | One word instead. The task's page keeps the stages |
+| All n open tasks | merge | The Tasks tab |
+| Recent, with Details | keep | "Lately", three. Details stay on Activity rows, as today (not drawn in this sample) |
+| All activity | keep | "Everything that happened" |
+| Spent today, so far, where it went, "not a bill" | fold | One money line. Opens by itself at the limit |
+| Claude plan week | drop | Sidebar, phone's top bar, Settings for every project. R |
+| Team states, Open the Office | drop | Map and Office. Roles in Settings. R |
+| How it runs: shipping, gating, app name, GitHub | move | Settings; the app name is in the Lead menu |
+| **Messages:** open ones | merge | Inbox, and the top of Questions and answers. I |
+| Earlier threads: body, pictures, choices, suggestion, command and output, replies, Talk about this | move | Docs › Questions and answers, with a find box. Pictures and commands draw with today's `askMedia` and `askRun` |
+| Its explanation | merge | One sentence |
+| **Tasks:** 12 groups | merge | Stuck (asked, stalled), Now (working, plan window, in review), Next (queued, waiting for OK, requests, paused), Finished. Failed and cancelled are folded |
+| Rows: title, role, reason, minutes left, time | keep | Plus the place |
+| "Grouped by status" | drop | Explained the page |
+| **Outcomes:** count, explanation, drafts, outcomes, met when, built by | keep | Unmet first. A row opens in place |
+| Codes (AC-4) | fold | Inside the row |
+| Team checks | fold | As today; failing ones first |
+| **Audits:** running panel | keep | Same panel, first in "What the auditor found", while one runs |
+| Last audit, when audits start | keep / fold | A line; the rule is in "How audits work" (say the project's real rule: `auditMode`) |
+| Run an audit now (confirm) | keep | Same section |
+| Your call: impact, severity, costly, technical, note, yes/no | keep | Open. Technical details folded, as today |
+| Being fixed | keep | Under your call |
+| Settled, past audits, who the auditor is | fold | |
+| **Docs:** charter with edit, save, approve, quote, changed | keep | Read first, Edit when wanted |
+| Rulings, add | keep | Newest first (was last); codes gone from the row |
+| Brief, spec, design (clickable screens, merged, files), contracts, approval lines | keep | "The plan" |
+| Lead's plan, ledger, team messages | keep | "Behind the scenes" |
+| Talk about this | keep | On every document that has it today |
+| **Activity:** days, rows, Only problems, Details, older, How well it's working | move | A page under Overview; the tabs stay |
+| Its project picker | drop | The big Activity page has it |
+| Count summary | drop | R; on the big Activity page |
+| **Settings:** section list at the side | drop | All of it fits in about one screen and a half |
+| Approvals, Gating (earned note) | merge | "What you approve" |
+| Money, Shipping, Reporting, What you read, agents at once, lead's model | fold | One line each with its value; opens in place. S |
+| Team table, numbers, close or reopen | fold | At the end |
+| Lead state, restart, stop, start | merge | The Lead button on every page. R |
+| Saved, Undo | keep | |
+| Every project's settings | keep | Link at the end |
+| Loading, didn't load, no such project | keep | Today's words. Loading is drawn here |
+| Empty tasks, outcomes, audits, docs, activity | keep | One sentence each (`?state=new`) |
+
+A **closed** project: today's words, "Closed" in place of the Lead button, and Reopen in Settings.
+
+## What the first sentence says
+First that is true: n things need you now / n things wait for you / the lead is off / still in planning (today's words per phase) / the round is finished / waiting for your plan window / being reviewed / the team is building. Take the cases this sample doesn't draw from today's `nowOf`. The second line only says what happens meanwhile.
+
+## What the server must add
+1. `for` on each task: the checklist line it serves. Cards already store it; the project read must send it. Without it a line says "Not started" and its task appears under "Outside this round".
+2. `place: [part, name]` on each task, and which parts are lit or stuck, from the map's data (`../map/README.md`). Until a project is mapped, leave the place and the small map out.
+Everything else is sent today.
+
+## Sizes and motion
+- PC from 1280: sidebar, and the map column at 340–400 px. The page is a container: under 900 px (a tablet, or Talk open) the side column goes below the round. Docs become list, then page, under 820 px.
+- Phone: 44 px targets, 16 px fields. One scroll; only the opened map room scrolls inside its frame.
+- Content fades in over `--dur-base`; arrows turn. A refresh never fades (`.is-still`), and folds, typed text and scroll stay, as `patchRegions` does today. With reduced motion there is neither.
+- Colour never speaks alone: each state has its word or heading.
+
+## Looked at
+Linear (overview, tabs, properties aside), Basecamp (one page per project, latest first), GitHub Projects (status beside the work), Vercel (settings in groups), Apple's Settings (grouped, searchable), Nielsen Norman on progressive disclosure (few things first, at most two levels). Taken: summary first, one level of folding. Not taken: a properties column, saved views, charts.
+
+## For the lead and the owner
+- The eight drops at the top of `changes.md` need the owner's yes. Each can stay without changing the rest.
+- `../../DESIGN.md` and `../inventory.md` still describe eight tabs. They are out of this task's scope; the lead updates them once the owner has chosen.

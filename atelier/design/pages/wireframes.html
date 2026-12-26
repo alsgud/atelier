@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Three ways to arrange a project’s first page</title>
+<link rel="stylesheet" href="../tokens.css">
+<style>
+/* Boxes only: what comes first, what sits beside it, what a phone shows before the first scroll (the dashed line). */
+body { margin: 0; padding: 32px; background: var(--canvas); color: var(--text); font: 14px/20px var(--font-sans, system-ui); }
+main { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 40px; max-width: 1440px; }
+h1 { font: 400 28px/36px var(--font-display); margin: 0 0 24px; } h2 { font-size: 16px; margin: 0 0 4px; } p { margin: 0 0 16px; color: var(--text-2); }
+.pc, .ph { display: grid; gap: 6px; background: var(--surface); padding: 12px; border-radius: 10px; position: relative; }
+.pc { height: 260px; } .ph { width: 150px; height: 300px; margin-top: 16px; }
+.b { background: var(--surface-selected); border-radius: 5px; padding: 5px 8px; font-size: 12px; line-height: 16px; overflow: hidden; } .b.m { box-shadow: inset 0 0 0 1.5px var(--active); }
+.line { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--needs); }
+</style></head><body><h1>Three ways to arrange a project’s first page</h1><main>
+<section><h2>A. What waits and the round, with the map beside it</h2><p>Chosen. What waits is first on both screens. The map is in sight on the PC and the second thing on the phone.</p>
+  <div class="pc" style="grid-template:auto 70px 1fr 30px/1fr 34%"><div class="b" style="grid-column:1/-1">Tabs</div><div class="b">What waits</div><div class="b m" style="grid-row:2/4;grid-column:2">Map, in words</div><div class="b" style="grid-row:3/5;grid-column:1">This round, line by line</div><div class="b" style="grid-column:2">Money</div></div>
+  <div class="ph" style="grid-template-rows:20px 90px 44px 1fr 24px"><div class="b">Tabs</div><div class="b">What waits</div><div class="b m">Map</div><div class="b">This round</div><div class="b">Money</div><i class="line" style="top:210px"></i></div></section>
+<section><h2>B. The map is the front page</h2><p>The broad view first. But on the phone the decisions fall below the first screen, and a quiet project opens on a page of dark rooms.</p>
+  <div class="pc" style="grid-template:auto 1fr 60px/1fr 1fr"><div class="b" style="grid-column:1/-1">Tabs</div><div class="b m" style="grid-column:1/-1">Map, full width</div><div class="b">What waits</div><div class="b">This round</div></div>
+  <div class="ph" style="grid-template-rows:20px 180px 1fr 50px"><div class="b">Tabs</div><div class="b m">Map</div><div class="b">What waits</div><div class="b">This round</div><i class="line" style="top:210px"></i></div></section>
+<section><h2>C. One long page, no tabs</h2><p>Nothing to choose. But it is as long as today’s pages added together, and finding one setting means scrolling past everything.</p>
+  <div class="pc" style="grid-template-rows:40px 50px 40px 40px 1fr"><div class="b">What waits</div><div class="b">This round</div><div class="b m">Map</div><div class="b">Outcomes</div><div class="b">Tasks, docs, settings…</div></div>
+  <div class="ph" style="grid-template-rows:90px 100px 40px 1fr"><div class="b">What waits</div><div class="b">This round</div><div class="b m">Map</div><div class="b">Outcomes, tasks, docs, settings…</div><i class="line" style="top:210px"></i></div></section>
+</main></body></html>
