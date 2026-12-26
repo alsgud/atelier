@@ -87,7 +87,8 @@ test('with no names file there is a map worth looking at: folders as subjects, n
   assert.ok(n['p:ab12:planner.png'], 'a picture a task made');
   assert.ok(!n['p:ab12:icon.png'], 'icons say nothing');
   assert.ok(m.counts.undated >= 1);
-  assert.equal(m.counts.unplaced, m.counts.unplaced | 0);
+  assert.equal(n['AC-1'], undefined);
+  assert.equal(m.counts.unplaced, 1, 'the allergy wish names no folder and no task worked on it: counted, not guessed');
   for (const l of m.links) { assert.ok(l.why); assert.ok(n[l.a] && n[l.b]); }
   for (const x of m.nodes) {
     assert.ok(m.places.pc[x.id] && m.places.phone[x.id], `${x.id} has a place in Full`);
@@ -231,6 +232,23 @@ test('refreshMap works it out in a child process and says whether it changed', a
   assert.ok(map.readMap('child').nodes.length > 5);
   assert.equal(await map.refreshMap('child'), false);
   assert.equal(map.mapState('child').building, false);
+});
+
+test('unnamed subjects stay as first drawn when folders grow, a new folder is added, and stopped work leaves', () => {
+  const repo = project('grow'); card('grow', 'ef56');
+  map.refreshMapNow('grow');
+  const a = map.readMap('grow'), subs = (m) => m.nodes.filter((n) => n.main).map((n) => n.id).sort();
+  assert.ok(nodesBy(a).ef56);
+  for (let i = 0; i < 30; i++) put(path.join(repo, 'shop', 'screens', `s${i}.js`), '//\n');
+  for (const f of ['bikes/a.js', 'bikes/b.js']) put(path.join(repo, f), '//\n');
+  git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'grew'); git(repo, 'branch', '-f', 'v2');
+  card('grow', 'ef56', { status: 'paused', reason: 'stopped by the owner' });
+  card('grow', 'gh78', { files: 'bikes/**', title: 'Fit the bikes with baskets' });
+  assert.equal(map.refreshMapNow('grow'), true, map.mapState('grow').problem);
+  const b = map.readMap('grow');
+  assert.equal(nodesBy(b).ef56, undefined);
+  assert.deepEqual(subs(b), [...subs(a), 's-bikes'].sort());
+  for (const id of Object.keys(a.places.pc)) if (b.places.pc[id]) assert.deepEqual(b.places.pc[id].slice(0, 2), a.places.pc[id].slice(0, 2), id);
 });
 
 test('a picture’s shape is read from its own header', () => {
