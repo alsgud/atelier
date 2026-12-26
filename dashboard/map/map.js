@@ -204,7 +204,7 @@ function pop(o) {
 }
 export function point(o, now) {
   if (o === V.hover && !now) return; V.hover = o; clearTimeout(V.peekTimer); V.ui.box.classList.toggle('pm-on', !!o); light(); if (full()) moved();
-  const show_ = () => { unpeek(); if (!V.root || !o || (!full() && (V.phone || (Story.now && o === V.sel)))) return; const e = pop(o); V.ui.air.append(e); e.style.transition = 'none'; V.peek = { o, e, w: e.offsetWidth, h: e.offsetHeight }; peekAt(); e.getBoundingClientRect(); e.style.transition = ''; e.classList.add('pm-in'); }; // it grows out of the thing itself, never flies in from a corner
+  const show_ = () => { unpeek(); if (!V.root || !o || (!full() && (V.phone || (Story.now && o === V.sel)))) return; const e = pop(o); V.ui.air.append(e); e.style.transition = 'none'; const [t, , b] = pad(), over = e.offsetHeight - (V.h - t - b); if (over > 0) { const h = parseFloat(e.style.getPropertyValue('--h')); if (h) e.style.setProperty('--h', Math.max(80, h - over) + 'px'); } V.peek = { o, e, w: e.offsetWidth, h: e.offsetHeight }; peekAt(); e.getBoundingClientRect(); e.style.transition = ''; e.classList.add('pm-in'); }; // it grows out of the thing itself, never flies in from a corner
   if (now || calm()) show_(); else V.peekTimer = setTimeout(show_, o ? (o.main && !full() ? 420 : V.peek ? 45 : 90) : 60);
 }
 export function unpeek() { clearTimeout(V.peekTimer); if (!V.peek) return; const { e } = V.peek; e.classList.remove('pm-in'); setTimeout(() => e.remove(), 170); V.peek = null; }

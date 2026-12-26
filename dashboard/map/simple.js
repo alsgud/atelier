@@ -223,7 +223,7 @@ export const Room = {
       const h = size * side, c = Simple.bend(a, b, h); let v = size * 0.14 + (c.len < 20 ? 900 : 0), hid = c.len < 20 ? 25 : 0, over = 0;
       for (let i = 0; i <= 40; i++) {
         const [x, y] = c.on(i / 40), off = x < A[0] || x > A[2] || y < A[1] || y > A[3], gone = Math.max(A[0] - 14 - x, x - A[2] - 14, A[1] - 14 - y, y - A[3] - 14) > 0;
-        if (inside(x, y, a, 1) || inside(x, y, b, 1) || lit.some((q) => q !== a && q !== b && inside(x, y, q, 3))) { v += 36; hid += 0.6; } if (inside(x, y, this.name, 5)) { v += 60; over++; } if (gone) v += 40; else if (off) v += 14; for (const q of rest) if (q !== a && q !== b && inside(x, y, q, 0)) v += 0.5;
+        if (inside(x, y, a, 1) || inside(x, y, b, 1) || lit.some((q) => q !== a && q !== b && inside(x, y, q, 3))) { v += 36; hid += 0.6; } if (inside(x, y, this.name, 7)) { v += 160; over++; } if (gone) v += 40; else if (off) v += 14; for (const q of rest) if (q !== a && q !== b && inside(x, y, q, 0)) v += 0.5;
       }
       if (!best || v < best.v) best = { h, v, hid, over };
     }
