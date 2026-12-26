@@ -238,6 +238,21 @@ test('a section that takes its real height a frame late is corrected by us, not 
   assert.equal(p.root.style.overflowAnchor, '');
 });
 
+// The Overview at 390 again: the redrawn section starts at the old one's height and is shorter once drawn, so the
+// browser pulls the scroll back to the new end of the page. That was taken for the owner scrolling.
+test('a section that turns out shorter a frame later, at the foot, still leaves the rows where they were', () => {
+  const frames = [];
+  const p = stand({ ids: ROWS20, y: FOOT, extra: { requestAnimationFrame: f => frames.push(f) } });
+  const frame = () => frames.splice(0).forEach(f => f());
+  const before = p.top('r13');
+  p.box.keepPlace(() => p.draw(ROWS20));
+  frame();
+  p.grow(ROWS20.slice(0, -1));
+  frame();
+  assert.equal(p.top('r13') - before, 0);
+  assert.equal(p.root.style.overflowAnchor, '');
+});
+
 // The screens' own redraws, with keepPlace the real one: each must come through it.
 const MORE = ['new', ...ROWS20];
 
