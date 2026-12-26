@@ -30,14 +30,14 @@ They named every shape correctly except the difference between bright and dark n
 |---|---|
 | Still too many words for one glance | At most two keywords per subject, one beside pictures |
 | Order exists only in the panel | The story of one thing is drawn on the map, step to step |
-| Things that stepped back were hard to read | They stay twice as bright |
+| Things that stepped back were hard to read | They stay about a third brighter |
 | "3 happening now" was all red, with one stuck | "1 stuck, 2 being worked on" |
 | On a phone, search results were cut at the edge | More room round what is found; what is further out is counted |
 | The blue box round a chosen thing looked like an editing handle, and was a fourth colour | A thin chalk line |
 | On a phone the window sign had no word beside it | The bar at the bottom uses the same signs, with words |
 | "Your words" was said twice when opened | "About Her page" |
 
-And one more, seen while fixing those: "What happened" on a phone squeezed the whole map into half the screen, so names ran into each other. The map now keeps its size and slides to what you read.
+And two more, seen while fixing those. Pointing at a step pulled hidden papers out on top of their neighbours: pointing now only ties together what is already there. And "What happened" on a phone squeezed the whole map into half the screen, so names ran into each other. The map now keeps its size and slides to what you read.
 
 **Not taken**
 - *Titles only, seen whole.* The owner picked the montage for its pictures, words and decisions. One or two keywords each is the least that keeps it one.

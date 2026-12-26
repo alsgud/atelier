@@ -93,7 +93,7 @@ function light() {
   const trail = Story.now?.one && V.pick ? [...new Set(Story.now.steps.filter((s) => s.main || Story.now.all).map((s) => s.o))].filter((o) => o.sub === V.pick.id) : []; V.trail = trail.length > 1 && trail.length < 10 && (!from || trail.includes(from));
   if (V.trail) { for (const o of trail) o.lit = 2; V.focus = trail; V.lines = trail.slice(1).map((o, i) => ({ a: trail[i], b: o })); if (V.lines[0].a !== old?.a || V.lines[0].b !== old?.b) V.lineIn = 0; }
   else if (from && !(V.phone && !V.pick)) { // its own few strongest links; one that leads to another subject is drawn to that subject, whose things stay put away
-    const ends = new Set(); for (const [b, l] of from.near) { if (V.lines.length >= 5) break; if (from.main ? !b.main : b.id === from.sub) continue; const end = b.sub === from.sub || b.want ? b : P.by[b.sub]; if ((V.pick && end.sub !== V.pick.id) || (V.phone && !end.main && !end.want)) continue; if (ends.has(end) || end === from) continue; ends.add(end); end.lit = Math.max(end.lit, 1); V.lines.push({ ...l, a: l.a === from ? from : end, b: l.a === from ? end : from }); }
+    const ends = new Set(); for (const [b, l] of from.near) { if (V.lines.length >= 5) break; if ((from.main ? !b.main : b.id === from.sub) || (b.sub === from.sub && b.t === 2 && !b.main)) continue; /* it never pulls out more things: those have no room of their own and would land on others */ const end = b.sub === from.sub || b.want ? b : P.by[b.sub]; if ((V.pick && end.sub !== V.pick.id) || (V.phone && !end.main && !end.want)) continue; if (ends.has(end) || end === from) continue; ends.add(end); end.lit = Math.max(end.lit, 1); V.lines.push({ ...l, a: l.a === from ? from : end, b: l.a === from ? end : from }); }
     if (V.lines[0]?.a !== old?.a || V.lines[0]?.b !== old?.b) V.lineIn = 0;
   }
   Story.mark(from); need_();
@@ -104,7 +104,7 @@ function light() {
 let spread = '';
 function found() {
   const n = Math.round(Math.log2(V.cam.k) * 4), key = [P.m.name, P.form, query, group?.key, n, hits.length].join('|'); if (key === spread) return; spread = key; for (const o of P.all) { o.found = 0; o.ax = o.ay = 0; } if (!hits.length) return;
-  const K = 2 ** (n / 4), put = P.subs.map((s) => [s.x * K, s.y * K, Math.max(s.w * K * 0.8, V.phone ? 88 : 104), Math.max(s.h * K, V.phone ? 48 : 58)]), free = (x, y, w, h, m = 4) => !put.some((q) => Math.abs(q[0] - x) < (q[2] + w) / 2 + m && Math.abs(q[1] - y) < (q[3] + h) / 2 + m), side = V.phone ? 84 : 124, [L, T, R, B] = bounds(P.subs).map((v) => v * K); /* never past the edge of the map, where the bars are */
+  const K = 2 ** (n / 4), put = P.subs.map((s) => [s.x * K, s.y * K, Math.max(s.w * K, V.phone ? 88 : 104), Math.max(s.h * K, V.phone ? 48 : 58)]), free = (x, y, w, h, m = 4) => !put.some((q) => Math.abs(q[0] - x) < (q[2] + w) / 2 + m && Math.abs(q[1] - y) < (q[3] + h) / 2 + m), side = V.phone ? 84 : 124, [L, T, R, B] = bounds(P.subs).map((v) => v * K); /* never past the edge of the map, where the bars are */
   const list = hits.filter((o) => !o.main).sort((a, b) => (a.t === 0 ? 0 : 1) - (b.t === 0 ? 0 : 1)); for (const o of hits) if (o.main) o.found = 1;
   for (const o of list) {
     const s = o.kind === 'pic' ? Math.max(K, side / Math.max(o.w, o.h)) : Math.max(Math.min(K, Montage.cap(V, o) / o.f), (V.phone ? 12 : 13.5) / o.f), w = o.w * s, h = o.h * s, x = o.x * K, y = o.y * K; if (put.length > P.subs.length + (V.phone ? 14 : 30)) break;
