@@ -1,0 +1,241 @@
+// The project map's data (lib/project-map.mjs), on made-up projects: it works with no names file, does nothing when
+// nothing changed, reads the team branch and not the folder, keeps places, leaves text as plain text without keys or
+// folders, keeps the last good map when a source breaks, and serves only its own pictures.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-map-'));
+process.env.ATELIER_HOME = path.join(tmp, 'home');
+process.env.ATELIER_NO_TICK = '1';
+const HOME = process.env.ATELIER_HOME;
+const map = await import('../lib/project-map.mjs');
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof text === 'string' || Buffer.isBuffer(text) ? text : JSON.stringify(text)); };
+function git(cwd, ...args) {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+}
+const png = (w, h) => { const b = Buffer.alloc(64); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+
+const EVIL = '<img src=x onerror=alert(1)> & "quotes"';
+const RULINGS = `# Rulings
+
+## R-1: The shop opens with one big green button. The owner said 'one big green button and nothing else' about it.
+_2026-03-02 · owner, chat: 'keep the first page to one button'_
+
+## R-2: Vans go out on Tuesdays and Fridays only.
+_2026-03-04 · owner, chat_
+`;
+
+// One made-up project: a vegetable box shop on the team branch "v2".
+function project(alias, { base = 'v2' } = {}) {
+  const repo = path.join(tmp, 'repos', alias);
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  for (const f of ['shop/basket.js', 'shop/account.js', 'shop/pay.js', 'vans/routes.py', 'vans/days.py', 'vans/map.py']) put(path.join(repo, f), '// made up\n');
+  put(path.join(repo, 'atelier/RULINGS.md'), RULINGS);
+  put(path.join(repo, 'atelier/research/routes.md'), '# How vans pick their way\n\nEvery van takes the shortest road that still passes the school before nine.\n');
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'first');
+  git(repo, 'branch', base);
+  const repos = fs.existsSync(path.join(HOME, 'repos.json')) ? JSON.parse(fs.readFileSync(path.join(HOME, 'repos.json'))) : {};
+  put(path.join(HOME, 'repos.json'), { ...repos, [alias]: repo });
+  put(path.join(HOME, 'projects', `${alias}.json`), { alias, base, name: 'Greengate' });
+  put(path.join(HOME, 'projects', alias, 'criteria.json'), { criteria: [{ id: 'AC-1', statement: 'Nobody gets a vegetable they are allergic to, ever, in any box', level: 'owner', status: 'approved', history: [{ at: '2026-03-01T00:00:00Z', status: 'approved' }] }] });
+  put(path.join(HOME, 'projects', alias, 'checklist.json'), [{ n: 1, at: '2026-03-03T00:00:00Z', items: [
+    { id: 'C-1', text: 'Swap one vegetable in the shop without calling', status: 'open' },
+    { id: 'C-2', text: `The vans never wait ${EVIL}`, status: 'accepted', judgedAt: '2026-03-05T00:00:00Z' },
+    { id: 'C-3', text: 'An accepted shop wish with no day kept', status: 'accepted' },
+  ] }]);
+  return repo;
+}
+const card = (alias, id, over = {}, body = 'Do it, as R-2 says.') => put(path.join(HOME, 'board', `${id}.md`),
+  `---\n${Object.entries({ id, title: `Build the van route planner ${id}`, project: alias, role: 'builder', status: 'running', files: 'vans/**', for: 'C-2', created: '2026-03-04T00:00:00Z', updated: '2026-03-06T00:00:00Z', ...over }).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n${body}\n`);
+const read = (alias, f) => fs.readFileSync(path.join(map.mapDir(alias), f), 'utf8');
+const nodesBy = (m) => Object.fromEntries(m.nodes.map((n) => [n.id, n]));
+
+test('with no names file there is a map worth looking at: folders as subjects, names of four words', () => {
+  project('veg'); card('veg', 'ab12');
+  put(path.join(HOME, 'runs', 'ab12', 'evidence', 'planner.png'), png(800, 600));
+  put(path.join(HOME, 'runs', 'ab12', 'evidence', 'icon.png'), png(32, 32));
+  put(path.join(HOME, 'projects', 'veg', 'chat.jsonl'), [
+    { id: 't1', at: '2026-03-06T00:00:00Z', from: 'owner', text: 'Can the vans leave a bit earlier on Fridays?', files: [] },
+    { id: 't2', at: '2026-03-06T01:00:00Z', from: 'lead', text: 'Yes they can, I will change the vans.', files: [] },
+  ].map((m) => JSON.stringify(m)).join('\n') + '\n');
+
+  assert.equal(map.refreshMapNow('veg'), true, map.mapState('veg').problem);
+  const m = map.readMap('veg'), n = nodesBy(m);
+  assert.deepEqual(m.nodes.filter((x) => x.main).map((x) => x.name).sort(), ['Research', 'Shop', 'Vans']);
+  assert.equal(n['C-1'].name, 'Swap one vegetable in');
+  assert.equal(n['C-1'].sub, 's-shop');
+  assert.equal(n['C-1'].open, 1);
+  assert.equal(n['C-2'].sub, 's-vans');
+  assert.equal(n['C-3'].t, 0, 'no day kept: no time is made up');
+  assert.equal(n['R-1'].said, 1);
+  assert.equal(n['R-1'].words, 'keep the first page to one button');
+  assert.equal(n['R-2'].sub, 's-vans');
+  assert.equal(n['d:atelier/research/routes.md'].name, 'How vans pick their');
+  assert.match(n['d:atelier/research/routes.md'].line, /shortest road/);
+  assert.equal(n.ab12.kind, 'task');
+  assert.equal(n.ab12.state, 'working');
+  assert.equal(n['m:t1'].kind, 'said');
+  assert.ok(!m.nodes.some((x) => x.words?.includes('I will change')), 'only the owner’s words');
+  assert.ok(n['p:ab12:planner.png'], 'a picture a task made');
+  assert.ok(!n['p:ab12:icon.png'], 'icons say nothing');
+  assert.ok(m.counts.undated >= 1);
+  assert.equal(m.counts.unplaced, m.counts.unplaced | 0);
+  for (const l of m.links) { assert.ok(l.why); assert.ok(n[l.a] && n[l.b]); }
+  for (const x of m.nodes) {
+    assert.ok(m.places.pc[x.id] && m.places.phone[x.id], `${x.id} has a place in Full`);
+    assert.ok(m.simple.places.pc.at[x.id] && m.simple.places.phone.at[x.id], `${x.id} has a place in Simple`);
+  }
+});
+
+test('nothing changed means no work, and a runner’s heartbeat is not a change', () => {
+  const before = fs.statSync(path.join(map.mapDir('veg'), 'map.json')).mtimeMs, state = read('veg', 'state.json');
+  assert.equal(map.refreshMapNow('veg'), false);
+  card('veg', 'ab12', { heartbeat: '2026-03-06T05:00:00Z', cost_usd: 3 });
+  assert.equal(map.refreshMapNow('veg'), false);
+  assert.equal(fs.statSync(path.join(map.mapDir('veg'), 'map.json')).mtimeMs, before);
+  assert.equal(read('veg', 'state.json'), state);
+});
+
+test('readMap: the same version says so, pictures get the given addresses, a new address is a new version', () => {
+  const sign = (s) => (id, size) => `/pic/${s}/${size}/${encodeURIComponent(id)}`;
+  const a = map.readMap('veg', { picture: sign('one') });
+  const pic = a.nodes.find((n) => n.kind === 'pic');
+  assert.equal(pic.small, `/pic/one/small/${encodeURIComponent(pic.id)}`);
+  assert.equal(pic.large, `/pic/one/large/${encodeURIComponent(pic.id)}`);
+  assert.deepEqual(map.readMap('veg', { picture: sign('one'), v: a.v }), { v: a.v, same: true });
+  assert.notEqual(map.readMap('veg', { picture: sign('two'), v: a.v }).v, a.v);
+  assert.equal(map.pictureFile('veg', pic.id), fs.realpathSync(path.join(HOME, 'runs', 'ab12', 'evidence', 'planner.png')));
+  assert.equal(map.pictureFile('veg', 'C-1'), null);
+  assert.equal(map.pictureFile('veg', '../../repos.json'), null);
+  assert.ok(!JSON.stringify(a).includes(path.basename(tmp)), 'no folder of this PC in the answer');
+});
+
+test('before a first map: building, and no nodes', () => {
+  const m = map.readMap('nobody');
+  assert.equal(m.building, true);
+  assert.deepEqual(m.nodes, []);
+  assert.throws(() => map.readMap('../x'), /isn’t a project name/);
+});
+
+test('the team branch is read, not the folder on disk', () => {
+  const repo = project('branch'); // checked out on main; the team works on v2
+  put(path.join(repo, 'atelier/RULINGS.md'), RULINGS + '\n## R-3: Only on main, never on the team branch of the shop.\n_2026-03-09 · owner_\n');
+  git(repo, 'commit', '-qam', 'on main');
+  put(path.join(repo, 'atelier/RULINGS.md'), RULINGS + '\n## R-4: Not even saved, only in the shop folder.\n_2026-03-09 · owner_\n');
+  map.refreshMapNow('branch');
+  const ids = map.readMap('branch').nodes.map((n) => n.id);
+  assert.ok(ids.includes('R-2'));
+  assert.ok(!ids.includes('R-3') && !ids.includes('R-4'));
+  const status = spawnSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).stdout;
+  assert.equal(status.trim(), 'M atelier/RULINGS.md', 'the project’s repo is left as it was');
+});
+
+test('untrusted text stays plain text; keys, addresses and folders are taken out', () => {
+  const n = nodesBy(map.readMap('veg'));
+  assert.equal(n['C-2'].words, `The vans never wait ${EVIL}`);
+  assert.equal(map.scrub('write to ann@example.com'), 'write to an email address');
+  assert.equal(map.scrub('see C:\\Users\\Ann Smith\\Documents\\shop\\a.txt now'), 'see a folder on your PC now');
+  assert.equal(map.scrub('in /home/ann/shop and ~/notes/x'), 'in a folder on your PC and a folder on your PC');
+  assert.ok(!map.scrub('key sk-ant-api03-abcdefghijklmnopqrstuvwx').includes('abcdefgh'));
+  assert.ok(!map.scrub('token: hunter2hunter2').includes('hunter2'));
+  assert.equal(map.scrub('the @types/node package and/or R-4'), 'the @types/node package and/or R-4');
+});
+
+test('with a names file: its names and subjects, chosen pictures, heard words, and nothing outside the run folders', () => {
+  project('named'); card('named', 'cd34', { status: 'done' });
+  put(path.join(HOME, 'runs', 'cd34', 'evidence', 'shot.l.png'), png(900, 600));
+  put(path.join(HOME, 'runs', 'cd34', 'evidence', 'shot.s.png'), png(420, 280));
+  put(path.join(tmp, 'private.png'), png(900, 600));
+  const names = {
+    name: 'Greengate',
+    subjects: [{ id: 'shop', name: 'The shop', is: 'Where people choose', paths: ['shop/'], pieces: [['Basket', ['shop/basket.js']]] }, { id: 'vans', name: 'Getting it there', paths: ['vans/'] }],
+    ideas: { 'C-1': ['Swap without calling', 'shop'], 'C-3': [null] },
+    rules: { 'R-1': ['One green button', 'shop'] },
+    keys: { 'C-1': ['Swap a vegetable'], 'R-1': ['One button', 'The first page has one button.'] },
+    heard: { 'R-1': 'one button' },
+    pics: [
+      { id: 'first', src: path.join(HOME, 'runs', 'cd34', 'evidence', 'shot.l.png'), name: 'The first box', sub: 'shop', big: 2 },
+      { id: 'spy', src: path.join(tmp, 'private.png'), name: 'Not ours', sub: 'shop' },
+      { id: 'up', src: '../../../../private.png', name: 'Not ours either', sub: 'shop' },
+    ],
+  };
+  put(path.join(map.mapDir('named'), 'names.json'), names);
+  assert.equal(map.refreshMapNow('named'), true, map.mapState('named').problem);
+  const m = map.readMap('named'), n = nodesBy(m);
+  assert.equal(n['C-1'].name, 'Swap without calling');
+  assert.equal(n['C-1'].key, 'Swap a vegetable');
+  assert.equal(n['C-3'], undefined, 'left off by the names file');
+  assert.equal(n['R-1'].plain, 'The first page has one button.');
+  assert.equal(n['R-2'].sub, 'vans', 'a decision made after the names file is placed by itself');
+  assert.equal(n['shop.0'].kind, 'piece');
+  assert.equal(m.simple.places.pc.at['shop.0'], undefined, 'pieces are Full only');
+  assert.ok(m.simple.places.pc.at['q:R-1']);
+  assert.deepEqual(m.simple.heard, { 'R-1': 'one button' });
+  assert.ok(n.first && !n.spy && !n.up);
+  assert.notEqual(map.pictureFile('named', 'first', 'small'), map.pictureFile('named', 'first', 'large'));
+  assert.equal(JSON.parse(read('named', 'names.json')).name, 'Greengate', 'the names file is never written');
+  assert.deepEqual(JSON.parse(read('named', 'names.json')), names);
+});
+
+test('things added and removed: nothing that was placed moves, in the stored map', () => {
+  const a = map.readMap('named');
+  const rounds = JSON.parse(fs.readFileSync(path.join(HOME, 'projects', 'named', 'checklist.json')));
+  rounds[0].items = rounds[0].items.filter((i) => i.id !== 'C-2');
+  rounds[0].items.push(...Array.from({ length: 12 }, (_, i) => ({ id: `C-${10 + i}`, text: `New shop wish number ${i} for the basket`, status: 'open' })));
+  put(path.join(HOME, 'projects', 'named', 'checklist.json'), rounds);
+  assert.equal(map.refreshMapNow('named'), true);
+  const b = map.readMap('named');
+  assert.equal(nodesBy(b)['C-2'], undefined);
+  assert.ok(nodesBy(b)['C-21']);
+  const moved = (x, y) => Object.keys(x).filter((id) => y[id] && (x[id][0] !== y[id][0] || x[id][1] !== y[id][1]));
+  assert.deepEqual(moved(a.places.pc, b.places.pc), []);
+  assert.deepEqual(moved(a.simple.places.pc.at, b.simple.places.pc.at), []);
+  assert.deepEqual(moved(a.simple.places.phone.at, b.simple.places.phone.at), []);
+});
+
+test('a broken source leaves the last good map and says why in one sentence', () => {
+  const good = map.readMap('named'), file = path.join(HOME, 'projects', 'named', 'checklist.json'), was = fs.readFileSync(file);
+  put(file, '[{ half');
+  assert.equal(map.refreshMapNow('named'), false);
+  const m = map.readMap('named');
+  assert.match(m.problem, /checklist\.json isn’t valid/);
+  assert.equal(m.nodes.length, good.nodes.length);
+  assert.notEqual(m.v, good.v, 'an open page hears of the problem');
+  assert.ok(!m.problem.includes(path.basename(tmp)));
+  put(file, was);
+  map.refreshMapNow('named', { force: true });
+  assert.equal(map.readMap('named').problem, undefined);
+});
+
+test('a team branch that isn’t there is a problem, not an empty map', () => {
+  project('gone');
+  put(path.join(HOME, 'projects', 'gone.json'), { alias: 'gone', base: 'v9' });
+  assert.equal(map.refreshMapNow('gone'), false);
+  assert.match(map.mapState('gone').problem, /team branch \(v9\)/);
+  assert.equal(map.mapState('gone').building, false);
+});
+
+test('refreshMap works it out in a child process and says whether it changed', async () => {
+  project('child');
+  const [a, b] = await Promise.all([map.refreshMap('child'), map.refreshMap('child')]);
+  assert.equal(a, true, map.mapState('child').problem);
+  assert.equal(b, true, 'asked twice at once: one piece of work');
+  assert.ok(map.readMap('child').nodes.length > 5);
+  assert.equal(await map.refreshMap('child'), false);
+  assert.equal(map.mapState('child').building, false);
+});
+
+test('a picture’s shape is read from its own header', () => {
+  const f = path.join(tmp, 'x.png'); put(f, png(640, 480));
+  assert.deepEqual(map.imageSize(f), [640, 480]);
+  put(f, 'not a picture at all, only words here');
+  assert.equal(map.imageSize(f), null);
+});
