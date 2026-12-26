@@ -352,3 +352,129 @@ test('a gate merge must name the commit under review, in the terminal too', () =
   assert.ok(!gitx.git(repo, 'merge-base', '--is-ancestor', later, 'main').ok);
   assert.match(fs.readFileSync(BIN, 'utf8'), /sha: typeof flags\.commit === 'string'/, 'the CLI passes --commit on');
 });
+
+// ---------- point 6: forged news ----------
+async function watchOnce(lines) {
+  const env = { ...process.env, ATELIER_ROLE: 'lead', ATELIER_PROJECT: ALIAS, ATELIER_WATCH_BATCH_MS: '0' };
+  const mark = path.join(project.dir(ALIAS), 'watch.offset');
+  fs.writeFileSync(mark, String(events.end())); // from here on
+  for (const l of lines) fs.appendFileSync(paths.events, JSON.stringify({ ts: new Date().toISOString(), id: ALIAS, project: ALIAS, ...l }) + '\n');
+  const w = spawn(process.execPath, [BIN, 'watch', ALIAS, '--once'], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  w.stdout.on('data', d => { out += d; }); w.stderr.on('data', d => { out += d; });
+  const timer = setTimeout(() => w.kill(), 60_000);
+  await new Promise(r => w.on('close', r));
+  clearTimeout(timer);
+  return out;
+}
+
+test('the watch says OWNER DECIDED only for the owner, or for Atelier reporting an approved command', async () => {
+  const out = await watchOnce([
+    { type: 'ask-answered', msg: 'A-1 "one" APPROVED' },                                        // nobody recorded
+    { type: 'gate', msg: 'design approved by owner: "yes"', actor: 'atelier' },                 // a shell nobody can name
+    { type: 'ask-answered', msg: 'A-2 "two" APPROVED', actor: 'atelier' },
+    { type: 'ruling', msg: 'R-9: do it', actor: 'specialist' },
+    { type: 'ask-answered', msg: 'A-3 "three" APPROVED and ran: OK.', actor: 'atelier' },
+    { type: 'ask-answered', msg: 'A-4 "four" ANSWERED: B', actor: 'owner' },
+  ]);
+  const said = out.split(/\r?\n/).filter(l => /^(OWNER DECIDED|TEAM) · (ask|gate|ruling)/.test(l)).map(l => `${l.split(' · ')[0]} ${/A-\d|design|R-9/.exec(l)[0]}`);
+  assert.deepEqual(said, ['TEAM A-1', 'TEAM design', 'TEAM A-2', 'TEAM R-9', 'OWNER DECIDED A-3', 'OWNER DECIDED A-4'], out);
+});
+
+test('every decision the owner makes in the dashboard is recorded as the owner’s', async () => {
+  const from = eventLog().length;
+  const q = asks.ask(ALIAS, { kind: 'question', title: 'Which one', todo: 'Pick one', body: BODY });
+  await act({ action: 'ask-answer', project: ALIAS, id: q.id, verdict: 'answer', text: 'B' });
+  await act({ action: 'lead-note', project: ALIAS, text: 'a note' });
+  await act({ action: 'ruling', project: ALIAS, text: 'Keep it calm' });
+  cards.save({ meta: { id: 'qq1', title: 'Asks', status: 'needs-you', project: ALIAS, role: 'builder', iterations: '3', hours: '1' }, body: 'x' });
+  await act({ action: 'answer', id: 'qq1', text: 'go on' });
+  await act({ action: 'dial', project: ALIAS, dial: 'reporting', value: 'everything' });
+  const mine = eventLog().slice(from).filter(e => ['ask-answered', 'owner-note', 'ruling', 'answered', 'reporting'].includes(e.type));
+  assert.deepEqual(mine.map(e => [e.type, e.actor]), ['ask-answered', 'owner-note', 'ruling', 'answered', 'reporting'].map(t => [t, 'owner']));
+});
+
+// ---------- point 7: Decided today ----------
+test('Decided today counts an approved command once, and the settings that change how agents work', async () => {
+  const words = () => inbox.decidedToday().map(d => d.what);
+  const n = words().length;
+  const a = markerAsk('Count me');
+  const body = { action: 'ask-answer', project: ALIAS, id: a.id, verdict: 'approve', version: owner.versions.ask(askNow(a.id)) };
+  assert.equal((await act({ ...body, faceId: await signed((await act(body)).body.signWith) })).status, 200);
+  await until('the command finished', () => ['done', 'failed'].includes(askNow(a.id).run.state));
+  assert.equal(words().length, n + 1, 'once, not again with its result');
+  assert.equal(words()[0], 'Approved a command for the lead');
+  assert.equal(eventLog().filter(e => e.type === 'ask-answered').at(-1).actor, 'atelier', 'the result is Atelier’s report');
+  await act({ action: 'dial', project: ALIAS, dial: 'leadModel', value: 'sonnet' });
+  assert.equal(words()[0], 'Changed the lead’s model');
+  await act({ action: 'agents', pc: 5 });
+  assert.equal(words()[0], 'Changed how many agents work at once');
+  const grace = { action: 'owner-grace', minutes: 60 };
+  assert.equal((await act({ ...grace, faceId: await signed((await act(grace)).body.signWith) })).status, 200);
+  assert.equal(words()[0], 'Changed how long one Face ID lasts');
+  events.as('owner', () => events.emit('atelier', 'agent-account', 'agents run as you again'));
+  assert.equal(words()[0], 'Set agents to run as you again');
+  events.as('owner', () => events.emit('atelier', 'agent-account', 'switching agents to their own account: new tasks wait until running ones finish'));
+  assert.equal(words()[0], 'Switched agents to their own account');
+  // Atelier's own lines about the switch aren't decisions, even from inside the owner's click.
+  const m = words().length;
+  events.as('owner', () => events.emit('atelier', 'agent-account', 'agents now run as their own account'));
+  assert.equal(words().length, m);
+  // Tuesday hears it in words too.
+  assert.equal(asks.plainEvent({ type: 'ask-approved', msg: `${a.id} "Count me" approved` }, asks.all(ALIAS)), 'You approved “Count me”, and its command started');
+});
+
+// ---------- point 8: ids that could be paths ----------
+test('an id that could be a path never reaches the file system', async () => {
+  const outside = path.join(root, 'outside');
+  for (const id of ['../../outside', '..', '.', 'a/b', 'a\\b', 'C:x', '', 'a b', 'x.md']) {
+    assert.throws(() => homeLib.runDir(id), /isn’t a task/, JSON.stringify(id));
+    assert.throws(() => cards.cardPath(id), /isn’t a task/, JSON.stringify(id));
+  }
+  assert.ok(!fs.existsSync(outside));
+  // The ids Atelier makes itself: tasks, audits and leads.
+  for (const id of ['ab12', 'audit-atelier-ui', 'lead-tuesday_opt']) {
+    assert.equal(homeLib.runDir(id), path.join(paths.runs, id));
+    assert.equal(cards.cardPath(id), path.join(paths.board, `${id}.md`));
+  }
+  for (const bad of [{ id: '../x' }, { id: 'a/b' }, { id: { a: 1 } }, { id: ['ab12'] }, { project: '../projects' }, { project: '..' }, { project: 'a\\b' }, { project: 7.5e30 }]) {
+    const n = eventLog().length;
+    const r = await act({ action: 'chat', project: ALIAS, text: 'hello', ...bad });
+    assert.equal(r.status, 400, JSON.stringify([bad, r.body]));
+    assert.equal(r.body.code, 'bad-id');
+    assert.equal(eventLog().length, n);
+  }
+});
+
+test('opening a task’s page never makes a folder', async () => {
+  cards.save({ meta: { id: 'pg1', title: 'Never run', status: 'done', project: ALIAS, role: 'builder', iterations: '3' }, body: 'x' });
+  const r = await fetch(`${base}/api/task/pg1?wait`, { headers: { cookie, ...HTTPS } });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).meta.id, 'pg1');
+  assert.ok(!fs.existsSync(path.join(paths.runs, 'pg1')));
+});
+
+// ---------- point 9: whole files only ----------
+test('what the owner saves is written beside the file and swapped in, never half written in place', async () => {
+  const inPlace = [], write = fs.writeFileSync;
+  const watched = [paths.config, path.join(repo, 'atelier', 'CHARTER.md'), path.join(decisions.holdoutDir(ALIAS), 'holdout.json'), path.join(HOME, 'dashboard-token'),
+    ...['lead.stop', 'lead.restart'].map(f => path.join(project.dir(ALIAS), f))].map(f => path.resolve(f));
+  fs.writeFileSync = (f, ...a) => { if (watched.includes(path.resolve(String(f)))) inPlace.push(path.basename(String(f))); return write(f, ...a); };
+  const tokenWas = fs.readFileSync(path.join(HOME, 'dashboard-token'));
+  try {
+    assert.equal((await act({ action: 'pace', sevenDay: 65 })).status, 200);
+    assert.equal((await act({ action: 'charter-save', project: ALIAS, text: '# Charter\r\nSaved.\r\n' })).status, 200);
+    owner.asOwner(() => owner.setHoldout(ALIAS, path.join(root, 'drafts'), 'node --test again'));
+    assert.equal((await act({ action: 'lead-stop', project: ALIAS })).status, 200);
+    fs.rmSync(path.join(HOME, 'dashboard-token'));
+    assert.match(dashboard.token(), /^[\w-]{24}$/);
+  } finally { fs.writeFileSync = write; fs.writeFileSync(path.join(HOME, 'dashboard-token'), tokenWas); }
+  assert.deepEqual(inPlace, []);
+  assert.equal(readJson(paths.config).pace.sevenDay, 65);
+  assert.equal(fs.readFileSync(path.join(repo, 'atelier', 'CHARTER.md'), 'utf8'), '# Charter\nSaved.\n');
+  assert.equal(readJson(path.join(decisions.holdoutDir(ALIAS), 'holdout.json')).command, 'node --test again');
+  assert.ok(fs.existsSync(path.join(project.dir(ALIAS), 'lead.stop')));
+  assert.deepEqual(fs.readdirSync(HOME).filter(f => f.endsWith('.tmp')), [], 'no temp files left');
+  const src = fs.readFileSync(new URL('../lib/dashboard.mjs', import.meta.url), 'utf8') + fs.readFileSync(new URL('../lib/owner.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /writeFileSync\(/, 'every write in these two files goes through home.mjs');
+});

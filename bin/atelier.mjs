@@ -1746,8 +1746,11 @@ async function watchCmd() {
       continue;
     }
     held = news.keep;
-    // A ruling or answer by another lead or a specialist is team news, never the owner's word.
-    const out = news.lines.map(e => `${OWNER.has(e.type) && !['lead', 'specialist', 'auditor'].includes(e.actor) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
+    // OWNER DECIDED only for a line that says the owner did it, or Atelier's own report that a command they approved has
+    // run (asks.ran). One that names nobody was taken for the owner's too, so any shell that could add a line to the
+    // log could speak for them (audit finding 2). It still arrives, as team news.
+    const owners = e => OWNER.has(e.type) && (e.actor === 'owner' || (e.actor === 'atelier' && e.type === 'ask-answered' && /^A-\d+ "[^\n]*" APPROVED and ran: /.test(e.msg || '')));
+    const out = news.lines.map(e => `${owners(e) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
     // Say why old news is arriving only now, or the lead reads it as fresh. Not when an owner decision released it.
     if (told.planHeld && out.length && !news.lines.some(e => OWNER.has(e.type))) out.unshift('PLAN PACE · Atelier was holding work to stay on an even share of the week; it has caught up, so this news waited until now.');
     if (out.length) console.log(out.join('\n'));
