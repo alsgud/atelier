@@ -32,7 +32,7 @@
 .tk-who .n span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Another lead has something new: the mark sits on the arrow that shows them, so it never reads as this lead’s state */
 .tk-who .n .sw { position: relative; display: inline-flex; overflow: visible; }
-.tk-who .sw .tk-new { position: absolute; top: -1px; right: -4px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--surface); }
+.tk-who .sw .tk-bub { position: absolute; top: -1px; left: 100%; margin-left: 2px; }
 .tk-who .s { display: block; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-2); }
 .tk-who .s.is-active { color: var(--active); }
 .tk-head .end { margin-left: auto; display: flex; }
@@ -55,8 +55,17 @@
 .tk-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); }
 .tk-row.is-new b, .tk-row.is-new small { color: var(--text); font-weight: var(--weight-semibold); }
 .tk-row small i { font-style: normal; color: var(--text); font-weight: var(--weight-medium); }
-/* Unread: ink, never red. A message is not something that needs you. */
-.tk-new { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--ink); }
+/* Unread: a speech bubble with the number, in ink (the theme's brightest neutral), never red: a message is not
+   something that needs you. The tail tells it from the red count by shape. */
+.tk-bub { position: relative; display: inline-block; flex: none; box-sizing: border-box; min-width: 16px; height: 14px; padding: 0 4px; border-radius: 5px; background: var(--ink); color: var(--text-on-ink); font-size: 10px; line-height: 14px; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; text-align: center; }
+.tk-bub::after { content: ""; position: absolute; top: calc(100% - 1px); left: 3px; width: 6px; height: 4px; background: var(--ink); clip-path: polygon(0 0, 100% 0, 0 100%); }
+.tk-row .tk-bub { align-self: center; }
+/* Something new arrived (talk.js): three soft rings in the mark's own colour, then it holds still. */
+.is-ringing::before { content: ""; position: absolute; inset: -3px; border: 1.5px solid var(--ring-color, var(--ink)); border-radius: var(--radius-full); pointer-events: none; opacity: 0; animation: tk-ring var(--dur-pulse) var(--ease-out) var(--ring-at, 0ms) 3; }
+:is(.count, .rc, .badge-n).is-ringing { --ring-color: var(--needs); }
+.nav-item .count.is-ringing { position: relative; }
+@keyframes tk-ring { 0% { opacity: .8; transform: scale(.8); } 70%, 100% { opacity: 0; transform: scale(1.7); } }
+@media (prefers-reduced-motion: reduce) { .is-ringing::before { animation: none; } }
 
 /* Thread: the panel's one scroll. talk.js keeps the place itself, so the browser's own anchoring stays out of it. */
 .tk-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
@@ -281,16 +290,19 @@ html.is-talking { overflow: hidden; }
 .tk-open .icon, .tk-this .icon { width: 16px; height: 16px; }
 .hf-head .end:has(.tk-open) { display: inline-flex; align-items: center; gap: var(--space-3); }
 .page-head .tk-open { margin-left: var(--space-2); }
-.nav-item .msg { margin-left: auto; display: inline-flex; color: var(--text); }
+.nav-item .msg { margin-left: auto; }
 .nav-item .msg + .count { margin-left: var(--space-1); }
 .nav-item .msg + .count:empty { display: none; }
 .tk-open[aria-expanded="true"] { background: var(--surface-selected); }
-.nav-item .msg .icon { width: 15px; height: 15px; }
-.hf-rail .tk-new { position: absolute; top: 7px; right: 7px; }
+/* The marks sit over a corner or in a row that is already taller, so nothing changes size when one comes or goes. */
+.hf-rail .tk-bub { position: absolute; top: 3px; right: 1px; }
+.tk-open { position: relative; }
+.tk-open .tk-bub { position: absolute; top: -6px; right: -6px; }
+.pj-name .tk-bub { align-self: center; }
 .tabbar:has(.tk-tab) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tk-tab { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: var(--size-control-lg); padding: 0; border: 0; background: transparent; color: var(--text-3); font-family: inherit; font-size: 11px; line-height: 14px; font-weight: var(--weight-medium); position: relative; cursor: pointer; }
 .tk-tab .icon { width: 22px; height: 22px; }
-.tk-tab .tk-new { position: absolute; top: 6px; left: calc(50% + 8px); }
+.tk-tab .tk-bub { position: absolute; top: 5px; left: calc(50% + 6px); }
 .p-doc .details-body > .d-talk { display: flex; }
 /* An Inbox item: beside its project, at the top right of the item */
 .focus-head:has(> .tk-this) { position: relative; }

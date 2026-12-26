@@ -486,9 +486,9 @@ function renderChrome() {
     <a href="#/office"${tabIs('office')}>${I('office')}Office</a>
     <a href="#/projects"${tabIs('projects')}>${I('projects')}Projects</a>
     <a href="#/activity"${tabIs('activity')}>${I('activity')}Activity</a>`;
-  if (typeof Talk !== 'undefined') Talk.marks(); // new messages from leads, and the phone's Talk tab
   const title = { inbox: 'Inbox', office: 'Office', activity: 'Activity', effectiveness: 'Effectiveness', projects: 'Projects', new: 'New project', settings: 'Settings', t: 'Task' }[cur] || cur;
   document.title = `${k && now.waiting ? `(${now.waiting}) ` : ''}${title} · Atelier`; // the waiting count in the browser tab, as today
+  if (typeof Talk !== 'undefined') Talk.marks(); // new messages from leads (their mark in the title too), the phone's Talk tab, and the rings for what is new
 }
 
 // The live line in the page head: how fresh the page is. Neutral always (DESIGN §5 states).

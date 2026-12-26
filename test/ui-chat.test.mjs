@@ -2,7 +2,7 @@
 // is typing never moves the box, its caret, the draft or (scrolled up) the thread; a message that didn't get through is
 // sent again under the same clientId, so it is never there twice; nothing the lead writes becomes markup; and a draft
 // belongs to its project and survives a reload. Pictures and videos open over the window, zoom, and are left alone by
-// news (C-54). The page here is a small stand-in for a browser (no dependencies in
+// news (C-54). And the marks for an unread message and the rings for something new (C-57). The page here is a small stand-in for a browser (no dependencies in
 // this repo) holding the real markup from index.html; the run in a real browser is in task e862's evidence.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -585,4 +585,108 @@ test('the page loads the talk before app.js, and writing in it does not stop the
   const ask = inTalk => { const ctx = { document: { activeElement: { tagName: 'TEXTAREA', closest: x => (x === '#tk' && inTalk ? {} : null) }, querySelector: () => null } }; vm.createContext(ctx); return vm.runInContext(`${busy}; busy()`, ctx); };
   assert.equal(ask(true), false);
   assert.equal(ask(false), true, 'any other box still holds the redraw');
+});
+
+// ── The marks for an unread message, and the three rings for something new (C-57) ──
+// The bars as app.js's renderChrome draws them, as far as the marks look: it draws them again on every screen.
+function bars(p, { needs = 0, quiet = 0 } = {}) {
+  const n = needs || quiet;
+  p.$('side').innerHTML = `<a class="nav-item" href="#/inbox" aria-label="Inbox">Inbox<span class="count${needs ? ' is-needs' : ''}">${n || ''}</span></a><a class="nav-item" href="#/p/app/overview" aria-label="app, lead on">app<span class="count"></span></a><a class="nav-item" href="#/p/site/overview" aria-label="site, lead on">site<span class="count"></span></a>`;
+  p.$('rail').innerHTML = `<a href="#/inbox" aria-label="Inbox">${n ? `<span class="rc${needs ? ' is-needs' : ''}">${n}</span>` : ''}</a><a href="#/p/app/overview" aria-label="app, lead on"></a><a href="#/p/site/overview" aria-label="site, lead on"></a>`;
+  p.$('tabs').innerHTML = `<a href="#/inbox" aria-label="Inbox">Inbox${n ? `<span class="badge-n${needs ? '' : ' is-quiet'}">${n}</span>` : ''}</a><a href="#/office">Office</a><a href="#/projects">Projects</a>`;
+  p.ctx.document.title = `${n ? `(${n}) ` : ''}Inbox · Atelier`;
+  p.ctx.Talk.marks();
+}
+const news = (p, unread, newest, queue = []) => Object.assign(p.ctx.state, { chatUnread: unread, chatNewest: newest, queue });
+const ringing = p => ['side', 'rail', 'tabs'].flatMap(bar => p.$(bar).querySelectorAll('.is-ringing').map(n => `${bar} ${n.classList.contains('tk-bub') ? 'message' : 'red'}`));
+const bubbleIn = (p, bar, href) => p.$(bar).querySelector(`a[href="${href}"]`)?.querySelector('.tk-bub')?.textContent;
+const APP_ROW = '#/p/app/overview', SITE_ROW = '#/p/site/overview';
+
+test('a lead’s message raises a numbered mark on the sidebar, rail, Talk tab, page and tab title, and seeing it clears them', async () => {
+  const s = server(), p = await page(s);
+  s.say('site', { text: 'One' }); s.say('site', { text: 'Two' });
+  p.$('view').innerHTML = `<button type="button" class="tk-open" data-talk="site">Talk</button><a class="pj" href="${SITE_ROW}" data-id="site" aria-label="site"><span class="pj-name"><b>site</b></span></a>`;
+  news(p, { site: 2 }, { site: 't2' });
+  bars(p);
+  assert.deepEqual([bubbleIn(p, 'side', SITE_ROW), bubbleIn(p, 'rail', SITE_ROW), bubbleIn(p, 'side', APP_ROW)], ['2', '2', undefined]);
+  assert.equal(p.$('tabs').querySelector('.tk-tab').querySelector('.tk-bub').textContent, '2');
+  assert.equal(p.$('tabs').querySelector('.tk-tab').getAttribute('aria-label'), 'Talk, 2 unread messages from your leads');
+  assert.equal(p.$('side').querySelector(`a[href="${SITE_ROW}"]`).getAttribute('aria-label'), 'site, lead on, 2 unread messages from the lead');
+  assert.equal(p.$('view').querySelector('.tk-open').querySelector('.tk-bub').textContent, '2');
+  assert.equal(p.$('view').querySelector('.pj-name').querySelector('.tk-bub').textContent, '2');
+  assert.equal(p.ctx.document.title, '💬2 Inbox · Atelier');
+  assert.equal(p.$('msgLive').textContent, '2 unread messages from your leads');
+  p.ctx.Talk.marks();
+  assert.equal(p.$('side').querySelectorAll('.tk-bub').length, 1, 'drawn once');
+  assert.equal(p.ctx.document.title, '💬2 Inbox · Atelier', 'and named once');
+
+  await p.ctx.Talk.open('site');
+  await p.settle();
+  assert.equal(s.said.site[1].seenAt, 'now', 'seen in the conversation, on the server, for every device');
+  for (const bar of ['side', 'rail', 'tabs']) assert.equal(p.$(bar).querySelectorAll('.tk-bub').length, 0, bar);
+  assert.equal(p.$('view').querySelectorAll('.tk-bub').length, 0);
+  assert.equal(p.ctx.document.title, 'Inbox · Atelier');
+  assert.equal(p.$('msgLive').textContent, '');
+  assert.equal(p.$('side').querySelector(`a[href="${SITE_ROW}"]`).getAttribute('aria-label'), 'site, lead on');
+});
+
+test('something new rings once: not again on another screen or a reload, never for an update, again for the next one', async () => {
+  const s = server(), kept = new Map(), p = await page(s, kept);
+  const red = [{ key: 'gate:app:1', needs: true }];
+  news(p, { site: 1 }, { site: 't1' }, red);
+  bars(p, { needs: 1 });
+  assert.deepEqual(ringing(p).sort(), ['rail message', 'rail red', 'side message', 'side red', 'tabs message', 'tabs red']);
+  bars(p, { needs: 1 }); // another screen: the bars are drawn again while the rings are under way
+  assert.equal(ringing(p).length, 6, 'they carry on');
+  await p.pass(7200);
+  assert.deepEqual(ringing(p), [], 'three rings, then it holds still');
+  assert.equal(bubbleIn(p, 'side', SITE_ROW), '1', 'and stays lit');
+
+  const again = await page(s, kept); // a reload
+  news(again, { site: 1 }, { site: 't1' }, red);
+  bars(again, { needs: 1 });
+  assert.equal(bubbleIn(again, 'side', SITE_ROW), '1');
+  assert.deepEqual(ringing(again), [], 'a refresh doesn’t ring again');
+
+  news(again, { site: 1 }, { site: 't1' }, [...red, { key: 'news:app:2', needs: false }]);
+  bars(again, { needs: 1 });
+  assert.deepEqual(ringing(again), [], 'an update doesn’t ring');
+  news(again, {}, {}, []);
+  bars(again, { quiet: 4 });
+  assert.deepEqual(ringing(again), [], 'nor does the grey count');
+  news(again, {}, {}, red); // decided, then undone
+  bars(again, { needs: 1 });
+  assert.deepEqual(ringing(again), [], 'nor one that only came back');
+
+  news(again, { app: 1 }, { app: 't3' }, red);
+  bars(again, { needs: 1 });
+  assert.deepEqual(ringing(again).sort(), ['rail message', 'side message', 'tabs message'], 'the next message rings, the old red doesn’t');
+});
+
+test('what arrives while the tab is hidden rings when you come back, and reduced motion only marks', async () => {
+  const s = server(), p = await page(s);
+  p.doc.hidden = true;
+  news(p, { app: 1 }, { app: 't1' }, [{ key: 'gate:app:1', needs: true }]);
+  bars(p, { needs: 1 });
+  assert.deepEqual(ringing(p), []);
+  assert.equal(p.ctx.document.title, '(1) 💬1 Inbox · Atelier', 'the tab title says so meanwhile');
+  p.doc.hidden = false;
+  bars(p, { needs: 1 });
+  assert.equal(ringing(p).length, 6);
+
+  const still = await page(s);
+  still.ctx.getComputedStyle = () => ({ getPropertyValue: () => '0ms' });
+  news(still, { app: 1 }, { app: 't1' });
+  bars(still);
+  assert.equal(bubbleIn(still, 'side', APP_ROW), '1');
+  assert.deepEqual(ringing(still), []);
+});
+
+test('the message mark is ink with a tail, not red, lilac or green; app.js marks after it has named the tab', () => {
+  const css = read('dashboard/talk.css'), mine = css.split('\n').filter(l => /^\.tk-bub/.test(l)).join('\n');
+  assert.match(mine, /\.tk-bub \{[^}]*background: var\(--ink\)/);
+  assert.match(mine, /\.tk-bub::after \{[^}]*clip-path/);
+  assert.doesNotMatch(mine, /--needs|--active|--done/);
+  assert.match(css, /animation: tk-ring var\(--dur-pulse\)[^;]* 3;/, 'three rings, never for ever');
+  assert.ok(APP.indexOf('document.title = `${k && now.waiting') < APP.indexOf('Talk.marks(); // new messages'));
 });
