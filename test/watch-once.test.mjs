@@ -15,8 +15,7 @@ const ALIAS = `oncetest${process.pid}`;
 let root, home, env;
 const children = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const OWNERS = new Set(['ask-answered']); // these lines are the owner's, and say so as the real ones do
-const event = (type, msg) => fs.appendFileSync(path.join(home, 'events.jsonl'), JSON.stringify({ ts: new Date().toISOString(), id: ALIAS, type, msg, ...(OWNERS.has(type) && { actor: 'owner' }) }) + '\n');
+const event = (type, msg) => fs.appendFileSync(path.join(home, 'events.jsonl'), JSON.stringify({ ts: new Date().toISOString(), id: ALIAS, type, msg }) + '\n');
 function once() {
   const child = spawn(process.execPath, [CLI, 'watch', ALIAS, '--once'], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
   children.push(child);

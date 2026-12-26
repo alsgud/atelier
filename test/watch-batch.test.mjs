@@ -30,8 +30,7 @@ const within = (p, ms) => {
   let t;
   return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(`still waiting after ${ms} ms`)), ms); })]).finally(() => clearTimeout(t));
 };
-const OWNERS = new Set(['ask-answered', 'owner-note', 'approved', 'checklist-judged', 'gate']); // the owner's lines say so, as the real ones do
-const event = (type, msg, { id = ALIAS, agoMs = 0 } = {}) => fs.appendFileSync(path.join(home, 'events.jsonl'), JSON.stringify({ ts: new Date(Date.now() - agoMs).toISOString(), id, type, msg, ...(OWNERS.has(type) && { actor: 'owner' }) }) + '\n');
+const event = (type, msg, { id = ALIAS, agoMs = 0 } = {}) => fs.appendFileSync(path.join(home, 'events.jsonl'), JSON.stringify({ ts: new Date(Date.now() - agoMs).toISOString(), id, type, msg }) + '\n');
 const card = (id, status) => fs.writeFileSync(path.join(home, 'board', `${id}.md`), `---\nid: ${id}\ntitle: Request ${id}\nstatus: ${status}\nproject: ${ALIAS}\n---\n\n## Goal\n\nx\n`);
 const mark = () => Number(fs.readFileSync(path.join(home, 'projects', ALIAS, 'watch.offset'), 'utf8'));
 const logEnd = () => fs.statSync(path.join(home, 'events.jsonl')).size;
