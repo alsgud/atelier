@@ -142,14 +142,14 @@ for (const p of N.pics || []) {
 }
 for (const [a, b, why] of [...(story2?.links || []), ...(N.also || [])]) link(a, b, why, 2.9);
 
-/* ── Keywords and plain sentences: "keys": { id: [keyword, plain sentence] }, and "top": the ones that stand first. ── */
+/* ── Keywords and plain sentences: "keys": { id: [keyword, plain sentence] }, "top": the ones that stand first ("q:R-12" for the words quoted in R-12), "heard": { decision: a keyword cut from its quote }. ── */
 const bare = []; for (const n of nodes.values()) if (!n.main) {
   const [key, say] = N.keys?.[n.id] || []; if (say) { n.plain = say; if (JARGON.test(say)) console.log('This sentence is not plain:', n.name, '=>', say); } if (n.kind === 'pic' && !key) n.key = n.name;
   if (key && n.kind === 'said' && !n.words.toLowerCase().includes(key.toLowerCase())) console.log('Not the owner\'s own words, left out:', key); else if (key) n.key = key; else if (n.kind !== 'pic') bare.push(n.id);
 }
 if (bare.length) console.log(`${bare.length} things have no keyword yet:`, bare.slice(0, 12).join(', '));
 
-const out = { name: N.name, now, sha: text('rev-parse', '--short', N.ref).trim(), left: N.left || '', top: N.top || [], nodes: [...nodes.values()], links: [...links.values()] };
+const out = { name: N.name, now, sha: text('rev-parse', '--short', N.ref).trim(), left: N.left || '', top: N.top || [], heard: N.heard || {}, nodes: [...nodes.values()], links: [...links.values()] };
 writeFileSync(outFile, JSON.stringify(out));
 if (process.env.SUGGEST) writeFileSync(outFile + '.suggest.txt', Object.entries(suggest).map((x) => x.join(' ')).join('\n'));
 const k = count(out.nodes.map((n) => n.kind)).map((x) => x.reverse().join(' ')); console.log(`${out.name}: ${k.join(', ')}; ${out.links.length} links. Things without a link: ${out.nodes.filter((n) => !out.links.some((l) => l.a === n.id || l.b === n.id)).length}`);

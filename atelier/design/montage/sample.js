@@ -58,4 +58,5 @@ const birdsong = pack('Birdsong', [
   b1: 'Say when unsure', b2: 'A page to frame', b3: 'Works in the wind', 'B-1': 'Never leaves the phone', 'B-2': 'Drawn, not photographed', b4: 'clearly a wren', b5: 'Birds that sound alike', hh11: 'Through the wind', ii22: 'Two alike', jj33: 'First two pages',
 }, ['b3', 'b1', 'b2', 'B-2']);
 
+greengate.heard = { 'G-1': 'throw away the ugly carrots' }; // this decision quotes the owner: their words stand on the map as well
 export default [greengate, birdsong];

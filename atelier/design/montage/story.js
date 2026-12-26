@@ -29,7 +29,7 @@ const Story = {
     else if (n.life) { let last = ''; for (const [t, k] of n.life) if (['working', 'stuck', 'done', 'review'].includes(k) && k !== last && !(k === 'working' && last === 'review') && !(k === 'review' && steps.some((s) => s.self && s.k === 'review')) && !(k === 'working' && steps.some((s) => s.self && s.k === 'working'))) { last = k; add({ o, self: 1, k, t, what: { working: 'Work started', stuck: 'It got stuck', done: 'Finished', review: 'Being checked' }[k] }); } if (['working', 'review', 'stuck'].includes(V.stateOf(o))) add({ o, self: 1, ...this.step(o), t: P.now }); }
     else add({ o, self: 1, ...this.step(o) });
     const most = steps.filter((s) => !s.self).sort((a, b) => b.o.w - a.o.w); if (steps.length > 16) for (const s of most.slice(12)) s.main = false;
-    return { of: o, one: 1, title: o.kind === 'said' ? 'Your words' : n.name, line: `${KIND[o.kind][0]} in ${P.by[o.sub].n.name}`, steps: this.sort(steps), alone: seen.size === 1 };
+    return { of: o, one: 1, title: o.kind === 'said' ? 'Your words' : n.name, line: `${o.kind === 'said' ? 'About' : `${KIND[o.kind][0]} in`} ${P.by[o.sub].n.name}`, steps: this.sort(steps), alone: seen.size === 1 };
   },
 
   /* ── The panel ── */
@@ -41,7 +41,7 @@ const Story = {
     const top = el('div', 'acts', st.back ? btn('back', `Back to ${st.back.title}`, () => this.back(), st.back.title) : V.pick ? btn('whole', 'Back to the whole map', () => leave(), 'Whole map') : el('span'), el('span', 'grow')); if (st.of) { const b = el('button', 'btn', 'Open'); b.setAttribute('aria-label', `Open ${st.title}: everything about it`); b.onclick = () => open(st.of); top.append(b); }
     if (V.phone) { const b = btn('up', 'Taller story', () => { const tall = document.body.classList.toggle('tall'); b.setAttribute('aria-label', tall ? 'Shorter story' : 'Taller story'); }); b.classList.add('taller'); top.append(b); } top.append(btn('x', 'Close the story', () => leave())); hd.append(top);
     const h = el('h2', '', st.title); h.tabIndex = -1; const first = st.steps[0], days = first ? `${day(first.t, P.now)} to today` : ''; hd.append(h, el('p', '', st.line));
-    const live = st.steps.filter((s) => s.live && !s.self); if (live.length) { const b = el('button', `nowline ${live.some((s) => s.hot === 'stuck') ? 'stuck' : ''}`, windowMark(), el('span', '', live.length > 1 ? `${live.length} happening now` : live[0].o.n.name)); b.onclick = () => this.go(live[0].o, 1); hd.append(b); }
+    const live = st.steps.filter((s) => s.live && !s.self); if (live.length) { const b = el('button', `nowline ${live[0].hot === 'stuck' && live.every((s) => s.hot === 'stuck') ? 'stuck' : ''}`, windowMark(), el('span', '', live.length > 1 ? [['stuck', 'stuck'], ['work', 'being worked on']].map(([h, t]) => [live.filter((s) => s.hot === h).length, t]).filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ') : live[0].o.n.name)); b.onclick = () => this.go(live[0].o, 1); hd.append(b); }
     const foot = el('div', 'sum', el('span', '', `${st.steps.length} ${st.steps.length === 1 ? 'step' : 'steps'}${first ? ', ' + days : ''}`)); if (more) { const b = el('button', 'btn', st.all ? 'Main ones only' : `Show all ${st.steps.length}`); b.onclick = () => { st.all = !st.all; st.open.clear(); const o = V.sel; this.draw(); if (o) this.go(o); light(); }; foot.append(b); } hd.append(foot);
     let last = '', fold = null; const put = (s, i) => {
       const d = s.live ? 'Now' : longDay(s.t); if (d !== last) { ol.append(el('li', 'day', el('h3', s.live ? 'now' : '', d))); last = d; }
@@ -57,7 +57,7 @@ const Story = {
   },
   row(s, i) {
     const o = s.o, sel = o === V.sel && !s.self, li = el('li', `at${s.hot ? ' ' + s.hot : ''}${s.self ? ' self' : ''}`), b = el('button', 'step'), body = el('span', 'body'), kick = el('small', '', s.what); if (s.done && V.fresh(o)) kick.append(svg('<path d="m5 13 4 4L19 7"/>'));
-    const name = o.kind === 'said' ? `“${clip(o.n.words, 90)}”` : o.kind === 'rule' && o.n.plain ? o.n.plain : o.n.name; body.append(kick, el('span', o.kind === 'said' ? 'hand' : 'txt', name)); if (s.why) body.append(el('em', '', s.why)); const r = replaced(o); if (r && !s.self) body.append(el('em', '', `Later ${r[1]} by: ${r[0].n.name}`));
+    const name = o.kind === 'said' ? `“${sel ? o.n.words : clip(o.n.words, 90)}”` : o.kind === 'rule' && o.n.plain ? o.n.plain : o.n.name; body.append(kick, el('span', o.kind === 'said' ? 'hand' : 'txt', name)); if (s.why) body.append(el('em', '', s.why)); const r = replaced(o); if (r && !s.self) body.append(el('em', '', `Later ${r[1]} by: ${r[0].n.name}`));
     b.append(s.hot ? windowMark() : svg(ICON[o.kind]), body); if (o.kind === 'pic') b.append(Object.assign(new Image(), { src: src(o), alt: '' })); b.dataset.id = o.id; b.dataset.i = i; b.setAttribute('aria-expanded', sel); b.setAttribute('aria-label', `${s.live ? 'Now' : longDay(s.t)}. ${s.what}. ${name}`); li.append(b); if (sel) { li.classList.add('sel'); li.append(this.more(o)); }
     b.onpointerenter = (e) => e.pointerType === 'mouse' && this.point(o); b.onpointerleave = (e) => e.pointerType === 'mouse' && this.point(null); b.onfocus = () => { this.quiet = performance.now() + 500; this.point(o); }; b.onclick = () => { if (s.self) return open(o); if (V.sel === o) return open(o); this.go(o); };
     return li;
@@ -65,14 +65,14 @@ const Story = {
   /* The step you chose, opened where it is: its picture, every word of it, and where to go from here. */
   more(o) {
     const d = el('div', 'more-in'), pics = look(o), act = (t, f, c = 'btn') => { const b = el('button', c, t); b.onclick = f; return b; }; if (pics.length) { const b = el('button', 'big', Object.assign(new Image(), { src: src(pics[0], 1), alt: pics[0].n.name })); b.setAttribute('aria-label', `Open ${pics[0].n.name}`); b.onclick = () => open(pics[0]); d.append(b); if (pics[0] !== o) d.append(el('p', 'quiet', `Picture: ${pics[0].n.name}`)); }
-    const n = o.n, full = o.kind === 'said' ? (n.words.length > 90 ? `“${n.words}”` : '') : o.kind === 'rule' ? (n.said ? `You: “${clip(n.words, 220)}”` : '') : o.kind === 'idea' ? n.words : o.kind === 'doc' ? n.line : n.words !== n.name ? n.words : ''; if (full && full !== n.name) d.append(el('p', n.said ? 'hand' : '', full));
+    const n = o.n, full = o.kind === 'said' ? '' : o.kind === 'rule' ? (n.said ? `You: “${clip(n.words, 220)}”` : '') : o.kind === 'idea' ? n.words : o.kind === 'doc' ? n.line : n.words !== n.name ? n.words : ''; if (full && full !== n.name) d.append(el('p', n.said ? 'hand' : '', full));
     d.append(el('div', 'acts', act('Its own story', () => this.show(this.thing(o), 1)), act('Open', () => open(o)))); return d;
   },
   back() { const b = this.now.back; this.show(b); b.back = null; this.draw(); V.sel ? this.go(V.sel) : 0; light(); },
   /* Go to the step of this thing: unfold it if it was folded, and choose it there and on the map. */
   go(o, scroll = 1) {
     const st = this.now; if (!st) return; const i = st.steps.findIndex((s) => s.o === o && !s.self); V.sel = o; if (i >= 0 && !st.steps[i].main && !st.all) st.open.add(i); const ol = $('#story ol'), y = ol.scrollTop, held = $('#story').contains(document.activeElement); this.draw(); ol.scrollTop = y; this.at = o; light(); keep(o); if (held) ($(`[data-i="${i}"]`, ol) || $('h2', $('#story'))).focus({ preventScroll: true });
-    const li = $(`[data-i="${i}"]`, ol)?.parentNode; if (li && scroll) { const top = li.offsetTop - ol.offsetTop - (V.phone ? 34 : 80); this.quiet = performance.now() + 700; ol.scrollTo({ top, behavior: calm() ? 'auto' : 'smooth' }); } if (i >= 0) say(`${st.steps[i].what}: ${o.n.name}`);
+    const li = $(`[data-i="${i}"]`, ol)?.parentNode; if (li && scroll) { const top = ol.scrollTop + li.getBoundingClientRect().top - ol.getBoundingClientRect().top - (V.phone ? 34 : 80); this.quiet = performance.now() + 700; ol.scrollTo({ top, behavior: calm() ? 'auto' : 'smooth' }); } if (i >= 0) say(`${st.steps[i].what}: ${o.n.name}`);
   },
   point(o) { if (this.at === o) return; this.at = o; hover = o; light(); if (o) keep(o); },
   /* The other way round: something on the map is pointed at, so its step shows it. */
@@ -81,7 +81,7 @@ const Story = {
   passing() { if (!V.phone || !this.now || performance.now() < (this.quiet || 0) || $('#story ol :focus-visible')) return; const ol = $('#story ol'), line = ol.getBoundingClientRect().top + 60, b = $$('.step', ol).find((x) => x.parentNode.getBoundingClientRect().bottom > line); if (b && ol.scrollTop > 4) { const o = P.by[b.dataset.id]; if (o !== this.at) { if (V.sel && V.sel !== o) { V.sel = null; const s = $('li.sel', ol); if (s) { const gone = s.offsetTop < b.parentNode.offsetTop ? $('.more-in', s)?.offsetHeight || 0 : 0; $('.more-in', s)?.remove(); s.classList.remove('sel'); if (gone) ol.scrollTop -= gone; } } this.point(o); this.mark(o); } } },
 };
 /* What a fold holds, so you know whether to open it. */
-const inFold = (l) => { const c = {}; for (const s of l) c[s.o.kind] = (c[s.o.kind] || 0) + 1; return `${l.length} more: ${Object.entries(c).map(([k, n]) => (k === 'said' ? 'your words' : `${n} ${k === 'task' ? (n > 1 ? 'tasks' : 'task') : KIND[k][n > 1 ? 1 : 0].toLowerCase()}`)).join(', ')}`; };
+const inFold = (l) => { const c = {}, k0 = l[0].o.kind; if (l.every((s) => s.o.kind === k0)) return k0 === 'said' ? `${l.length} more of your words` : `${l.length} more ${k0 === 'task' ? (l.length > 1 ? 'tasks' : 'task') : KIND[k0][l.length > 1 ? 1 : 0].toLowerCase()}`; for (const s of l) c[s.o.kind] = (c[s.o.kind] || 0) + 1; return `${l.length} more: ${Object.entries(c).map(([k, n]) => (k === 'said' ? 'your words' : `${n} ${k === 'task' ? (n > 1 ? 'tasks' : 'task') : KIND[k][n > 1 ? 1 : 0].toLowerCase()}`)).join(', ')}`; };
 const longDay = (t) => { const d = day(t, P.now), w = new Date(t).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); return d === 'today' || d === 'yesterday' ? d[0].toUpperCase() + d.slice(1) : w; };
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 3).replace(/[\s.,…]+\S*$/, '') + '…' : s);
 /* A decision that was changed later must not read as if it still holds. Links run from the later one to the earlier. */

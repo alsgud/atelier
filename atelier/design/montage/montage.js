@@ -73,7 +73,7 @@ const Montage = {
     else if (o.kind === 'said') { body(C.bubble, null); this.write(g, o, s, `“${o.key}”`, C.hand, C.bubbleInk, W - 0.9, H - 0.7, 0, -0.17); }
     else if (o.kind === 'task') { shade(0.6); body(C.tag, hot || C.line, hot ? 2.2 : 1.3); if (hot) this.window(g, (-W / 2 + 1.25) * f, 0, f * 1.25, hot); else { g.fillStyle = C.board; g.strokeStyle = C.line; g.lineWidth = 1.2; g.beginPath(); g.arc((-W / 2 + 0.95) * f, 0, 0.3 * f, 0, 6.2832); g.fill(); g.stroke(); } this.write(g, o, s, o.key, C.sans, C.chalk, W - 2.5, H - 0.4, 0.8, 0); if (V.fresh(o)) this.tick(g, C, hw - 3, -hh + 1, 0.62); }
     else if (o.kind === 'doc') { shade(0.6); body(C.sheet, C.line); g.save(); g.scale(f, f); g.strokeStyle = C.line; g.lineWidth = 1.3 / f; g.stroke(o.fold); g.restore(); this.write(g, o, s, o.key, C.sans, C.sheetInk, W - 1, H - 1.3, 0, 0.35); }
-    if (o === V.sel) { g.globalAlpha = o.v; g.strokeStyle = C.ring; g.lineWidth = 2.5; g.strokeRect(-hw - 7, -hh - 7, hw * 2 + 14, hh * 2 + 14); }
+    if (o === V.sel) { g.globalAlpha = o.v; g.strokeStyle = C.chalk; g.lineWidth = 2; g.beginPath(); g.roundRect(-hw - 8, -hh - 8, hw * 2 + 16, hh * 2 + (o.kind === 'said' ? 22 : 16), 10); g.stroke(); }
     g.restore();
   },
   /* The line under a name says it in words where there is room, and in signs where there isn't. */
@@ -87,7 +87,7 @@ const Montage = {
     g.font = `500 ${sub}px ${C.sans}`; const gap = 9, parts = note.map(([kind, text]) => [kind, text, (text ? g.measureText(text).width : 0) + (kind === 'more' ? 0 : 15)]), W = parts.reduce((q, p) => q + p[2] + gap, -gap); let x0 = x - W / 2; const yy = y0 - lh / 2 + sub / 2 + 5; g.textAlign = 'left';
     for (const [kind, text, wide] of parts) { if (kind === 'more') g.fillStyle = C.chalk2; else if (kind === 'done') { this.tick(g, C, x0 + 5, yy, 0.5); g.fillStyle = C.chalk2; } else { const c = kind === 'stuck' ? C.needs : C.active; this.window(g, x0 + 5, yy, 13, c); g.fillStyle = c; } if (text) g.fillText(text, x0 + (kind === 'more' ? 0 : 15), yy + 0.5); x0 += wide + gap; }
     s.half = [Math.max((w * plain) / px, W) / 2, (rows.length * plain * 1.08 + sub + 5) / 2];
-    if (s === V.sel) { g.strokeStyle = C.ring; g.lineWidth = 2.5; g.strokeRect(x - Math.max(w, W) / 2 - 8, y - h / 2 - 5, Math.max(w, W) + 16, h + 10); }
+    if (s === V.sel) { g.strokeStyle = C.chalk; g.lineWidth = 2; g.beginPath(); g.roundRect(x - Math.max(w, W) / 2 - 10, y - h / 2 - 6, Math.max(w, W) + 20, h + 12, 10); g.stroke(); }
     s.hit = [x - Math.max(w, W) / 2 - 6, y - h / 2 - 4, x + Math.max(w, W) / 2 + 6, y + h / 2 + 4]; g.globalAlpha = 1;
   },
 };

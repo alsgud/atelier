@@ -11,7 +11,7 @@ const r1 = (x) => Math.round(x * 10) / 10, DAY = 864e5, LIVE = ['working', 'revi
 
 /* room: what is left of the screen once the bars are off. letters: name, standing words, words that come. pics: the longer side's scale of a standing picture and of one that comes. */
 const FORMS = {
-  wide: { room: [1400, 770], flat: 1.5, letters: [27, 13.6, 5.6], pics: [112, 38], stand: { pics: 2, words: 3 }, come: 14, name: [150, 32], askew: 260, gap: 12 },
+  wide: { room: [1400, 770], flat: 1.5, letters: [27, 13.6, 5.6], pics: [112, 38], stand: { pics: 2, words: 2 }, come: 14, name: [150, 32], askew: 260, gap: 12 },
   tall: { room: [370, 640], flat: 1.35, letters: [25, 17.5, 8.8], pics: [84, 40], stand: { pics: 1, words: 1 }, come: 3, name: [158, 48], askew: 40, gap: 5 },
 };
 
@@ -67,7 +67,7 @@ function lay(m, s, tier, name, F, sizes, kept) {
   const mine = m.nodes.filter((n) => n.sub === s.id && !n.main), rows = two(s.name), f0 = F.letters[0] * name, w0 = Math.max(Math.max(...rows.map((r) => r.length)) * f0 * 0.5, F.name[0] + (mine.some((n) => LIVE.includes(n.state)) ? (F === FORMS.wide ? 88 : 84) : 0)) + 8, h0 = rows.length * f0 * 1.1 + F.name[1];
   const pics = mine.filter((n) => n.kind === 'pic' && tier[n.id] === 0).length; /* the more pictures stand, the fewer words need to; a phone shows one or the other */
   const come = mine.filter((n) => tier[n.id] < 2).sort((a, b) => score(b, m.now) - score(a, m.now)); /* a phone has room for fewer */
-  const box = (n) => { const stands = tier[n.id] === 0 && m.rank[n.id] < (n.kind === 'pic' ? F.stand.pics : F.stand.words - pics), t = stands ? 0 : tier[n.id] === 2 || come.indexOf(n) >= F.come ? 2 : 1, first = stands && m.rank[n.id] === 0, f = (stands ? F.letters[1] : F.letters[2]) * (first && n.kind !== 'pic' ? (F === FORMS.tall ? 1.45 : 1.24) : 1), [w, h] = size(n, f, F, sizes, stands), r = seed(n.id + '.tilt'); return { n, id: n.id, t, w, h, f, tilt: (r() * 2 - 1) * TILT[n.kind] * (stands ? 1 : 1.2), x: 0, y: 0 }; };
+  const box = (n) => { const stands = tier[n.id] === 0 && m.rank[n.id] < (n.kind === 'pic' ? F.stand.pics : Math.max(F.stand.words > 1 ? 1 : 0, F.stand.words - pics)), t = stands ? 0 : tier[n.id] === 2 || come.indexOf(n) >= F.come ? 2 : 1, first = stands && m.rank[n.id] === 0, f = (stands ? F.letters[1] : F.letters[2]) * (first && n.kind !== 'pic' ? (F === FORMS.tall ? 1.45 : 1.24) : 1), [w, h] = size(n, f, F, sizes, stands), r = seed(n.id + '.tilt'); return { n, id: n.id, t, w, h, f, tilt: (r() * 2 - 1) * TILT[n.kind] * (stands ? 1 : 1.2), x: 0, y: 0 }; };
   const spots = [{ id: s.id, n: s, t: 0, x: 0, y: 0, w: w0, h: h0, f: f0, tilt: 0 }], todo = [], later = [];
   for (const n of mine) { const old = kept?.at[n.id]; if (old) spots.push({ id: n.id, n, t: old[6], x: old[0] - kept.mats[s.id][4], y: old[1] - kept.mats[s.id][5], w: old[2], h: old[3], tilt: old[4], f: old[5] }); else { const b = box(n); (b.t === 2 ? later : todo).push(b); } }
   const area = [...todo, ...spots.filter((b) => b.t < 2)].reduce((q, b) => q + (b.w + 6) * (b.h + 6), 0), W = Math.sqrt(area * 1.12 * F.flat), when = [...mine].sort((a, b) => (a.t || 0) - (b.t || 0)).map((n) => n.id), gap = (a, b) => (a.t + b.t === 0 ? (F === FORMS.tall ? 2 : 4) : a.t && b.t ? 2.4 : 3);
