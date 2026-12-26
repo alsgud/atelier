@@ -56,6 +56,42 @@ test('12 added and 1 removed: nothing already placed moves, in Full or Simple', 
   assert.equal(full2['idea-1-6'], undefined);
 });
 
+// What always shows, or comes with a picked subject (levels 0 and 1), and lies on another such thing.
+const covered = (at) => {
+  const e = Object.entries(at).filter(([, b]) => b[6] < 2), out = [];
+  for (let i = 0; i < e.length; i++) for (let j = i + 1; j < e.length; j++) {
+    const [a, [ax, ay, aw, ah]] = e[i], [b, [bx, by, bw, bh]] = e[j];
+    if (Math.abs(ax - bx) < (aw + bw) / 2 - 0.5 && Math.abs(ay - by) < (ah + bh) / 2 - 0.5) out.push(`${a} + ${b}`);
+  }
+  return out;
+};
+
+// One at a time onto a tightly packed map, as a project really grows: the first layout leaves the mats touching.
+test('Simple grown one thing at a time: nothing shown covers anything, in any subject, and nothing moves', () => {
+  let m = made(6, 7), places = placeSimple(m).places;
+  assert.deepEqual([covered(places.wide.at), covered(places.tall.at)], [[], []]);
+  let shown = 0;
+  for (let i = 0; i < 40; i++) {
+    const kind = ['idea', 'task', 'idea', 'rule', 'pic'][i % 5], id = `later-${i}`, sub = `s${(i * 5) % 6}`, name = `A wish that came later ${i}`;
+    m = { ...m, nodes: [...m.nodes, { id, kind, name, key: name, words: name, sub, t: NOW + i * H, open: 1, state: 'working' }], links: [...m.links, { a: id, b: sub, why: 'it is about it', n: 3 }] };
+    const next = placeSimple(m, places).places;
+    for (const form of ['wide', 'tall']) {
+      const where = `${form}, after ${i + 1}`, items = Object.fromEntries(Object.entries(places[form].at).filter(([k]) => !/^s\d$/.test(k)));
+      assert.deepEqual(covered(next[form].at), [], where);
+      assert.deepEqual(moved(items, next[form].at), [], where);
+      assert.deepEqual(moved(places[form].at, next[form].at), [], where);
+      // Everything stays on its own subject's mat.
+      for (const n of m.nodes) {
+        const [x, y, w, h] = next[form].at[n.id], [mx, my, mw, mh] = next[form].mats[n.sub];
+        if (!n.main) assert.ok(Math.abs(x - mx) <= (mw - w) / 2 + 1 && Math.abs(y - my) <= (mh - h) / 2 + 1, `${where}: ${n.id} is off its mat`);
+      }
+    }
+    if (next.wide.at[id][6] < 2) shown++;
+    places = next;
+  }
+  assert.ok(shown > 10, `the test adds things that show (${shown})`);
+});
+
 test('a new subject finds free room and the others stay where they are', () => {
   const m = made(3), simple = placeSimple(m).places, full = placeFull(m).places;
   const more = made(4), simple2 = placeSimple(more, simple).places, full2 = placeFull(more, full).places;
