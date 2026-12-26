@@ -90,3 +90,15 @@ test('pushing past the end of a screen doesn’t bounce or drag it', () => {
 test('pushing past the end of the sidebar or the list of leads doesn’t move the page behind', () => {
   for (const s of ['.hf-side', '.hf[data-talk="full"] .tk-side']) assert.equal(style(s, 'overscroll-behavior', 1440), 'contain', s);
 });
+
+test('news that ages out of Activity’s three days stays while you look at it, so the list never shortens at the foot', () => {
+  const app = read('app.js');
+  const src = app.slice(app.indexOf('  function keepAged('), app.indexOf('\n  }\n', app.indexOf('  function keepAged(')) + 4);
+  const keepAged = Function('keyOf', `${src}; return keepAged;`)(e => e.id);
+  const e = (id, ts) => ({ id, ts }), ids = list => list.map(x => x.id).join('');
+  const was = [e('c', '3'), e('b', '2'), e('a', '1')];
+  assert.equal(ids(keepAged([e('d', '4'), e('c', '3'), e('b', '2')], was)), 'dcba', 'the one that aged out stays last');
+  assert.equal(ids(keepAged([], was)), 'cba', 'also when the whole window has moved on');
+  assert.equal(ids(keepAged([e('c', '3')], null)), 'c', 'arriving afresh shows only the window');
+  assert.match(app, /events: keepAged\(d\.events \|\| \[\], onScreen && seen\.get\(k\)\?\.events\)/);
+});

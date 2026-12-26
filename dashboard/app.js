@@ -2665,8 +2665,17 @@ const Activity = (() => {
   async function load(wait) {
     const k = readKey(), path = f.p ? `/api/activity/${encodeURIComponent(f.p)}` : '/api/activity';
     const d = await get(`${path}${wait ? '?wait' : ''}`);
-    seen.set(k, { events: d.events || [], since: d.since || Date.now() - 3 * DAY });
+    const onScreen = mounted === `${f.p}|${f.only}` && $('view').querySelector(':scope > .acts');
+    seen.set(k, { events: keepAged(d.events || [], onScreen && seen.get(k)?.events), since: d.since || Date.now() - 3 * DAY });
     return k;
+  }
+
+  // The read covers a moving window (the last 3 days), so the oldest events fall off it. While the feed is on screen
+  // they stay at its foot: taking them away shortened the page and pulled up an owner at the bottom (26 Dec).
+  function keepAged(events, was) {
+    if (!was) return events;
+    const have = new Set(events.map(keyOf)), oldest = events.at(-1)?.ts;
+    return events.concat(was.filter(e => !have.has(keyOf(e)) && !(e.ts > oldest)));
   }
 
   async function show(refreshing, wait) {
