@@ -61,10 +61,12 @@
 .tk-bub::after { content: ""; position: absolute; top: calc(100% - 1px); left: 3px; width: 6px; height: 4px; background: var(--ink); clip-path: polygon(0 0, 100% 0, 0 100%); }
 .tk-row .tk-bub { align-self: center; }
 /* Something new arrived (talk.js): three soft rings in the mark's own colour, then it holds still. */
-.is-ringing::before { content: ""; position: absolute; inset: -3px; border: 1.5px solid var(--ring-color, var(--ink)); border-radius: var(--radius-full); pointer-events: none; opacity: 0; animation: tk-ring var(--dur-pulse) var(--ease-out) var(--ring-at, 0ms) 3; }
+.is-ringing::before { content: ""; position: absolute; inset: -3px; border: 1.5px solid var(--ring-color, var(--ink)); border-radius: var(--radius-full); pointer-events: none; opacity: 0; animation: tk-ring var(--dur-pulse) var(--ease-in-out) var(--ring-at, 0ms) 3; }
 :is(.count, .rc, .badge-n).is-ringing { --ring-color: var(--needs); }
+/* The side bar's count is a bare number as tall as its row: its ring is drawn round, on the figure. */
 .nav-item .count.is-ringing { position: relative; }
-@keyframes tk-ring { 0% { opacity: .8; transform: scale(.8); } 70%, 100% { opacity: 0; transform: scale(1.7); } }
+.nav-item .count.is-ringing::before { inset: 50% auto auto 50%; width: 20px; height: 20px; margin: -11.5px 0 0 -11.5px; }
+@keyframes tk-ring { 0% { opacity: 1; transform: scale(.8); } 70%, 100% { opacity: 0; transform: scale(1.7); } }
 @media (prefers-reduced-motion: reduce) { .is-ringing::before { animation: none; } }
 
 /* Thread: the panel's one scroll. talk.js keeps the place itself, so the browser's own anchoring stays out of it. */
