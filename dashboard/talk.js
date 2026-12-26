@@ -1139,15 +1139,18 @@ const Talk = (() => {
   }
 
   // ---------- three rings for something new ----------
-  // Only what arrived: the newest message and the red items this device has already rung for are kept, so a reload,
-  // another screen or an undone decision rings nothing. A hidden tab keeps nothing, so it rings when you come back.
+  // Only what arrived: this device keeps the newest message it rang for and the items that are red now, so a reload or
+  // another screen rings nothing. An item that clears is forgotten, because the same key comes back (today's budget, a
+  // gate asked for again); an undone decision never leaves the queue. A hidden tab keeps nothing, so it rings when you
+  // come back.
   const RUNG = 'atelier-marks-rung', RED = ' red'; // no project can be named with a space
   const rings = new Map(); // project (or RED) → when its rings started
+  let rung = ''; // the same as stored, for a browser that blocks storage: every screen switch would ring again
   function arrivals() {
     if (!state?.queue || document.hidden) return;
     let kept = {};
-    try { kept = JSON.parse(store.get(RUNG)) || {}; } catch { /* nothing kept */ }
-    const newest = { ...kept.msg }, red = new Set(kept.red), at = Date.now();
+    try { kept = JSON.parse(store.get(RUNG) || rung) || {}; } catch { /* nothing kept */ }
+    const newest = { ...kept.msg }, known = new Set(kept.red), at = Date.now();
     let message = false;
     for (const { alias } of leads()) {
       const id = num(state.chatNewest?.[alias]);
@@ -1155,8 +1158,10 @@ const Talk = (() => {
       newest[alias] = id;
       if (unread(alias)) { rings.set(alias, at); message = true; }
     }
-    for (const q of state.queue) if (q.needs && !red.has(q.key)) { red.add(q.key); rings.set(RED, at); }
-    store.set(RUNG, JSON.stringify({ msg: newest, red: [...red].slice(-500) }));
+    const red = state.queue.filter(q => q.needs).map(q => q.key);
+    if (red.some(k => !known.has(k))) rings.set(RED, at);
+    rung = JSON.stringify({ msg: newest, red });
+    store.set(RUNG, rung);
     const live = el('msgLive');
     if (live && message) live.textContent = `${unreadWords(total())} from your leads`;
     else if (live && !total()) live.textContent = '';

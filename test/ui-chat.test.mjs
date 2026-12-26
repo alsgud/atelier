@@ -601,6 +601,8 @@ const news = (p, unread, newest, queue = []) => Object.assign(p.ctx.state, { cha
 const ringing = p => ['side', 'rail', 'tabs'].flatMap(bar => p.$(bar).querySelectorAll('.is-ringing').map(n => `${bar} ${n.classList.contains('tk-bub') ? 'message' : 'red'}`));
 const bubbleIn = (p, bar, href) => p.$(bar).querySelector(`a[href="${href}"]`)?.querySelector('.tk-bub')?.textContent;
 const APP_ROW = '#/p/app/overview', SITE_ROW = '#/p/site/overview';
+// pass() runs the timers only; a ring also reads the clock, so move that past the three rings too.
+const later = p => { p.ctx.Date = class extends Date { static now() { return Date.now() + 8000; } }; };
 
 test('a lead’s message raises a numbered mark on the sidebar, rail, Talk tab, page and tab title, and seeing it clears them', async () => {
   const s = server(), p = await page(s);
@@ -654,13 +656,25 @@ test('something new rings once: not again on another screen or a reload, never f
   news(again, {}, {}, []);
   bars(again, { quiet: 4 });
   assert.deepEqual(ringing(again), [], 'nor does the grey count');
-  news(again, {}, {}, red); // decided, then undone
+  news(again, {}, {}, red); // cleared, then red again under the same key: the budget another day, a gate asked again
   bars(again, { needs: 1 });
-  assert.deepEqual(ringing(again), [], 'nor one that only came back');
+  assert.deepEqual(ringing(again).sort(), ['rail red', 'side red', 'tabs red'], 'the count went up, so it rings');
+  await again.pass(7200);
+  later(again);
 
   news(again, { app: 1 }, { app: 't3' }, red);
   bars(again, { needs: 1 });
   assert.deepEqual(ringing(again).sort(), ['rail message', 'side message', 'tabs message'], 'the next message rings, the old red doesn’t');
+});
+
+test('with browser storage blocked, another screen still rings nothing', async () => {
+  const p = await page(server(), { get: () => undefined, set() {}, delete() {} });
+  news(p, { app: 1 }, { app: 't1' }, [{ key: 'gate:app:1', needs: true }]);
+  bars(p, { needs: 1 });
+  await p.pass(7200);
+  later(p);
+  bars(p, { needs: 1 });
+  assert.deepEqual(ringing(p), []);
 });
 
 test('what arrives while the tab is hidden rings when you come back, and reduced motion only marks', async () => {
