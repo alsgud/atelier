@@ -578,8 +578,10 @@ function keepPlace(draw) {
   };
   put();
   // Sections off the screen take their real height once drawn: look once more, unless the owner has scrolled since.
+  // Two frames: that height comes in the layout after the first frame's callbacks, and with the browser's anchoring
+  // handed back by then it pulls the page down with the growth (the Overview at 390 moved 164px).
   const y1 = scrollY;
-  requestAnimationFrame(() => { if (Math.abs(scrollY - y1) < 1 && now.get(was.key).el.isConnected) { was.el = now.get(was.key).el; put(); } restore(); });
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (Math.abs(scrollY - y1) < 1 && now.get(was.key).el.isConnected) { was.el = now.get(was.key).el; put(); } restore(); }));
 }
 function holdY(y) {
   unhold?.();

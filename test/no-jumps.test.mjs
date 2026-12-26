@@ -150,6 +150,7 @@ function stand({ ids, y = 0, sticky = [], extra = {} }) {
   return {
     box, view, root,
     draw(next) { at(); list = next; els = list.map(rowOf); },
+    grow(next) { at(); list = next; }, // taller, with the same elements on the page
     top: id => rowOf(id).getBoundingClientRect().top,
     get y() { return at(); },
   };
@@ -197,6 +198,22 @@ test('a row that jumps to the top of its list is not followed', () => {
 test('a row in a sticky column is not what the page holds on to', () => {
   const ids = ['fact', ...ROWS20];
   assert.deepEqual(redraw(ids, ['fact', 'new', ...ROWS20], 1200, ['r16'], { sticky: ['fact'] }).moved, [0]);
+});
+
+// The Overview at 390 (27 Dec): a section drawn afresh takes its real height in the layout after the next frame's
+// callbacks. With the browser's anchoring handed back inside them, it pulled the page down with the growth.
+test('a section that takes its real height a frame late is corrected by us, not by the browser', () => {
+  const frames = [];
+  const p = stand({ ids: ROWS20, y: FOOT, extra: { requestAnimationFrame: f => frames.push(f) } });
+  const frame = () => frames.splice(0).forEach(f => f());
+  const before = p.top('r13');
+  p.box.keepPlace(() => p.draw(ROWS20));
+  frame();
+  assert.equal(p.root.style.overflowAnchor, 'none', 'still ours while the first frame lays out');
+  p.grow(['late', ...ROWS20]); // that layout: a section above is now taller
+  frame();
+  assert.equal(p.top('r13') - before, 0);
+  assert.equal(p.root.style.overflowAnchor, '');
 });
 
 // The screens' own redraws, with keepPlace the real one: each must come through it.
