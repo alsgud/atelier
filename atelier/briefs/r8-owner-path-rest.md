@@ -7,6 +7,7 @@ Findings 1 and 2 at their core (an agent running as the owner's own Windows user
 ## Rules for every piece
 - First reproduce each fault with a test that fails, in a temporary ATELIER_HOME. If it doesn't reproduce, say so in PROGRESS.md and leave the code alone.
 - Never open or print the real dashboard-token, sessions.json, passkeys.json or `.credentials`, and never touch the real `~/.atelier`.
+- Builders and reviewers alike: never run the dashboard on a copy of the real board or projects, and never press a decision button on anything but made-up projects. A stub in the browser is not protection (see point 10).
 - Don't make Face ID nag: the existing window (one check covers a while on that device) applies to every new signed action, except where it says otherwise.
 - Nothing weaker than today: no test's assertion loosened, no check removed.
 - Size the work to what is asked. The rounds and hours on the card are a safety stop, not a target.
@@ -22,6 +23,7 @@ Files: `lib/dashboard.mjs`, `lib/owner.mjs`, `lib/owner-signatures.mjs`, `lib/pa
 7. An approved ask that runs a command is recorded as the owner's decision (10), so "Decided today" counts it. Also record the lead model, agents at once, agent account and Face ID window changes, if they aren't.
 8. **Ids** (15): `runDir()` and `cardPath()` refuse an id that isn't `^[\w-]+$`; `/api/action` refuses a bad `id` or `project` before anything uses it; `taskDetail` never creates a folder on a read. Some real ids may hold other characters (audit and lead folders): check before you tighten.
 9. The plain writes in `lib/owner.mjs` and `lib/dashboard.mjs` go through a temp file and `renameRetry` (14).
+10. **Do this one first (added 27 Dec, so there are ten points, whatever the card says): a copy of the owner's data can never act on the real world.** On 27 Dec at 08:59 a reviewer ran the dashboard on a copy of the real board and projects in a temporary ATELIER_HOME and pressed Approve. The browser stub missed the send the page makes as it closes, and `runApproved` ran the owner's real command: it pushed realmillion's test site without their approval (A-225). A rule in the lessons file already forbade it and didn't stop it, so the code must. Suggested: an ask that carries a command records the home it was made in, and `runApproved` refuses, in plain words, when that isn't the home it is running from. Older asks have no record: run those only from the real default home. Real approvals, and tests that make their own asks in a temporary home, keep working. Then check the other decisions that reach outside the home (approving a merge or a gate, pushing, starting a lead) from a copied home, and close the ones that would act on a real repo. Tests use made-up projects and a harmless command that writes a marker file, never a copy of the real data.
 
 ## Piece 2: the page (frontend)
 Files: `dashboard/app.js`, `test/ui-stale-link.test.mjs`.
