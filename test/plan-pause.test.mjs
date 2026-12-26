@@ -136,7 +136,8 @@ test('a blocked model is neither what the lead runs on nor its advisor', async (
   assert.deepEqual(launched({ blockedModels: ['fable'] }), { model: 'claude-opus-5-6', advisor: undefined });
 });
 
-const event = (type, msg) => fs.appendFileSync(path.join(home, 'events.jsonl'), JSON.stringify({ ts: new Date().toISOString(), id: ALIAS, type, msg }) + '\n');
+const OWNERS = new Set(['ask-answered']); // these lines are the owner's, and say so as the real ones do
+const event = (type, msg) => fs.appendFileSync(path.join(home, 'events.jsonl'), JSON.stringify({ ts: new Date().toISOString(), id: ALIAS, type, msg, ...(OWNERS.has(type) && { actor: 'owner' }) }) + '\n');
 const WATCH_HOLD = 500;
 // A watch that has started from the end of the log (or from the place the last one left, with `resume`).
 async function watch({ resume = false } = {}) {
