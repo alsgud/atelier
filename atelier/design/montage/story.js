@@ -33,7 +33,7 @@ const Story = {
   },
 
   /* ── The panel ── */
-  show(st, keep) { const e = $('#story'), fresh = e.hidden; st.open = new Set(); st.back = keep ? this.now : null; this.now = st; e.hidden = false; document.body.classList.add('told'); this.draw(); const ol = $('ol', e); ol.scrollTop = 0; if (fresh) { e.classList.remove('in'); e.getBoundingClientRect(); } e.classList.add('in'); },
+  show(st, keep) { const e = $('#story'), fresh = e.hidden; st.open = new Set(); st.back = keep ? this.now : null; this.now = st; e.hidden = false; document.body.classList.add('told'); this.at = null; hover = null; this.draw(); const ol = $('ol', e); ol.scrollTop = 0; light(); if (fresh) { e.classList.remove('in'); e.getBoundingClientRect(); } e.classList.add('in'); },
   hide() { const e = $('#story'); if (e.hidden) return; this.now = null; this.at = null; document.body.classList.remove('told', 'tall'); e.classList.remove('in'); e.hidden = true; },
   draw() {
     const st = this.now, e = $('#story'), hd = $('header', e), ol = $('ol', e), main = st.steps.filter((s) => s.main).length, more = st.steps.length - main; hd.textContent = ''; ol.textContent = '';
@@ -59,7 +59,7 @@ const Story = {
     const o = s.o, sel = o === V.sel && !s.self, li = el('li', `at${s.hot ? ' ' + s.hot : ''}${s.self ? ' self' : ''}`), b = el('button', 'step'), body = el('span', 'body'), kick = el('small', '', s.what); if (s.done && V.fresh(o)) kick.append(svg('<path d="m5 13 4 4L19 7"/>'));
     const name = o.kind === 'said' ? `“${sel ? o.n.words : clip(o.n.words, 90)}”` : o.kind === 'rule' && o.n.plain ? o.n.plain : o.n.name; body.append(kick, el('span', o.kind === 'said' ? 'hand' : 'txt', name)); if (s.why) body.append(el('em', '', s.why)); const r = replaced(o); if (r && !s.self) body.append(el('em', '', `Later ${r[1]} by: ${r[0].n.name}`));
     b.append(s.hot ? windowMark() : svg(ICON[o.kind]), body); if (o.kind === 'pic') b.append(Object.assign(new Image(), { src: src(o), alt: '' })); b.dataset.id = o.id; b.dataset.i = i; b.setAttribute('aria-expanded', sel); b.setAttribute('aria-label', `${s.live ? 'Now' : longDay(s.t)}. ${s.what}. ${name}`); li.append(b); if (sel) { li.classList.add('sel'); li.append(this.more(o)); }
-    b.onpointerenter = (e) => e.pointerType === 'mouse' && this.point(o); b.onpointerleave = (e) => e.pointerType === 'mouse' && this.point(null); b.onfocus = () => { this.quiet = performance.now() + 500; this.point(o); }; b.onclick = () => { if (s.self) return open(o); if (V.sel === o) return open(o); this.go(o); };
+    const mouse = (e) => e.pointerType === 'mouse' && !matchMedia('(hover: none)').matches; /* a tap leaves a ghost of a mouse behind, which lit whatever came to lie under it */ b.onpointerenter = (e) => mouse(e) && this.point(o); b.onpointerleave = (e) => mouse(e) && this.point(null); b.onfocus = () => { this.quiet = performance.now() + 500; this.point(o); }; b.onclick = () => { if (s.self) return open(o); if (V.sel === o) return open(o); this.go(o); };
     return li;
   },
   /* The step you chose, opened where it is: its picture, every word of it, and where to go from here. */
@@ -74,7 +74,7 @@ const Story = {
     const st = this.now; if (!st) return; const i = st.steps.findIndex((s) => s.o === o && !s.self); V.sel = o; if (i >= 0 && !st.steps[i].main && !st.all) st.open.add(i); const ol = $('#story ol'), y = ol.scrollTop, held = $('#story').contains(document.activeElement); this.draw(); ol.scrollTop = y; this.at = o; light(); keep(o); if (held) ($(`[data-i="${i}"]`, ol) || $('h2', $('#story'))).focus({ preventScroll: true });
     const li = $(`[data-i="${i}"]`, ol)?.parentNode; if (li && scroll) { const top = ol.scrollTop + li.getBoundingClientRect().top - ol.getBoundingClientRect().top - (V.phone ? 34 : 80); this.quiet = performance.now() + 700; ol.scrollTo({ top, behavior: calm() ? 'auto' : 'smooth' }); } if (i >= 0) say(`${st.steps[i].what}: ${o.n.name}`);
   },
-  point(o) { if (this.at === o) return; this.at = o; hover = o; light(); if (o) keep(o); },
+  point(o) { if (this.at === o && hover === o) return; this.at = o; hover = o; light(); if (o) keep(o); },
   /* The other way round: something on the map is pointed at, so its step shows it. */
   mark(o) { for (const b of $$('#story .lit')) b.classList.remove('lit'); if (o && this.now) for (const b of $$('#story .step')) if (b.dataset.id === o.id) b.parentNode.classList.add('lit'); },
   /* On a phone there is no pointing: the step that passes the top of the list is the one that lights up. */

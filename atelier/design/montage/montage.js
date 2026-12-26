@@ -13,7 +13,7 @@ const Montage = {
     const base = Math.max(Math.min(k, this.cap(V, o) / o.f), !o.t && k * o.f > READ * 0.84 ? READ / o.f : 0); return base + (Math.max(base, (V.phone ? 12 : 13.5) / o.f) - base) * lift;
   },
   shows(V, o) { // before anyone points or searches
-    if (o.t === 2 || (o.t === 1 && V.pick?.id !== o.sub && V.cam.k < V.near)) return false; if (o.kind === 'pic' && !o.t && V.cam.k * o.home.f < (V.phone ? 8 : 12)) return false; const k = V.cam.k, away = V.pick && V.pick.id !== o.sub, tiny = o.kind === 'pic' ? Math.max(o.w, o.h) * k < (o.t ? 46 : 26) : Math.min(o.f * k, this.cap(V, o)) * (o.t === 1 && V.pick ? 1.24 : o.t ? 1 : 1.19) < READ;
+    if (o.t === 2 || (o.t === 1 && V.pick?.id !== o.sub && V.cam.k < V.near)) return false; if (o.kind === 'pic' && !o.t && V.cam.k * o.home.f < (V.phone ? 8 : 12)) return false; const k = V.cam.k, away = V.pick && V.pick.id !== o.sub, tiny = o.kind === 'pic' ? Math.max(o.w, o.h) * k < (o.t ? 46 : 26) : Math.min(o.f * k, this.cap(V, o)) * (o.t === 1 && V.pick ? 1.32 : o.t ? 1 : 1.19) < READ;
     return !tiny && !(away && o.t);
   },
   half(V, o, lift) { const s = this.scale(V, o, lift); return [(o.w * s) / 2, (o.h * s) / 2]; }, // on the screen
