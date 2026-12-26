@@ -81,6 +81,28 @@ test('offline over a map: it is said in the bar, the map stays, and coming back 
   M.update({ offline: false }); assert.doesNotMatch(V.ui.status.textContent, /Offline/); assert.equal(V.ui.why.hidden, true);
 });
 
+/* The screen says "it opens by itself" and "it catches up by itself": nobody presses anything here. */
+test('after a failed ask it keeps asking, calmly, and opens or catches up by itself', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); const pass = async (ms) => { t.mock.timers.tick(ms); await frames(); }, says = () => V.ui.state.textContent, bar = () => V.ui.status.textContent;
+  let asked = 0, up = true; const none = { v: '0', building: true, nodes: [], links: [], name: 'x' }, load = async () => { asked++; if (!up) throw new Error('restarting'); return asked === 1 ? none : copy(); };
+  // the first map is being made, and Atelier restarts
+  await open(null, { load }); assert.match(says(), /Making the first map/); up = false; await pass(3000); assert.equal(asked, 2); assert.match(says(), /can’t be reached/);
+  const button = $('button', V.ui.state); await pass(2900); assert.equal(asked, 2, 'not in a hurry'); await pass(100); assert.equal(asked, 3); await pass(6000); assert.equal(asked, 4); await pass(12000); assert.equal(asked, 5);
+  for (let i = 6; i < 9; i++) { await pass(15000); assert.equal(asked, i, 'then every 15 s'); } assert.equal($('button', V.ui.state), button, 'the notice is not drawn again on every try');
+  up = true; await pass(15000); assert.equal(asked, 9); assert.equal(V.ui.state.hidden, true); assert.ok(V.P, 'the map opened by itself'); await pass(60000); assert.equal(asked, 9, 'and it stops asking'); M.unmount();
+  // over an open map: "online" comes just before Atelier can be reached
+  asked = 1; await open(null, { load }); assert.equal(asked, 2); const before = camera(); up = false; window.dispatch('offline'); await frames(); assert.match(bar(), /Offline/); window.dispatch('online'); await frames(); assert.equal(asked, 4); assert.match(bar(), /Offline/); assert.equal(V.ui.state.hidden, true);
+  await pass(3000); assert.equal(asked, 5); up = true; await pass(6000); assert.equal(asked, 6); assert.doesNotMatch(bar(), /Offline/); assert.deepEqual(camera(), before); await pass(60000); assert.equal(asked, 6);
+  // the dashboard says so itself: the notice makes the same promise. An answer handed over from outside ends it too
+  M.update({ offline: true }); await pass(3000); assert.equal(asked, 7); assert.doesNotMatch(bar(), /Offline/); up = false; M.update({ offline: true }); await pass(3000); assert.equal(asked, 8); M.update(copy()); assert.doesNotMatch(bar(), /Offline/); await pass(60000); assert.equal(asked, 8);
+  // and leaving the tab ends it, also while an ask is under way
+  M.update({ offline: true }); M.unmount(); await pass(60000); assert.equal(asked, 8); await open(null, { load }); assert.match(says(), /can’t be reached/); assert.equal(asked, 9); t.mock.timers.tick(3000); assert.equal(asked, 10); M.unmount(); await pass(60000); assert.equal(asked, 10);
+});
+
+test('an ask that fails late does not undo a newer answer', async () => {
+  let fail; await open(null, { load: () => new Promise((_, no) => { fail = no; }) }); M.update(copy()); await frames(); assert.ok(V.P); fail(new Error('late')); await frames(); assert.doesNotMatch(V.ui.status.textContent, /Offline/);
+});
+
 test('a decision opens with its plain sentence, the text as written one press away; Talk gets the thing, nothing is sent', async () => {
   const m = copy(), o = m.nodes.find((n) => n.kind === 'rule'); o.plain = 'A short plain sentence.'; o.line = 'R-9 the long text as it was written down'; await open(m); M.open(V.P.by[o.id]);
   assert.match(V.ui.sheet.textContent, /A short plain sentence/); const d = $('details', V.ui.sheet); assert.ok(d.textContent.includes('R-9 the long text')); assert.ok(!d.attr.open); $('.pm-main', V.ui.sheet).click(); assert.equal(sent.talk[0].id, o.id); assert.ok('picture' in sent.talk[0]);

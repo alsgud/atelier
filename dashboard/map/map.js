@@ -8,15 +8,17 @@
 //   element        an empty box with a height of its own (the tab's whole room). The map fills it and never makes the page
 //                  scroll. One map at a time: mounting again leaves the old one first.
 //   load({ v })    -> Promise of the endpoint's answer; { v, same: true } is fine too. Asked for on opening, while the
-//                  first map is being made (every 3 s), on "Try again" and when the connection is back. If it fails, the
-//                  map says it is offline and keeps what it has.
+//                  first map is being made (every 3 s), on "Try again" and when the device's connection comes or goes. If
+//                  it fails, the map says it can't be reached, keeps what it has, and asks again by itself after 3, 6 and
+//                  12 s and then every 15 s, until an answer comes or the tab is left. It should fail, not hang.
 //   frame          { top, right, bottom, left } in px, or a function giving it: how far the dashboard's own bars lie over
 //                  the element's edges. The map keeps its controls and its first view out of there. Leave out for none.
 //   onTalk({ id, kind, name, picture })     "Talk about this". picture is { id, title, src } or null. Nothing is sent.
 //   onOpen({ list: [{ id, title, src }], index, from })     show a picture in the dashboard's full-screen viewer. from is
 //                  the element it grows from, or null. It fits Talk's cover(list, index, from).
 //   map.update(answer)            a later answer, whole: new states, words and things come in where they belong and
-//                  nothing else moves. { offline: true } or { offline: false } only changes the notice.
+//                  nothing else moves. { offline: true } or { offline: false } changes only the notice. While it is
+//                  up the map asks by itself, as after a failed ask, so what the notice promises is true.
 //   map.unmount()  when the tab is left: every listener, timer and picture goes.
 //
 // ── Two views, one map ──
@@ -41,7 +43,7 @@ export function mount(element, opts = {}) {
   unmount(); const root = el('div', 'map'), off = new AbortController();
   Object.assign(V, {
     root, opts, off, m: null, P: null, views: {}, view: remembered(), images: new Map(), cam: { x: 0, y: 0, k: 1 }, w: 0, h: 0, dpr: 1, phone: false, near: 9, col: {}, lines: [], lineIn: 0, focus: null, trail: null, hover: null, sel: null, pick: null,
-    query: '', hits: [], group: null, kept: null, held: null, tween: null, glide: null, fingers: new Map(), moving: false, zooming: false, touch: matchMedia('(pointer: coarse)').matches, opened: null, path: [], peek: null, pops: [], marks: new Map(), stands: {}, time: 0, offline: false, asked: false, frame, dt: 16, last: 0, settled: false, spreadKey: '',
+    query: '', hits: [], group: null, kept: null, held: null, tween: null, glide: null, fingers: new Map(), moving: false, zooming: false, touch: matchMedia('(pointer: coarse)').matches, opened: null, path: [], peek: null, pops: [], marks: new Map(), stands: {}, time: 0, offline: false, failed: false, misses: 0, ask: null, asked: false, frame, dt: 16, last: 0, settled: false, spreadKey: '',
   });
   Room.reset(); Story.now = Story.at = null; page(root); element.append(root); colours(); size(); listen(off.signal); state(); refresh();
 }
@@ -52,16 +54,24 @@ export function unmount() {
 function remembered() { try { return localStorage.getItem(REMEMBER) === 'simple' ? 'simple' : 'full'; } catch { return 'full'; } }
 
 async function refresh() {
-  const { root } = V; clearTimeout(V.again); clearTimeout(V.slow); if (!V.opts.load) return; if (!V.m) V.slow = setTimeout(() => state('wait'), 300);
-  let m = null; try { m = await V.opts.load({ v: V.m?.v }); } catch { /* said on the map: see below */ }
-  if (V.root !== root) return; clearTimeout(V.slow); if (m) return update(m); V.offline = true; V.failed = true; state(); status();
+  clearTimeout(V.again); clearTimeout(V.slow); if (!V.opts.load) return; if (!V.m && !V.offline) V.slow = setTimeout(() => state('wait'), 300);
+  const ask = (V.ask = {}); let m = null; try { m = await V.opts.load({ v: V.m?.v }); } catch { /* said on the map: see below */ }
+  if (V.ask !== ask) return; clearTimeout(V.slow); if (m?.nodes || m?.same) return update(m); V.failed = true; lost(); // left, or a newer answer or ask came first: that one counts
 }
+/* Atelier can't be reached. The screen promises to catch up by itself, and the browser says "online" only when the device
+   lost its own network, not when Atelier restarted: so keep asking, calmly, until an answer comes. The notice is drawn
+   once, not on every try, so that "Try again" keeps the keyboard. */
+function lost() {
+  if (!V.offline) { V.offline = true; state(); status(); }
+  clearTimeout(V.again); V.again = setTimeout(refresh, Math.min(15000, 3000 * 2 ** V.misses++));
+}
+const reached = () => { V.offline = V.failed = false; V.misses = 0; clearTimeout(V.again); };
 
 /* A later answer. Places, sizes and layers of what stands are kept (things.js); the camera, the story and what you have
    open stay as they are. */
 export function update(m) {
-  if (!V.root || !m) return; if (!m.nodes && !m.same) { if ('offline' in m) { V.offline = !!m.offline; state(); status(); } return; }
-  V.offline = V.failed = false; if (m.same) return status(); clearTimeout(V.again); if (m.building && !m.nodes.length) V.again = setTimeout(refresh, 3000);
+  if (!V.root || !m) return; if (!m.nodes && !m.same) { if (m.offline && !V.offline) lost(); else if (m.offline === false && V.offline) { V.offline = false; V.misses = 0; state(); status(); refresh(); } return; }
+  if (m.same && !V.m) return; reached(); if (m.same) return status(); V.ask = null; clearTimeout(V.slow); if (m.building && !m.nodes.length) V.again = setTimeout(refresh, 3000);
   if (!m.nodes.some((n) => n.main)) { V.empty = m; if (V.m) V.m = { ...V.m, problem: m.problem }; state(); return status(); }
   V.empty = null; const first = !V.m; V.m = m; if (first) { state(); return begin(V.view); }
   for (const P of Object.values(V.views)) merge(P, m); const { P } = V, here = (o) => o && P.by[o.id] === o;
@@ -113,7 +123,7 @@ function state(as) {
   if (V.failed || V.offline) [title, line, again] = ['The map can’t be reached', 'Your device isn’t connected to Atelier right now. The map opens by itself when it is.', true]; else if (as === 'wait') title = 'Opening the map';
   else if (m?.building) [title, line] = ['Making the first map', 'Atelier is reading this project’s ideas, decisions, work and pictures. It takes about a minute, and the map appears here by itself.'];
   else if (m?.problem) [title, line, again] = ['No map yet', m.problem, true]; else if (m) [title, line] = ['Nothing to show yet', 'Ideas, decisions and work appear here as soon as this project has some.']; else return;
-  s.append(el('h2', '', title), el('p', '', line)); if (again) { const b = el('button', 'btn plate', 'Try again'); b.type = 'button'; b.onclick = () => { V.failed = V.offline = false; V.empty = null; state('wait'); refresh(); }; s.append(b); }
+  s.append(el('h2', '', title), el('p', '', line)); if (again) { const b = el('button', 'btn plate', 'Try again'); b.type = 'button'; b.onclick = () => { reached(); V.empty = null; state('wait'); refresh(); }; s.append(b); }
 }
 /* Who is stuck, at work, just finished: each one lights its things. When the map may be old, it says that instead. */
 function status() {
@@ -208,10 +218,10 @@ export function point(o, now) {
   if (now || calm()) show_(); else V.peekTimer = setTimeout(show_, o ? (o.main && !full() ? 420 : V.peek ? 45 : 90) : 60);
 }
 export function unpeek() { clearTimeout(V.peekTimer); if (!V.peek) return; const { e } = V.peek; e.classList.remove('pm-in'); setTimeout(() => e.remove(), 170); V.peek = null; }
-function peekAt() { // beside the thing, never over it, always whole
+function peekAt() { // beside the thing, over it only where there is no other room, always whole
   const { o, e, w, h } = V.peek, k = V.cam.k, [x, y] = full() ? toScreen(o.x, o.y) : Simple.spot(o), [hw, hh] = full() ? [Math.min(o.w * k, V.w / 1.5) / 2, Math.min(o.h * k, V.h / 1.5) / 2] : o.main ? [((o.hit?.[2] || 0) - (o.hit?.[0] || 0)) / 2, ((o.hit?.[3] || 0) - (o.hit?.[1] || 0)) / 2] : Simple.half(o), rx = hw + 16, ry = hh + 14, [t, r, b, l] = pad(), low = V.h - b - h, right = V.w - r - w;
   const tries = [[x + rx, y - h * 0.42], [x - rx - w, y - h * 0.42], [x - w / 2, y - ry - h], [x - w / 2, y + ry]], ties = full() ? V.P.all.filter((z) => z.lit && z !== o).slice(0, 40).map((z) => toScreen(z.x, z.y)) : []; if (full()) ties.push(...V.P.subs.filter((z) => z !== o).map((z) => toScreen(z.x, z.y))); if (V.phone) tries.unshift(tries.pop(), tries.pop()); let best = null;
-  for (const [i, [a, c]] of tries.entries()) { const px = clamp(a, l, Math.max(l, right)), py = clamp(c, t, Math.max(t, low)), over = Math.max(0, Math.min(px + w, x + rx) - Math.max(px, x - rx)) * Math.max(0, Math.min(py + h, y + ry) - Math.max(py, y - ry)), hides = ties.filter(([zx, zy]) => zx > px - 8 && zx < px + w + 8 && zy > py - 8 && zy < py + h + 8).length, s = over * 0.05 + Math.abs(px - a) + Math.abs(py - c) * 0.6 + i * 6 + hides * 60; if (!best || s < best[2]) best = [px, py, s]; }
+  for (const [i, [a, c]] of tries.entries()) { const px = clamp(a, l, Math.max(l, right)), py = clamp(c, t, Math.max(t, low)), over = Math.max(0, Math.min(px + w, x + rx) - Math.max(px, x - rx)) * Math.max(0, Math.min(py + h, y + ry) - Math.max(py, y - ry)), hides = ties.filter(([zx, zy]) => zx > px - 8 && zx < px + w + 8 && zy > py - 8 && zy < py + h + 8).length, s = over * 0.05 + (over / (4 * rx * ry)) * 400 + Math.abs(px - a) + Math.abs(py - c) * 0.6 + i * 6 + hides * 60; if (!best || s < best[2]) best = [px, py, s]; }
   const [px, py] = best; for (const [n, v] of [['--x', px], ['--y', py], ['--ox', clamp(x - px, 0, w)], ['--oy', clamp(y - py, 0, h)]]) e.style.setProperty(n, `${v}px`);
 }
 
@@ -307,7 +317,7 @@ function listen(signal) {
   on(box, 'wheel', (e) => { e.preventDefault(); if (!V.P) return; const sideways = e.shiftKey || (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey); if (sideways) { V.tween = null; V.cam.x += (e.deltaX || e.deltaY) / V.cam.k; moved(); need(); } else { if (!full()) unpeek(); const [x, y] = at(e); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0019)), x, y, Math.abs(e.deltaY) >= 80 && !e.ctrlKey); } byHand(); if (V.peek) peekAt(); }, { passive: false });
   for (const t of ['gesturestart', 'gesturechange', 'dragstart', 'contextmenu']) on(root, t, (e) => { if (!e.target.closest?.('input,textarea,.pm-txt')) e.preventDefault(); });
   on(root, 'keydown', (e) => { if (keys(e)) { e.preventDefault(); e.stopPropagation(); } }); on(document, 'keydown', (e) => { if (e.target === document.body && !e.defaultPrevented && (e.key === '/' || e.key === 'Escape') && keys(e)) e.preventDefault(); });
-  on(window, 'online', () => refresh()); on(window, 'offline', () => { V.offline = true; state(); status(); });
+  on(window, 'online', () => { V.misses = 0; refresh(); }); on(window, 'offline', () => refresh()); // on the PC Atelier is still there without a network: ask, don't assume
   /* A box can get its first size after it is there, and grows with the window: so watch the box, not the window. */
   V.watch = new ResizeObserver(resized); V.watch.observe(root); V.themes = new MutationObserver(() => { colours(); need(); }); V.themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }
