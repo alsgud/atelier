@@ -4,14 +4,14 @@ One rule decides everything: **a thing is said once, where the owner would look 
 
     node build.mjs out.html [pictures]    one page, no network, made-up data
 
-`?state=busy|quiet|wrong|off|new|draft|proposed|review|rare|loading|offline` (`rare` holds one of each thing that seldom happens), `?theme=light`, `?bare` (no sample bar), `?view=was|list`. The optional folder holds pictures of today's pages for the "Today" switch.
+`?state=busy|quiet|wrong|off|new|draft|proposed|review|crowded|nolist|rare|loading|offline` (`rare` holds one of each thing that seldom happens), `?theme=light`, `?bare` (no sample bar), `?view=was|list`. The optional folder holds pictures of today's pages for the "Today" switch.
 
 | File | What it is |
 |---|---|
 | `pages.css` | Exactly what is added to the dashboard's own sheets (except "Sample only"). Tokens only |
 | `pages.js` | The pages, on the server's data. A model for `dashboard/app.js`, not a drop-in: no patching, no real actions |
 | `sample.js` | Made-up project in the shape of `/api/overview`, `/api/project`, `/api/activity`. NEW marks fields the server doesn't send |
-| `wireframes.html`, `critique.md`, `changes.md` | Three arrangements, three critique rounds, the list for the owner |
+| `wireframes.html`, `critique.md`, `changes.md` | Three arrangements, four critique rounds, the list for the owner |
 
 ## Where things live
 **Overview · Map · Tasks · Outcomes · Docs · Settings.** Six tabs fit at 358 px with no scrolling; on the phone they lose their counts and keep the red dot. The dot means something there needs the owner now: a question or screen request on Tasks, an open finding on Outcomes (today's dot on Audits), a charter or an urgent message on Docs (today's dot on Messages).
@@ -43,12 +43,16 @@ Why, in short: **R** said more than once on the page. **I** already in the Inbox
 | A line whose task is over, or sent back with nobody on it | keep | "Not ready yet" / "Sent back · Nobody is on it yet" |
 | A round to approve | keep | "Next round", "Waits for your OK", its lines, one link to the Inbox (`?state=proposed`) |
 | A round that is built | keep | "Everything is built. 3 lines wait for you to look" (`?state=review`) |
-| Outside this checklist | keep | "Outside this round", with why. Finished ones fold under it. Its cost is on the task's page |
-| In progress: glyph, step | merge | This round |
+| Outside this checklist | keep | "Other open tasks", with why it was added. Finished ones fold under it. Its cost is on the task's page |
+| In progress: glyph, step | merge | This round, on the line the task works on. **Every open task without a row there stands under "Other open tasks"**; see the rule below |
+| An open task whose line was accepted, moved or dropped | keep | "Other open tasks", with its line and what became of it: For "A failed payment…", which was dropped (`?state=crowded`) |
+| An open task on a line that is ready | keep | The line adds "1 task still open on it", and the task is under "Other open tasks" (`?state=crowded`) |
+| Several tasks at work on one line | keep | The line shows the one that says most, and "1 more task on it"; the others are under "Other open tasks" (`?state=crowded`) |
+| Open tasks and no checklist | keep | "There is no list yet…", then "Open tasks" (`?state=nolist`) |
 | **Gone quiet** ("Quiet for 40 min, longer than usual") | keep | "Gone quiet · Nothing for 40 min, longer than usual". The window goes dark with a lilac edge; so does the place on the small map |
 | Role and age on a card | move | Role and time to the Tasks tab. A stuck line keeps its "since 04:34" here too |
 | Five-stage bar on a card | drop | One word instead. The task's page keeps the stages |
-| All n open tasks | merge | The Tasks tab |
+| All n open tasks | keep | "29 more in Tasks: 24 built, 5 paused", when they do not all fit. The Tasks tab has the full number |
 | Recent, with Details | keep | "Lately", three. Details stay on Activity rows, as today (not drawn in this sample) |
 | All activity | keep | "Everything that happened" |
 | A past problem in red | merge | Red only while its task is still stuck or asking. After that it is history |
@@ -100,6 +104,14 @@ Why, in short: **R** said more than once on the page. **I** already in the Inbox
 
 A **closed** project: today's words, "Closed" in place of the Lead button, and Reopen in Settings.
 
+## No open task may go missing from Overview
+`otherOpen()` in `pages.js`. It starts from all open tasks and takes away only those that already have a row on a line above; it never asks what state a line is in. So a new line state can't hide a task. A line that is ready gives no task a row.
+1. Stuck, asking (you or the lead), gone quiet, working and being checked: **always a row of its own**, however many there are.
+2. The calm ones (plan window, waiting for your OK, built, next, requested, paused, in that order, those with a reason first) fill the list up to five rows.
+3. The rest is one line that says how many and in what state, and opens Tasks. A count of one is never used; its row takes the same room.
+
+Port the check with it: over random mixes of line, task and round states, tasks without a row must equal the number on that line, and none of them may be of the first kind.
+
 ## Words for each state
 A task (`stateOf` and `taskWords` in `pages.js`; the reason follows where there is one). Red only when it is stuck or the Inbox item needs the owner now.
 
@@ -118,10 +130,10 @@ A task (`stateOf` and `taskWords` in `pages.js`; the reason follows where there 
 An outcome: Met (you accepted it, or its check passed, and when) · Built, and waiting for you · its task's word and name · "Not yet · Its check is failing, and no task is on it" · Not started, only when nothing was tried.
 
 ## What the first sentence says
-First that is true: n things need you now / n things wait for you / the lead is off / still in planning (words per phase) / the team is building / finished work is being checked / gone quiet / the round is finished / the auditor or the lead is at work / waiting for your plan window / next tasks / paused / all finished. `say()` draws them all, after today's `nowOf`. The second line says what happens meanwhile, and says work goes on only when someone is working: with the lead off, or nobody busy, it says that.
+First that is true: n things need you now / n things wait for you / the lead is off / still in planning (words per phase) / the team is building / finished work is being checked / gone quiet / n tasks are stuck / the round is finished / the auditor or the lead is at work / waiting for your plan window / next tasks / paused / built and waiting / nothing is being built / all finished, only when no task is open. `say()` draws them all, after today's `nowOf`. The second line says what happens meanwhile, and says work goes on only when someone is working: with the lead off, or nobody busy, it says that.
 
 ## What the server must add
-1. `for` on each task: **the checklist lines it serves, one or more**. A card stores them as a list with commas (`C-11,C-17`, `lib/ingest.mjs`), so split it; never compare it whole. A task then shows on each of its lines ("Same task: …" from the second on), and a line with several tasks shows the one that says most, then "n more tasks on it". The project read must send `for`. Without it a line says "Not started" and its task appears under "Outside this round". `criteria`, sent today, is a list in the same way.
+1. `for` on each task: **the checklist lines it serves, one or more**. A card stores them as a list with commas (`C-11,C-17`, `lib/ingest.mjs`), so split it; never compare it whole. A task then shows on each of its lines ("Same task: …" from the second on), and a line with several tasks shows the one that says most, then "n more tasks on it". The project read must send `for`. Without it a line says "Not started" and its task appears under "Other open tasks". `criteria`, sent today, is a list in the same way.
 2. `place: [part, name]` on each task, and which parts are lit or stuck, from the map's data (`../map/README.md`). Until a project is mapped, leave the place and the small map out.
 Everything else is sent today.
 

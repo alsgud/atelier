@@ -20,7 +20,7 @@ const to = (tab, sub) => `#/p/${A}/${tab}${sub ? `/${sub}` : ''}`, inbox = q => 
 const fold = (key, words, inner, open = false) => `<details class="fold" data-key="${key}"${open ? ' open' : ''}><summary>${I('chevron-right')}<span>${words}</span></summary><div class="in">${inner}</div></details>`;
 const about = (what, words = 'Talk about this') => `<button class="btn btn-ghost btn-sm" type="button" data-talk="${esc(what)}">${I('talk')}${words}</button>`;
 
-const STATES = { busy: 'A busy day', quiet: 'Nothing to do', wrong: 'Something is wrong', off: 'The lead is off', new: 'Just started', draft: 'A charter to approve', proposed: 'A round to approve', review: 'A round to look at', rare: 'Rare moments, all at once', loading: 'Loading', offline: 'Can’t reach your PC' };
+const STATES = { busy: 'A busy day', quiet: 'Nothing to do', wrong: 'Something is wrong', off: 'The lead is off', new: 'Just started', draft: 'A charter to approve', proposed: 'A round to approve', review: 'A round to look at', crowded: 'A lot of open work', nolist: 'Open work, no list', rare: 'Rare moments, all at once', loading: 'Loading', offline: 'Can’t reach your PC' };
 const TABS = [['overview', 'Overview'], ['map', 'Map'], ['tasks', 'Tasks'], ['outcomes', 'Outcomes'], ['docs', 'Docs'], ['settings', 'Settings']];
 const OLD = { messages: ['docs', 'questions'], audits: ['outcomes', 'audits'], criteria: ['outcomes'] }; // yesterday's addresses keep working
 let ST = STATES[Q.get('state')] ? Q.get('state') : 'busy', view = 'tidy', at = { tab: 'overview', sub: '' }, talking = '', shown = 5, find = '', onlyBad = false, D, p, S, own;
@@ -41,7 +41,7 @@ function stateOf(t) {
   return s === 'running' && x.quietMin ? 'quiet' : s;
 }
 // The runner's own note as a few plain words. The build keeps today's reasonWords for this.
-const why = t => { const r = String(t.reason || '').trim(); return /^ready on (local )?branch/i.test(r) ? 'Ready on its branch for you to merge' : r === 'stopped by owner' ? 'You stopped it' : /^(merged|landed|in main)\b/i.test(r) ? 'In the project' : /superseded|duplicate of|folded into/i.test(r) ? 'Replaced by later work' : cap(r.replace(/^cancelled by (the )?(lead|owner)(: )?/i, '')) || (/cancelled/i.test(r) ? `${/owner/i.test(r) ? 'You' : 'The lead'} cancelled it` : ''); };
+const why = t => { const r = String(t.reason || '').trim(); return /^ready on (local )?branch/i.test(r) ? 'Ready on its branch for you to merge' : /^in review$/i.test(r) ? '' : r ==='stopped by owner' ? 'You stopped it' : /^(merged|landed|in main)\b/i.test(r) ? 'In the project' : /superseded|duplicate of|folded into/i.test(r) ? 'Replaced by later work' : cap(r.replace(/^cancelled by (the )?(lead|owner)(: )?/i, '')) || (/cancelled/i.test(r) ? `${/owner/i.test(r) ? 'You' : 'The lead'} cancelled it` : ''); };
 const taskWords = t => {
   const x = agentOf(t), y = why(t);
   return { running: ['active', 'Working', x.step || 'Getting started'], review: ['active', 'Being checked', x.step || 'The reviewer is on it'], quiet: ['quiet', 'Gone quiet', `Nothing for ${x.quietMin} min, longer than usual`],
@@ -60,7 +60,7 @@ const row = ({ k, glyph, title, href, sub, meta = '' }) => `<li><div class="row"
 const taskRow = t => { const [k, w, step] = taskWords(t), who = ROLE[t.role] || cap(t.role || 'builder'); return row({ k, title: t.title, href: `#/t/${t.id}`, sub: `${k === 'done' ? who : `<b class="${INK[k] || ''}">${w}</b> · ${who}`}${step ? ` · ${esc(step)}` : ''}`, meta: `${placeOf(t)}<span>${left(t) ? `${left(t)} · ` : ''}${time(t)}</span>` }); };
 
 /* ── Overview: what is going on, what waits for you, this round, and where the work is ── */
-const KIND = { finding: 'Problem', ask: 'Question', question: 'Question from the team', 'checklist-item': 'Ready to look at', checklist: 'Next round', criterion: 'Outcome to approve', 'owner-criterion': 'Your judgement', charter: 'Charter to approve', plan: 'Task plan', screen: 'Screen use', budget: 'Problem', 'charter-tampered': 'Problem', github: 'Problem' };
+const KIND = { gate: 'Phase to approve', criteria: 'Outcomes to approve', dial: 'Earned trust', finding: 'Problem', ask: 'Question', question: 'Question from the team', 'checklist-item': 'Ready to look at', checklist: 'Next round', criterion: 'Outcome to approve', 'owner-criterion': 'Your judgement', charter: 'Charter to approve', plan: 'Task plan', screen: 'Screen use', budget: 'Problem', 'charter-tampered': 'Problem', github: 'Problem' };
 // The first sentence, and one on what happens meanwhile. The second never says work goes on when it doesn't.
 function say() {
   const n = S.needsNow, of = (...s) => p.tasks.filter(t => s.includes(stateOf(t))), busy = of('running', 'review'), hush = of('quiet'), wait = of('paced').length, next = of('queued').length, going = busy.length + hush.length, lead = p.lead.running;
@@ -76,32 +76,55 @@ function say() {
   const calm = 'Nothing needs you right now.';
   if (busy.length) return [of('running').length || hush.length ? 'The team is building.' : 'Finished work is being checked.', calm];
   if (hush.length) return ['The team has gone quiet.', `Nothing for ${Math.max(...hush.map(t => agentOf(t).quietMin))} min, longer than usual.`];
+  const stuck = of('stalled').length;
+  if (stuck) return [`${many(stuck, 'task is', 'tasks are')} stuck.`, 'The lead decides what happens next.'];
   if (p.checklist?.status === 'done') return [`Round ${p.checklist.n} is finished.`, 'The lead proposes the next one. It comes to your Inbox.'];
   if (doing.includes('auditor')) return ['The auditor is checking the work.', calm];
   if (doing.includes('lead')) return ['The lead is planning.', calm];
   if (wait) return ['The team waits for your plan window.', 'It carries on by itself.'];
   if (next) return [`${many(next, 'task starts', 'tasks start')} as soon as a teammate is free.`, calm];
-  return of('paused').length ? ['Work is paused.', 'The lead decides what happens next.'] : p.tasks.length ? ['All current work is finished.', 'Tell the lead what’s next with Talk.'] : ['The lead is planning the build.', 'Its plans come to your Inbox.'];
+  const held = of('paused').length, built = of('to-check').length;
+  if (held) return ['Work is paused.', 'The lead decides what happens next.'];
+  if (built) return [`${many(built, 'task is', 'tasks are')} built.`, 'Nothing else is being built right now.'];
+  return p.tasks.some(t => !isOver(t)) ? ['Nothing is being built right now.', 'The lead decides what happens next.'] : p.tasks.length ? ['All current work is finished.', 'Tell the lead what’s next with Talk.'] : ['The lead is planning the build.', 'Its plans come to your Inbox.'];
 }
 const waitRow = q => row({ glyph: dot(q.needs ? 'needs' : ''), title: q.title, href: inbox(q), sub: q.ask?.kind === 'update' ? 'News' : KIND[q.kind], meta: `<span>${ago(q.at)}</span>` });
 const servesOf = i => byRank(p.tasks.filter(t => ids(t.for).includes(i.id) && !['failed', 'cancelled'].includes(stateOf(t)))); // the one that says most first: stuck, quiet, working
 function roundRow(i, shownBy) {
   const l = servesOf(i), t = l[0], q = own.find(x => x.item?.id === i.id), said = i.feedback ? `<br>You said “${esc(i.feedback)}”` : '';
-  if (i.status === 'ready') return row({ k: 'done', title: i.text, href: q ? inbox(q) : t ? `#/t/${t.id}` : '', sub: '<b class="is-done">Ready</b> · Waiting for you to look', meta: t ? placeOf(t) : '' });
+  if (i.status === 'ready') return row({ k: 'done', title: i.text, href: q ? inbox(q) : t && isOver(t) ? `#/t/${t.id}` : '', sub: `<b class="is-done">Ready</b> · Waiting for you to look${(n => (n ? ` · ${many(n, 'task')} still open on it` : ''))(l.filter(x => !isOver(x)).length)}`, meta: t ? placeOf(t) : '' });
   if (!t || isOver(t)) return row({ k: 'off', title: i.text, href: t ? `#/t/${t.id}` : '', sub: i.status === 'sent-back' ? `<b>Sent back</b> · Nobody is on it yet${said}` : t ? '<b>Not ready yet</b> · Its last task is finished' : `Not started${said}` });
   const [k, w, step] = taskWords(t), more = l.filter(x => x !== t && !isOver(x)).length, twin = shownBy.get(t.id);
   shownBy.set(t.id, i.id);
   return row({ k, title: i.text, href: `#/t/${t.id}`, sub: `<b class="${INK[k] || ''}">${w}</b> · ${esc(twin ? `Same task: ${t.title}` : step)}${more ? ` · ${many(more, 'more task')} on it` : ''}${said}`, meta: `${placeOf(t)}${twin ? '' : `<span>${left(t) || (k === 'stuck' ? time(t) : '')}</span>`}` });
 }
-const outRow = t => { const o = (p.checklist.outside || []).find(x => x.id === t.id), [k, w, step] = taskWords(t); return row({ k, title: t.title, href: `#/t/${t.id}`, sub: `<b class="${INK[k] || ''}">${w}</b>${step ? ` · ${esc(step)}` : ''}${o ? `<br>Added because ${esc(o.why)}` : ''}`, meta: `${placeOf(t)}<span>${isOver(t) ? when(t.updated) : left(t) || (k === 'stuck' ? time(t) : '')}</span>` }); };
+// Why a task stands apart from the lines above: the lead's reason, or the line it works on and what became of that line.
+const BECAME = { accepted: ', which you accepted', moved: ', moved to the next round', dropped: ', which was dropped', ready: ', which waits for you to look' };
+const apart = t => {
+  const r = p.checklist, o = r?.outside?.find(x => x.id === t.id), i = r?.items.find(x => ids(t.for).includes(x.id));
+  return o ? `<br>Added because ${esc(o.why)}` : i ? `<br>For “${esc(i.text)}”${BECAME[i.status] || ''}` : '';
+};
+const outRow = t => { const [k, w, step] = taskWords(t); return row({ k, title: t.title, href: `#/t/${t.id}`, sub: `<b class="${INK[k] || ''}">${w}</b>${step ? ` · ${esc(step)}` : ''}${apart(t)}`, meta: `${placeOf(t)}<span>${isOver(t) ? when(t.updated) : left(t) || (k === 'stuck' ? time(t) : '')}</span>` }); };
+/* The rule that keeps Overview whole: every open task without a row on a line above is here, whatever became of its line.
+   Stuck, asking, gone quiet or working always has its own row. The calm ones fill up to five rows; the rest are counted. */
+const CALM = [['paced', 'waiting for your plan window'], ['planned', 'waiting for your OK'], ['to-check', 'built'], ['queued', 'next'], ['requested', 'requested'], ['paused', 'paused']];
+function otherOpen(shownBy = new Map()) {
+  const l = byRank(p.tasks.filter(t => !isOver(t) && !shownBy.has(t.id))), calmAt = t => CALM.findIndex(c => c[0] === stateOf(t)), told = t => (p.checklist?.outside || []).some(o => o.id === t.id);
+  const loud = l.filter(t => calmAt(t) < 0), calm = l.filter(t => calmAt(t) >= 0).sort((a, b) => told(b) - told(a) || calmAt(a) - calmAt(b));
+  const room = Math.max(0, 5 - loud.length), fit = calm.length <= room + 1 ? calm.length : room, rest = calm.slice(fit); // a count of one would take the room of its row
+  if (!l.length) return '';
+  return `<header style="margin-top:var(--space-4)"><h3>${p.checklist ? 'Other open tasks' : 'Open tasks'}<span class="n num">${l.length}</span></h3></header>
+    ${rest.length < l.length ? `<ul class="rows">${[...loud, ...calm.slice(0, fit)].map(outRow).join('')}</ul>` : ''}
+    ${rest.length ? `<a class="link more" data-more="${rest.length}" href="${to('tasks')}">${rest.length} more in Tasks: ${CALM.map(([s, w]) => [rest.filter(t => stateOf(t) === s).length, w]).filter(x => x[0]).map(([n, w]) => `${n} ${w}`).join(', ')}</a>` : ''}`;
+}
 function round() {
   const r = p.checklist;
-  if (!r) return `<section class="sec o-round"><header><h2>This round</h2><p class="sub">The lead will propose a short list to build first. Nothing is built until you approve it.</p></header></section>`;
+  if (!r) return `<section class="sec o-round"><header><h2>This round</h2><p class="sub">There is no list yet. The lead proposes a short one, and nothing new starts until you approve it.</p></header>${otherOpen()}</section>`;
   const is = (...s) => r.items.filter(i => s.includes(i.status)), live = is('open', 'ready', 'sent-back'), ok = is('accepted'), moved = is('moved'), gone = is('dropped');
-  const inRound = new Set(r.items.map(i => i.id)), also = byRank(p.tasks.filter(t => !isOver(t) && !ids(t.for).some(x => inRound.has(x)))), alsoDone = p.tasks.filter(t => isOver(t) && (r.outside || []).some(o => o.id === t.id));
-  const outside = `${also.length ? `<header style="margin-top:var(--space-4)"><h3>Outside this round</h3></header><ul class="rows">${also.map(outRow).join('')}</ul>` : ''}${alsoDone.length ? fold('out-done', `Show ${alsoDone.length} finished outside this round`, `<ul class="rows">${alsoDone.map(outRow).join('')}</ul>`) : ''}`;
+  const alsoDone = p.tasks.filter(t => isOver(t) && (r.outside || []).some(o => o.id === t.id));
+  const others = shownBy => `${otherOpen(shownBy)}${alsoDone.length ? fold('out-done', `Show ${alsoDone.length} finished outside this round`, `<ul class="rows">${alsoDone.map(outRow).join('')}</ul>`) : ''}`;
   if (r.status === 'proposed') { const q = own.find(x => x.kind === 'checklist'); return `<section class="sec o-round" aria-labelledby="round-h"><header><h2 id="round-h">Next round</h2><span class="sub">Waits for your OK</span><p class="sub">${esc(stop(r.goal))} Ready by ${day(r.by)}, for about ${money(r.cost)}. The whole project by ${day(r.finish)}.</p></header>
-      <ul class="rows">${live.map(i => row({ k: 'off', title: i.text })).join('')}</ul><a class="link more" href="${q ? inbox(q) : '#/inbox'}">Approve it in the Inbox</a>${outside}</section>`; }
+      <ul class="rows">${live.map(i => row({ k: 'off', title: i.text })).join('')}</ul><a class="link more" href="${q ? inbox(q) : '#/inbox'}">Approve it in the Inbox</a>${others()}</section>`; }
   const mark = i => (i.status === 'ready' ? 2.5 : RANK[taskWords(servesOf(i)[0] || { status: 'queued' })[0]]), shownBy = new Map(), toLook = is('ready').length;
   const settled = [ok.length && `the ${ok.length} you accepted`, moved.length && `${moved.length} moved to the next round`, gone.length && `${gone.length} dropped`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1').replace(/^(?=.)/, 'Show ');
   const ENDED = { accepted: () => 'You accepted it', moved: i => `<b>Next round</b>${i.ownerMoved ? ` · You said “${esc(i.ownerMoved)}”` : ''}`, dropped: i => `<b>Dropped</b>${i.ownerDropped ? ` · You said “${esc(i.ownerDropped)}”` : ''}` };
@@ -109,7 +132,7 @@ function round() {
       <p class="sub">${esc(stop(r.goal))} ${!live.length ? `It cost ${money(r.spent)} of the ${money(r.cost)} planned.` : toLook === live.length ? `Everything is built. ${toLook === 1 ? 'One line waits' : `${toLook} lines wait`} for you to look. ${money(r.spent)} spent of about ${money(r.cost)}. The whole project by ${day(r.finish)}.` : `Ready by ${day(r.by)}, for about ${money(r.cost)}; ${money(r.spent)} spent so far. The whole project by ${day(r.finish)}.`}</p></header>
       ${live.length ? `<ul class="rows">${[...live].sort((a, b) => mark(a) - mark(b)).map(i => roundRow(i, shownBy)).join('')}</ul>` : ''}
       ${settled ? fold('settled', settled, `<ul class="rows">${[...ok, ...moved, ...gone].map(i => row({ k: i.status === 'accepted' ? 'done' : 'off', title: i.text, sub: ENDED[i.status](i) })).join('')}</ul>`) : ''}
-      ${outside}</section>`;
+      ${others(shownBy)}</section>`;
 }
 const M = MAPS[0];
 const inRoom = id => { const l = p.tasks.filter(t => t.place?.[0] === id).map(stateOf), any = (...s) => l.some(x => s.includes(x)); return any('running', 'review') ? 'active' : any('stalled', 'asked', 'screen') ? 'stuck' : any('quiet') ? 'quiet' : ''; };
@@ -355,7 +378,7 @@ const CHANGES = [
   ['Comes together', '', [
     ['Messages goes into Docs', 'As “Questions and answers”. New ones already come to your Inbox, and you write to the lead with Talk.'],
     ['Audits goes into Outcomes', 'Both answer one question: is it really right? What needs your call is open there.'],
-    ['The checklist and “In progress”', 'One list, This round. Each line says what is happening to it now.'],
+    ['The checklist and “In progress”', 'One list, This round. Each line says what is happening to it now. Every other open task stands under it: anything stuck or working by name, and with many, the calm ones as a count that opens Tasks.'],
     ['“Now” and “Needs you”', 'One sentence, with what waits right under it. It was said three times.'],
     ['The lead’s state and its menu', 'One button at the top of every page.'],
     ['Twelve groups of tasks', 'Four: Stuck, Now, Next, Finished.']]],
@@ -461,7 +484,10 @@ document.addEventListener('change', e => {
   const v = k => $(`[data-v="${k}"]`), show = (k, words, back) => { const was = v(k).textContent; v(k).textContent = words; toast('Saved', () => { v(k).textContent = was; back(); }); };
   if (t.name === 'gate') { const was = [...p.ownerGates]; p.ownerGates = $$('[name="gate"]:checked').map(x => x.value); return show('gates', phaseWords(), () => { p.ownerGates = was; $$('[name="gate"]').forEach(x => { x.checked = was.includes(x.value); }); }); }
   if (OPT[t.name]) { const was = p[t.name]; p[t.name] = t.value; return show(t.name, wordOf(t.name, t.value), () => { p[t.name] = was; $(`[name="${t.name}"][value="${was}"]`).checked = true; }); }
-  if (t.dataset.set) { const was = v(t.dataset.set).textContent, num = /^(day|task)$/.test(t.dataset.set); if (num && !(Number(t.value) > 0)) { t.setAttribute('aria-invalid', 'true'); $(`#h-${t.dataset.set}`).textContent = 'Write an amount above 0, for example 50.'; return; } t.removeAttribute('aria-invalid'); show(t.dataset.set, num ? money(t.value) : t.value, () => { t.value = num ? was.slice(1) : was; }); }
+  if (t.dataset.set) { const was = v(t.dataset.set).textContent, num = /^(day|task)$/.test(t.dataset.set), h = num && $(`#h-${t.dataset.set}`);
+    if (num && !(Number(t.value) > 0)) { h.dataset.help ||= h.textContent; t.setAttribute('aria-invalid', 'true'); h.className = 'field-error'; h.setAttribute('role', 'alert'); h.innerHTML = `${I('alert')}<span>Write an amount above 0, for example 50.</span>`; return; }
+    t.removeAttribute('aria-invalid'); if (h?.dataset.help) { h.className = 'field-help'; h.removeAttribute('role'); h.textContent = h.dataset.help; }
+ show(t.dataset.set, num ? money(t.value) : t.value, () => { t.value = num ? was.slice(1) : was; }); }
 });
 addEventListener('popstate', () => go(location.hash || to('overview')));
 load(); draw(); if (location.hash.startsWith('#/')) go(location.hash, { focus: false });

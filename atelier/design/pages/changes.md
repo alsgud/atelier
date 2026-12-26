@@ -16,7 +16,7 @@ What each one told you is still somewhere else.
 ## Comes together
 - **Messages goes into Docs**, as "Questions and answers". New ones already come to your Inbox, and you write to the lead with Talk.
 - **Audits goes into Outcomes.** Both answer one question: is it really right? What needs your call is open there.
-- **The checklist and "In progress"** become one list, This round. Each line says what is happening to it now.
+- **The checklist and "In progress"** become one list, This round. Each line says what is happening to it now. Every other open task stands under it: anything stuck or working by name, and with many, the calm ones as a count that opens Tasks.
 - **"Now" and "Needs you"** become one sentence, with what waits right under it. It was said three times.
 - **The lead's state and its menu** become one button at the top of every page.
 - **Twelve groups of tasks** become four: Stuck, Now, Next, Finished.

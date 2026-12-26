@@ -163,6 +163,17 @@ const SAMPLE = (() => {
       p.checklist = { n: 6, goal: 'You see late boxes before the phone rings', by: date(6), finish: date(20), cost: 140, spent: 0, status: 'proposed', outside: [], items: ['One list of the boxes that are late', 'Gift cards', 'A text when the van is late', 'Two people can pack from one screen'].map((text, i) => ({ id: `C-${19 + i}`, text, status: 'open' })) };
       Q = [q('checklist:round-6', 'checklist', p.checklist.goal, true, 0.6, { round: p.checklist })];
     }
+    if (state === 'crowded') { // what big projects look like: lines are settled while their tasks are still open, and many tasks wait
+      const line = (id, o) => { const i = p.checklist.items.find(x => x.id === id); delete i.feedback; Object.assign(i, o); };
+      line('C-12', { status: 'moved', ownerMoved: 'let the basket go first' }); line('C-14', { status: 'dropped', ownerDropped: 'people can pay at the door' });
+      p.tasks.push(task('oo17', 'builder', 'Loading the van in the new order', 'running', 0.1, { place: ['fill', 'Filling the boxes'], for: 'C-10' }), // still working on a line that already waits for the owner
+task('pp16', 'frontend', 'Showing the weight of each swap', 'running', 0.1, { place: ['basket', 'Orders'], for: 'C-11' })); // a second one at work on one line
+      p.team.agents.push(ag('pp16', 'frontend', 'working', 'Trying it with the longest vegetable names'), ag('oo17', 'builder', 'working', 'Last stop goes in first')); p.team.working = 6;
+      p.team.agents.filter(x => ['pp16', 'oo17'].includes(x.id)).forEach(x => { x.what = p.tasks.find(y => y.id === x.id).title; });
+      const calm = ['Bigger type on', 'Fewer steps in', 'Large print for', 'A faster start for'].flatMap(a => ['the basket', 'the account page', 'the van list', 'the crate labels', 'the Monday list', 'the farm pages', 'the weekly email'].map(b => `${a} ${b}`));
+      p.tasks.push(...calm.map((title, i) => task(`r${i + 10}`, roles[i % 4], title, i % 7 === 6 ? 'paused' : 'review', 20 + i * 5, { for: i % 2 ? 'C-8' : 'C-9', place: spots[i % 5], reason: i % 7 === 6 ? '' : 'in review' })));
+    }
+    if (state === 'nolist') { p.checklist = null; Q = Q.filter(x => x.kind !== 'checklist-item'); } // the same open work, before any list was approved
     if (state === 'rare') { // one of each thing that seldom happens, so nobody has to invent its words
       on('aa11', { status: 'needs-you', updated: t(0.5) }); on('ff66', { status: 'needs-you', updated: t(0.1) }); on('cc33', { reason: 'in review' }); on('hh88', { reason: 'stopped by owner' }); on('jj10', { eta: { low: 30, high: 60 } });
       p.tasks.unshift(task('nn15', 'backend', 'Weighing with the new scales', 'needs-you', 1, { place: ['stock', 'The cold room'] }), task('kk12', 'frontend', 'A list of late boxes', 'planned', 2, { place: ['route', 'Delivery routes'] }), task('ll13', 'backend', 'Request: the basket needs the weight of each swap', 'requested', 3), task('mm14', 'builder', 'Bigger numbers on the van list', 'review', 5, { reason: 'ready on branch atelier/mm14', place: ['route', 'Delivery routes'] }));

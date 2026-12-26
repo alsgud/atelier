@@ -62,5 +62,19 @@ The reviewer put real projects' states into the sample. Several were lost or sai
 | Drawn at last: a round to approve, a round to look at, a running audit, a plan window, requests, late questions | `?state=proposed`, `review`, `rare` |
 | The approval box showed its error before anything was pressed | Only after an empty try |
 
+## Round 4: big projects
+On two real projects more than half of the open tasks would have been missing from Overview, because their checklist lines were already settled.
+
+| Found | Changed |
+|---|---|
+| A stuck task on a dropped line showed nowhere, while the small map had a red edge | "Other open tasks" holds every open task without a row above, and says what became of its line |
+| With no checklist, seven open tasks were hidden behind "Nothing is built until you approve it" | They are listed, and the sentence speaks only of new work |
+| A ready line hid that a task was still working on it | "1 task still open on it", and the task has its row |
+| A second task at work on one line was only a number | It has its row |
+| With 30 open tasks the page would have grown long again | Five rows, then a count by state. Only stuck, asking, quiet or working tasks go past five |
+| With one stuck task and nobody working, the first sentence said "All current work is finished" | It says "1 task is stuck" |
+| "Approve contracts" had no line under it; "Built · In review" said two things | "Phase to approve"; "Built · Waits for the reviewer" |
+| A wrong amount in Settings was explained in the grey of the help text | In red with its icon, and the help returns once it is right |
+
 ## Access, measured in the headless browser
-Checked over ten views each, 220 in all. Dark, PC and phone: busy, quiet, wrong, off, draft, proposed, review, rare; just started on the PC only. Light: busy and wrong on both, rare on the phone. No text under 4.5:1 (3:1 for large text), no control without a name, no tap target under 44 px on the phone or 24 px on the PC, nothing off the side from 358 to 1920 px. Focus always shows and follows the reading order. Contrast is measured against flat colours, so text over the small map's glow was judged by eye. The map inside its frame was checked in its own task, not again here. No screen reader was run.
+Checked over ten views each, 260 in all. Dark, PC and phone: busy, quiet, wrong, off, draft, proposed, review, crowded, nolist, rare; just started on the PC only. Light: busy and wrong on both, rare on the phone. No text under 4.5:1 (3:1 for large text), no control without a name, no tap target under 44 px on the phone or 24 px on the PC, nothing off the side from 358 to 1920 px. Focus always shows and follows the reading order. Contrast is measured against flat colours, so text over the small map's glow was judged by eye. The map inside its frame was checked in its own task, not again here. No screen reader was run.
