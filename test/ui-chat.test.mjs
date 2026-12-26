@@ -591,8 +591,8 @@ test('the page loads the talk before app.js, and writing in it does not stop the
 // The bars as app.js's renderChrome draws them, as far as the marks look: it draws them again on every screen.
 function bars(p, { needs = 0, quiet = 0 } = {}) {
   const n = needs || quiet;
-  p.$('side').innerHTML = `<a class="nav-item" href="#/inbox" aria-label="Inbox">Inbox<span class="count${needs ? ' is-needs' : ''}">${n || ''}</span></a><a class="nav-item" href="#/p/app/overview" aria-label="app, lead on">app<span class="count"></span></a><a class="nav-item" href="#/p/site/overview" aria-label="site, lead on">site<span class="count"></span></a>`;
-  p.$('rail').innerHTML = `<a href="#/inbox" aria-label="Inbox">${n ? `<span class="rc${needs ? ' is-needs' : ''}">${n}</span>` : ''}</a><a href="#/p/app/overview" aria-label="app, lead on"></a><a href="#/p/site/overview" aria-label="site, lead on"></a>`;
+  p.$('side').innerHTML = `<a class="brand" href="#/inbox">Atelier</a><a class="nav-item" href="#/inbox" aria-label="Inbox">Inbox<span class="count${needs ? ' is-needs' : ''}">${n || ''}</span></a><a class="nav-item" href="#/p/app/overview" aria-label="app, lead on">app<span class="count"></span></a><a class="nav-item" href="#/p/site/overview" aria-label="site, lead on">site<span class="count"></span></a>`;
+  p.$('rail').innerHTML = `<a class="brand" href="#/inbox">A</a><a href="#/inbox" aria-label="Inbox">${n ? `<span class="rc${needs ? ' is-needs' : ''}">${n}</span>` : ''}</a><a href="#/p/app/overview" aria-label="app, lead on"></a><a href="#/p/site/overview" aria-label="site, lead on"></a>`;
   p.$('tabs').innerHTML = `<a href="#/inbox" aria-label="Inbox">Inbox${n ? `<span class="badge-n${needs ? '' : ' is-quiet'}">${n}</span>` : ''}</a><a href="#/office">Office</a><a href="#/projects">Projects</a>`;
   p.ctx.document.title = `${n ? `(${n}) ` : ''}Inbox · Atelier`;
   p.ctx.Talk.marks();

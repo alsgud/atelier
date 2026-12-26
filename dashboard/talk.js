@@ -1174,8 +1174,9 @@ const Talk = (() => {
     };
     for (const { alias } of leads()) for (const bar of ['side', 'rail']) on(el(bar)?.querySelector(`a[href="#/p/${alias}/overview"]`)?.querySelector('.tk-bub'), rings.get(alias));
     on(el('tabs')?.querySelector('.tk-tab')?.querySelector('.tk-bub'), Math.max(0, ...[...rings].filter(([k]) => k !== RED).map(([, t]) => t)));
+    // Through the count, not the first link to the Inbox: on the side bar and the rail that is the logo.
     for (const [bar, count] of [['side', '.count.is-needs'], ['rail', '.rc.is-needs'], ['tabs', '.badge-n']]) {
-      const node = el(bar)?.querySelector('a[href="#/inbox"]')?.querySelector(count);
+      const node = el(bar)?.querySelector(`a[href="#/inbox"] ${count}`);
       if (!node?.classList.contains('is-quiet')) on(node, rings.get(RED));
     }
   }
