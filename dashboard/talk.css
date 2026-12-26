@@ -69,8 +69,10 @@
 @keyframes tk-ring { 0% { opacity: 1; transform: scale(.8); } 70%, 100% { opacity: 0; transform: scale(1.7); } }
 @media (prefers-reduced-motion: reduce) { .is-ringing::before { animation: none; } }
 
-/* Thread: the panel's one scroll. talk.js keeps the place itself, so the browser's own anchoring stays out of it. */
-.tk-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+/* Thread: the panel's one scroll. talk.js keeps the place itself, so the browser's own anchoring stays out of it.
+   position: it holds the messages' hidden screen-reader labels (.sr-only is absolute). Without it they belonged to .tk,
+   weren't clipped here, and a long conversation let the whole app slide up over black space (C-61). */
+.tk-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .tk-thread { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: 100%; padding: var(--space-5) var(--tk-pad) var(--space-3); font-size: var(--tk-font); line-height: var(--tk-lead); }
 .tk-m { display: grid; gap: var(--space-2); min-width: 0; margin-top: var(--space-5); }
 .tk-m.is-more { margin-top: var(--space-1-5); }
