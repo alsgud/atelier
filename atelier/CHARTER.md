@@ -3,6 +3,10 @@
 ## What we're making
 A redesign of the Atelier dashboard: the one place where I, a solo developer running several AI agent teams, see what's happening and make the few decisions only I can make, quickly and calmly, at my desk or on my phone. It keeps every function the dashboard has today. It matters because managing the team has to cost me less time than doing the work myself.
 
+Also, added 20 Dec 2026:
+1. Security first: no agent on my PC can act as me. Only I can approve, answer, reopen or change a setting, my sign-in stays private, and what I approve is exactly what I saw.
+2. Then a read-only connector, started with atelier mcp, so Tuesday can tell me each project's status, what is waiting on me, what changed, and how a task is doing. It never performs or requests a decision of mine; for any decision it gives me the dashboard link.
+
 ## The quality bar
 - In one glance I know whether anything needs me. If nothing does, the screen says so quietly and I leave.
 - Any decision is one tap from the Inbox, with the thing I'm deciding about (the design, the question, the proof, the finding) shown right there. No "go read this file".
@@ -21,7 +25,7 @@ A redesign of the Atelier dashboard: the one place where I, a solo developer run
 - The Office is the charming heart of the dashboard: characters that feel alive, polished and smooth, never cheap, in our calm aesthetic (games are fair inspiration, never copied).
 
 ## Out of bounds
-- No change to how Atelier itself works (scheduling, runners, budgets, the auditor). The dashboard's own server may only change to serve the screens.
+- No change to how Atelier itself works (scheduling, runners, budgets, the auditor), except the security fixes and the read-only connector above. The dashboard's own server may only change to serve the screens.
 - No build step, no framework, nothing to install. Plain HTML, CSS and JavaScript that works offline.
 - No weakening of security: login stays as it is, agent-written text is always escaped, and agent-made pages are never shown on the dashboard's own origin.
 - Nothing reaches main except by my merge. I get one branch to try on another port first.
