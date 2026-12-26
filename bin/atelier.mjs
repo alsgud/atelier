@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, resolveRepo, repoAlias, runDir, agentRunFolder, AGENT, AGENT_HOME } from '../lib/home.mjs';
+import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, assertNotCopy, resolveRepo, repoAlias, runDir, agentRunFolder, AGENT, AGENT_HOME } from '../lib/home.mjs';
 import * as cards from '../lib/card.mjs';
 import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
@@ -113,6 +113,9 @@ try {
 
 async function main() {
   if (AGENT) return agentMain();
+  // Commands that work in a project's real repo or on running programs do nothing from a copy of the owner's data
+  // (lib/home.mjs). tick, and a gate's merge, refuse for themselves.
+  if (['run', 'lead', 'sync', 'land', 'stop', 'cancel', 'tidy', 'clean', 'ruling', 'new', 'cloud', 'foreman'].includes(cmd) || (cmd === 'audit' && (!args[1] || args[1] === 'run'))) assertNotCopy();
   switch (cmd) {
     case 'init': return init();
     case 'repo': return repo();
