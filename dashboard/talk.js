@@ -326,7 +326,7 @@ const Talk = (() => {
   let cur = '';            // the project whose lead is on screen
   let mode = 'closed';     // closed | panel | full (a phone shows either as its own screen)
   let net = 'ok';          // ok | lost
-  let menu = false, viewer = null, viewerFrom = null, opener = null, started = false;
+  let menu = false, viewer = null, viewerFrom = null, behind = null, opener = null, started = false;
   let stick = true, missed = 0, rise = null; // the thread's scroll: at the foot, answers not seen below, the slide up that is running
   const local = new Map(), tall = new Set(), lengths = new Map(); // stored file name → this page's own copy; upright pictures; a video's length
   const things = new Map(); // pictures opened or talked about on this page, so their address is known: `project/id`
@@ -896,7 +896,7 @@ const Talk = (() => {
     if (viewer) return;
     for (const x of list) if (x.a) things.set(`${x.a}/${x.id}`, { src: x.src, title: x.title });
     const over = el('tkOver'), set = n => { viewer = { a: list[n].a, id: list[n].id, t: list[n], first: list[i] }; };
-    set(i); viewerFrom = from;
+    set(i); viewerFrom = from; behind = { hash: location.hash, y: scrollY };
     // The conversation behind stays exactly where it is, also at its foot, where news would carry it along.
     const r = rise; rise = null; r?.cancel(); stick = false;
     history.pushState({ tk: 'see' }, '', location.href);
@@ -932,7 +932,14 @@ const Talk = (() => {
   }
   // Where the open picture is, if it is all on screen: one zoomed far in would sweep across the page as it leaves.
   const seenAt = () => { const r = el('tkOver').querySelector('[data-stage]')?.getBoundingClientRect(); return r && r.width <= innerWidth + 1 && r.height <= innerHeight + 1 ? r : null; };
-  const gone = () => { Zoom.end(); viewer = null; viewerFrom = null; el('tkOver').innerHTML = ''; if (mode !== 'closed') { stick = sc().scrollHeight - sc().scrollTop - sc().clientHeight < 2; jump(); } };
+  function gone() {
+    Zoom.end(); viewer = null; viewerFrom = null;
+    el('tkOver').innerHTML = '';
+    // The page may have drawn itself anew under the picture (a project moving on a step), which can lose its place.
+    if (behind?.hash === location.hash && Math.abs(scrollY - behind.y) > 1) scrollTo({ top: behind.y });
+    behind = null;
+    if (mode !== 'closed') { stick = sc().scrollHeight - sc().scrollTop - sc().clientHeight < 2; jump(); }
+  }
   let camefrom = false; // this page's own link brought you to #/see, so Back can use the history
   function unview() {
     if (!viewer) return;

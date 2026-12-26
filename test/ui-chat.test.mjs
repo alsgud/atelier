@@ -156,7 +156,7 @@ async function page(s, kept = new Map()) {
     location: { protocol: 'http:', hostname: 'pc', hash: '#/p/app/overview', href: 'http://pc/' }, history: { state: null, pushState() {}, back() {} },
     sessionStorage: { getItem: k => kept.get(`tab:${k}`) || null, setItem: (k, v) => kept.set(`tab:${k}`, v) },
     matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), addEventListener() {}, requestAnimationFrame() {}, cancelAnimationFrame() {},
-    MutationObserver: class { observe() {} }, crypto, URL, Promise, console, innerWidth: 1440, innerHeight: 900,
+    MutationObserver: class { observe() {} }, crypto, URL, Promise, console, scrollY: 0, innerWidth: 1440, innerHeight: 900,
     setTimeout: (f, ms = 0) => { timers.set(++seq, { at: now + ms, f }); return seq; }, clearTimeout: id => timers.delete(id),
   };
   ctx.window = ctx;
@@ -415,7 +415,9 @@ const close = (a, b, why, d = 0.01) => a.forEach((v, i) => assert.ok(Math.abs(v 
 test('a picture in the conversation opens over the window from its original file, never in a tab, and Escape returns to it', async () => {
   const g = await gallery();
   g.p.type('Half a thought');
+  Object.assign(g.p.ctx, { scrollY: 120, scrollTo: ({ top }) => { g.p.ctx.scrollY = top; } });
   await g.show(0);
+  g.p.ctx.scrollY = 0; // the page drew itself anew under the picture and lost its place
   assert.equal(g.over.hidden, false);
   assert.equal(g.it().src, 'http://pc:4999/view/ok/before-0a1b2c3d.png', 'the file itself, on its own origin');
   close(Object.values(g.place()), [0, 45, 1440, 810], 'fitted in the middle');
@@ -428,6 +430,7 @@ test('a picture in the conversation opens over the window from its original file
   assert.equal(g.over.children.length, 0);
   assert.equal(g.p.doc.activeElement, g.thumb(0), 'the focus is where it was');
   assert.equal(g.p.say.value, 'Half a thought');
+  assert.equal(g.p.ctx.scrollY, 120, 'the page is where it was');
 });
 
 test('the wheel zooms around the pointer, up to four times real size, and the page never gets it', async () => {
