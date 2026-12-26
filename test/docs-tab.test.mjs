@@ -55,6 +55,7 @@ function press({ layout, from, y, to = 'docs', sub, side = 0, height = layout.sh
   const context = {
     counts: () => ({ projects: {} }), state: { queue: [] }, Inbox: { isHidden: () => false },
     head: () => '', tabs: () => '', dialogs: () => '', docsTab: () => '', tasksTab: () => '', failedAt: 0,
+    roundCard: () => '', now: () => '', facts: () => '', needs: () => '', work: () => '', recent: () => '',
     // A refresh of the tab already shown swaps the tab row for a new one (its counts changed).
     esc: s => String(s), $: () => view, patch: () => { row = tabRow(0); },fillLazy: () => {}, isPhone: () => false,
     CSS: { escape: s => s }, parts: null, pageKey: '',
