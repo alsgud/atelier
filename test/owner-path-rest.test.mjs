@@ -176,3 +176,121 @@ test('from a copied home, no decision merges, writes into, starts or stops anyth
   } finally { real.kill(); fs.rmSync(path.join(project.dir(ALIAS), 'lead.pid'), { force: true }); }
   cards.update('cp2', { status: 'done', pid: '' });
 });
+
+// ---------- points 1 to 3: Face ID ----------
+// A key made in software: this is also what a local program holding a session could make.
+function phone() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const raw = crypto.randomBytes(16), id = b64(raw);
+  const authData = (extra = Buffer.alloc(0), f = 0x1d) => { const h = Buffer.alloc(37); sha(HOST).copy(h, 0); h[32] = f; return Buffer.concat([h, extra]); };
+  const clientData = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin: ORIGIN, crossOrigin: false }));
+  return {
+    id,
+    create(challenge) {
+      const len = Buffer.alloc(2); len.writeUInt16BE(raw.length);
+      return { challenge, credentialId: id, clientDataJSON: b64(clientData('webauthn.create', challenge)), authenticatorData: b64(authData(Buffer.concat([Buffer.alloc(16), len, raw, Buffer.from([0xa0])]), 0x5d)), publicKey: b64(publicKey.export({ type: 'spki', format: 'der' })), label: 'Key' };
+    },
+    get(challenge) {
+      const ad = authData(), cdj = clientData('webauthn.get', challenge);
+      return { challenge, credentialId: id, clientDataJSON: b64(cdj), authenticatorData: b64(ad), signature: b64(crypto.sign('sha256', Buffer.concat([ad, sha(cdj)]), privateKey)) };
+    },
+  };
+}
+let iphone;
+const registerChallenge = async () => (await postTo('/api/passkey/options', { kind: 'register' })).body.challenge;
+async function signed(item, by = iphone) {
+  const o = await postTo('/api/passkey/options', { kind: 'action', ...item });
+  assert.equal(o.status, 200, JSON.stringify(o.body));
+  return by.get(o.body.challenge);
+}
+const needsFace = (r, item) => {
+  assert.equal(r.status, 403, JSON.stringify(r.body));
+  assert.equal(r.body.code, 'needs-face-id');
+  for (const [k, v] of Object.entries(item)) assert.equal(r.body.signWith[k], v, k);
+  return r.body.signWith;
+};
+const enrolled = () => JSON.parse(fs.readFileSync(passkeys.FILE, 'utf8')).map(p => p.id);
+
+test('the first passkey is added as before, with nothing to sign', async () => {
+  iphone = phone();
+  const r = await postTo('/api/passkey/register', iphone.create(await registerChallenge()));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(enrolled(), [iphone.id]);
+});
+
+test('a program holding a session cannot add its own key: another passkey needs Face ID with one already stored', async () => {
+  const forged = phone(), own = forged.create(await registerChallenge()); // the forwarded headers are sent by hand: HTTPS above
+  const item = needsFace(await postTo('/api/passkey/register', own), { action: 'passkey-add', alias: '', key: 'passkey:add', version: null });
+  // Signing with the new key itself is no help.
+  assert.notEqual((await postTo('/api/passkey/register', { ...own, faceId: await signed(item, forged) })).status, 200);
+  assert.deepEqual(enrolled(), [iphone.id]);
+});
+
+test('the refusal keeps the register challenge, so the same request signed by the stored passkey adds the new one', async () => {
+  const mac = phone(), body = mac.create(await registerChallenge());
+  const item = needsFace(await postTo('/api/passkey/register', body), { key: 'passkey:add' });
+  const before = sigs.records().length;
+  const r = await postTo('/api/passkey/register', { ...body, faceId: await signed(item) });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(enrolled(), [iphone.id, mac.id]);
+  assert.equal(sigs.records().length, before + 1);
+  // That Face ID opened this device's window, which covers the next one when the page asks for it by name.
+  const third = phone(), more = third.create(await registerChallenge());
+  needsFace(await postTo('/api/passkey/register', more), {});
+  assert.equal((await postTo('/api/passkey/register', { ...more, useGrace: true })).status, 200);
+  assert.ok(sigs.records().at(-1).covered);
+  // A bad reply is refused before the owner is asked to sign anything, and leaves no record.
+  const n = sigs.records().length;
+  const bad = await postTo('/api/passkey/register', phone().create('never-issued'));
+  assert.equal(bad.status, 400);
+  assert.equal(sigs.records().length, n);
+});
+
+test('removing a passkey needs a fresh Face ID over that passkey, never the window', async () => {
+  const [, mac, third] = enrolled();
+  assert.ok(sigs.graceIso({ id: cookie.split('=')[1].split('.')[0] }), 'the window is open');
+  const item = needsFace(await postTo('/api/passkey/remove', { id: mac, useGrace: true }), { action: 'passkey-remove', alias: '', key: `passkey:${mac}`, version: null });
+  needsFace(await postTo('/api/passkey/remove', { id: mac }), {});
+  // Face ID for one doesn't remove another.
+  assert.equal((await postTo('/api/passkey/remove', { id: third, faceId: await signed(item) })).body.code, 'face-id-other');
+  assert.equal(enrolled().length, 3);
+  const r = await postTo('/api/passkey/remove', { id: mac, faceId: await signed(item) });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(enrolled(), [iphone.id, third]);
+  assert.equal(sigs.records().at(-1).action, 'passkey-remove');
+  assert.equal(sigs.graceIso({ id: cookie.split('=')[1].split('.')[0] }), null, 'removing one ends the window');
+  assert.equal((await postTo('/api/passkey/remove', { id: mac })).status, 200, 'one already gone needs nothing');
+});
+
+test('the dials that hand power away need Face ID; the everyday ones do not', async () => {
+  for (const [dial, value, now] of [['trust', 'trusted', p => p.trust], ['autonomy', 'branch', p => p.autonomy], ['ownerGates', 'brief', p => String(p.ownerGates)]]) {
+    const v = dial === 'trust' ? project.TRUST.find(t => t !== project.load(ALIAS).trust) : value;
+    const body = { action: 'dial', project: ALIAS, dial, value: v }, was = now(project.load(ALIAS));
+    const item = needsFace(await act(body), { action: 'dial', alias: ALIAS, key: `dial:${dial}:${v}` });
+    assert.equal(now(project.load(ALIAS)), was, 'unchanged');
+    const faceId = await signed(item);
+    // A yes to one value is not a yes to another.
+    assert.equal((await act({ ...body, value: dial === 'ownerGates' ? '' : 'pr', faceId })).body.code, 'face-id-other');
+    assert.equal((await act({ ...body, faceId: await signed(item) })).status, 200);
+    assert.equal(now(project.load(ALIAS)), v);
+  }
+  for (const [dial, value] of [['budgetDay', '15'], ['budgetTask', '5'], ['reporting', 'daily'], ['summaryStyle', 'plain'], ['leadModel', 'off']]) {
+    assert.equal((await act({ action: 'dial', project: ALIAS, dial, value })).status, 200, dial);
+  }
+  assert.equal((await act({ action: 'pace', sevenDay: 70 })).status, 200);
+});
+
+test('approving hidden tests needs Face ID; keeping the old ones does not', async () => {
+  const drafts = path.join(root, 'drafts');
+  fs.mkdirSync(drafts, { recursive: true });
+  fs.writeFileSync(path.join(drafts, 'a.test.mjs'), '// hidden\n');
+  const store = path.join(decisions.holdoutDir(ALIAS), 'holdout.json');
+  owner.requestHoldout(ALIAS, drafts, 'node --test');
+  assert.equal((await act({ action: 'holdout', project: ALIAS, verdict: 'decline', version: owner.holdoutNow(ALIAS).version })).status, 200);
+  owner.requestHoldout(ALIAS, drafts, 'node --test');
+  const version = owner.holdoutNow(ALIAS).version, body = { action: 'holdout', project: ALIAS, verdict: 'approve', version };
+  const item = needsFace(await act(body), { action: 'holdout', alias: ALIAS, version });
+  assert.ok(!fs.existsSync(store));
+  assert.equal((await act({ ...body, faceId: await signed(item) })).status, 200);
+  assert.equal(readJson(store).command, 'node --test');
+});
