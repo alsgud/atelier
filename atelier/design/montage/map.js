@@ -38,7 +38,13 @@ const box = $('#map'), g = box.getContext('2d');
 const V = { cam: { x: 0, y: 0, k: 1 }, w: 0, h: 0, col: {}, near: 9, lines: [], lineIn: 0, sel: null, pick: null, touch: matchMedia('(pointer: coarse)').matches };
 let P, form, hover = null, query = '', hits = [], group = null, kept = null, need = true, last = 0, tween = null, glide = null, opened = null, trail = [];
 V.toScreen = (x, y) => [(x - V.cam.x) * V.cam.k + V.w / 2, (y - V.cam.y) * V.cam.k + V.h / 2];
-V.spot = (o) => { const [x, y] = V.toScreen(o.x, o.y); return [x + (o.dx || 0), y + (o.dy || 0)]; }; // where it is drawn: its place, unless a search had to put it beside a name
+/* Where a thing is drawn: its place, unless a search had to put it beside a name. Names stop shrinking before their mat
+   does, so on a small screen what stands beside one is pushed clear of it, by exactly as much as it would touch. */
+V.spot = (o) => {
+  const [x, y] = V.toScreen(o.x, o.y), n = o.t === 0 && o.home?.half; let dy = o.dy || 0;
+  if (n) { const [hw, hh] = Montage.half(V, o), [nx, ny] = V.toScreen(o.home.x, o.home.y), over = clamp((hw + n[0] - Math.abs(x - nx)) / 12, 0, 1); dy += Math.sign(y - ny) * clamp(hh + n[1] + (o.kind === 'pic' && y < ny ? 5 : 2) - Math.abs(y - ny), 0, 16) * over; }
+  return [x + (o.dx || 0), y + dy];
+};
 V.toMap = (x, y) => [(x - V.w / 2) / V.cam.k + V.cam.x, (y - V.h / 2) / V.cam.k + V.cam.y];
 V.step = (ms) => (calm() ? 1 : 1 - Math.exp(-V.dt / ms));
 V.stateOf = (o) => o.state;

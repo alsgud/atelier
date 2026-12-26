@@ -11,8 +11,8 @@ const r1 = (x) => Math.round(x * 10) / 10, DAY = 864e5, LIVE = ['working', 'revi
 
 /* room: what is left of the screen once the bars are off. letters: name, standing words, words that come. pics: the longer side's scale of a standing picture and of one that comes. */
 const FORMS = {
-  wide: { room: [1400, 770], flat: 1.5, letters: [27, 13.6, 4.9], pics: [112, 42], stand: { pics: 2, words: 3 }, come: 99, name: [150, 26], askew: 260, gap: 12 },
-  tall: { room: [370, 640], flat: 1.35, letters: [25, 17.5, 6.6], pics: [84, 40], stand: { pics: 1, words: 1 }, come: 4, name: [158, 36], askew: 40, gap: 5 },
+  wide: { room: [1400, 770], flat: 1.5, letters: [27, 13.6, 4.9], pics: [112, 42], stand: { pics: 2, words: 3 }, come: 99, name: [150, 32], askew: 260, gap: 12 },
+  tall: { room: [370, 640], flat: 1.35, letters: [25, 17.5, 8.8], pics: [84, 40], stand: { pics: 1, words: 1 }, come: 3, name: [158, 48], askew: 40, gap: 5 },
 };
 
 /* ── How much a thing matters now ── */
