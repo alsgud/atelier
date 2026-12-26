@@ -214,10 +214,10 @@ const roundFacts = r => `<dl class="m-facts"><div><dt>Ready for you by</dt><dd>$
 const LINE_WORD = { open: 'To build', ready: 'Ready', accepted: 'Accepted', 'sent-back': 'Sent back', moved: 'Next round', dropped: 'Dropped' };
 function roundCard(p) {
   const r = p.checklist;
-  if (!r) return `<section class="p-sec m-round"><h2 class="p-h">Checklist</h2><p class="p-quiet">No checklist yet. The lead proposes a small one for you to approve; new work can’t start until you have.</p></section>`;
+  if (!r) return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">Checklist</h2><p class="p-quiet">No checklist yet. The lead proposes a small one for you to approve; new work can’t start until you have.</p></section>`;
   const state = { proposed: 'Waiting for you to approve it', active: 'Being built', review: 'Ready for your review', done: 'Finished. The lead proposes the next one.' }[r.status] || r.status;
   const done = r.items.filter(i => i.status === 'accepted').length, of = r.items.filter(i => i.status !== 'dropped').length;
-  return `<section class="p-sec m-round"><h2 class="p-h">Checklist · round ${r.n}</h2><p class="m-goal">${esc(r.goal)}</p><p class="p-quiet" style="margin:0">${esc(state)} · ${done} of ${of} accepted</p>${roundFacts(r)}
+  return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">Checklist · round ${r.n}</h2><p class="m-goal">${esc(r.goal)}</p><p class="p-quiet" style="margin:0">${esc(state)} · ${done} of ${of} accepted</p>${roundFacts(r)}
     <ul class="m-check">${r.items.map(i => `<li class="is-${esc(i.status)}"><span class="m-state">${esc(LINE_WORD[i.status] || i.status)}</span><span>${esc(i.text)}${i.feedback ? `<small>You said: ${esc(i.feedback)}</small>` : ''}</span></li>`).join('')}</ul>
     ${r.outside?.length ? `<p class="p-quiet">Outside this checklist: ${r.outside.map(o => `${esc(o.title)} ($${esc(o.cost.toFixed(2))}), because ${esc(o.why)}`).join('; ')}</p>` : ''}</section>`;
 }
@@ -518,6 +518,87 @@ window.navigation?.addEventListener('navigate', e => { traverse = e.navigationTy
 // anchoring then carries the view past the spot. Keep putting it back as the page grows, until the owner scrolls or
 // leaves, or the data has had 3 s to land.
 let unhold = null;
+// Every screen redraws itself when news arrives, and whatever it adds or takes away above what the owner is reading
+// pushes that out from under them: a new item moved the Inbox by a row, a new task moved a project's lists, and the
+// Office jumped to the top (26 Dec). So every such redraw goes through here: note where the rows on screen are, draw,
+// and scroll by however far they moved. At the very top the owner stays at the top, so what is new shows.
+const ROWS = '.focus, .qitem, .ledger-row, .dk, .pj, li, .p-row, .p-task, details, .p-sec, .s-sec, .eff-sec';
+// The rows on the page by a name only one of them has, in page order; a name two rows share tells nothing.
+function placedRows() {
+  const rows = new Map(), stuck = new Map();
+  // A row in a column that sticks to the window stays put whatever moves around it, so it says nothing.
+  const sticks = e => !!e && e.id !== 'view' && (stuck.get(e) ?? stuck.set(e, /sticky|fixed/.test(getComputedStyle(e).position) || sticks(e.parentElement)).get(e));
+  [...document.querySelectorAll(`#view :is(${ROWS})`)].forEach((el, i) => {
+    const r = el.getBoundingClientRect();
+    // Rows in a closed fold still report a place and a height, over rows the owner can see: held, they would let those move.
+    if (!r.height || el.parentElement.closest('details:not([open])') || sticks(el)) return;
+    const d = el.dataset, name = el.matches('.focus') ? 'focus' : d.id || d.lid || d.key || d.doc || d.r || el.getAttribute('href') || el.textContent.trim().slice(0, 160);
+    const key = `${el.tagName} ${el.closest('[data-floor]')?.dataset.floor || ''} ${name}`;
+    rows.set(key, rows.has(key) ? null : { key, el, i, top: r.top, bottom: r.bottom });
+  });
+  return [...rows.values()].filter(Boolean);
+}
+// The rows to hold on to, best first: what is on screen from the top down, single rows before the boxes around them
+// (a box's top can stay while everything in it moves) and rows clear of the bar at the top before one partly under it,
+// then the nearest ones off the screen. The open Inbox item leads
+// only when it is most of what is on screen.
+function anchors(rows) {
+  const bar = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0; // what shell.css keeps clear
+  const rank = r => {
+    if (r.bottom <= 0 || r.top >= innerHeight) return 4;
+    if (r.el.matches('.focus')) return Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) > innerHeight / 2 ? 0 : 3;
+    return r.top < bar || rows.some(o => o !== r && r.el.contains(o.el)) ? 2 : 1;
+  };
+  return rows.map(r => [rank(r), r]).sort((a, b) => a[0] - b[0] || Math.abs(a[1].top) - Math.abs(b[1].top)).map(x => x[1]);
+}
+let keeping = false;
+function keepPlace(draw) {
+  const view = $('view');
+  // Already inside one, or Back is still putting the old position back (holdY).
+  if (keeping || unhold) return draw();
+  if (scrollY < 4) { view.style.removeProperty('--hold'); return draw(); }
+  const rows = placedRows(), order = anchors(rows), y0 = scrollY;
+  // Ours is the only correction: left on, the browser's own scroll anchoring would move the page a second time.
+  const root = document.documentElement;
+  root.style.overflowAnchor = 'none';
+  keeping = true;
+  try { draw(); } finally { keeping = false; }
+  view.style.removeProperty('--hold');
+  const now = new Map(placedRows().map(r => [r.key, r]));
+  const left = rows.filter(r => now.has(r.key));
+  // A row that changed places with most of the others (a project that moved to the top of its list) is not followed.
+  const stayed = a => left.filter(b => (a.i - b.i) * (now.get(a.key).i - now.get(b.key).i) < 0).length * 2 < left.length;
+  const was = order.find(r => now.has(r.key) && stayed(r));
+  const restore = () => { root.style.overflowAnchor = ''; };
+  if (!was) { scrollTo({ top: y0, behavior: 'instant' }); return restore(); }
+  const put = () => {
+    // Held room is worked out afresh each time: the Office's rooms first stand at a guessed height, and room held
+    // against that too-short page stayed under it once they took their real one, up to a screen and a half of blank.
+    view.style.removeProperty('--hold');
+    const by = was.el.isConnected ? was.el.getBoundingClientRect().top - was.top : now.get(was.key).el.getBoundingClientRect().top - was.top;
+    if (Math.abs(by) < 0.5) return;
+    const to = scrollY + by;
+    // Something below went and the page is now too short to stay there: hold room under the content (shell.css). Not a
+    // min-height on the screen: the Inbox's rows share that out and pushed the list down (22px, a task finishing).
+    const short = () => to - (root.scrollHeight - innerHeight);
+    if (short() > 0) {
+      // A short screen first swallows the room into its own stretch, so ask for too much and give the rest back.
+      const hold = h => view.style.setProperty('--hold', `${Math.ceil(h)}px`);
+      const much = view.offsetHeight + short();
+      hold(much);
+      hold(much + short());
+    }
+    scrollTo({ top: to, behavior: 'instant' });
+  };
+  put();
+  // A section drawn afresh takes its real height only once drawn: look once more, unless the owner has scrolled since.
+  // A page that got shorter meanwhile moves scrollY by itself, to its new end: that is not the owner (the Overview's
+  // "work" section went 1328px to 1224px a frame after a task finished, and the rows stayed 38px out).
+  // Two frames: that height comes in the layout after the first frame's callbacks, and with the browser's anchoring
+  // handed back by then it pulls the page down with the growth (the Overview at 390 moved 164px).
+  const y1 = scrollY;
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (Math.abs(scrollY - Math.min(y1, root.scrollHeight - innerHeight)) < 1 && now.get(was.key).el.isConnected) { was.el = now.get(was.key).el; put(); } restore(); }));
+}
 function holdY(y) {
   unhold?.();
   if (!y) return;
@@ -543,7 +624,7 @@ async function route({ refreshing = false, wait = false } = {}) {
   if (!refreshing && shownScreen) scrollAt.set(shownScreen, y0);
   // The first draw after a page load comes from refresh(): it still names the screen, so the first switch counts.
   if (!refreshing || shownScreen === null) { shownScreen = screen; traverse = false; }
-  if (newScreen) holdY(wantY);
+  if (newScreen) { $('view').style.removeProperty('--hold'); holdY(wantY); }
   // Called once the new screen has drawn: it can only scroll as far as the page is tall so far (holdY does the rest).
   const toY = () => { if (wantY !== null && screenOf(location.hash) === screen && Math.abs(scrollY - wantY) > 1) scrollTo({ top: wantY }); };
   const draw = async () => {
@@ -1193,6 +1274,8 @@ const Inbox = (() => {
   const cssId = id => String(id).replace(/[^\w-]/g, '_');
   // Only touch the DOM when the markup changed, so a live refresh never resets what didn't.
   function render(force) {
+    // Room held for the last item (keepPlace) would sit blank under another one.
+    if (S.open !== S.drawn) { $('view').style.removeProperty('--hold'); S.drawn = S.open; }
     const html = draw();
     if (force || html !== S.last || !$('view').querySelector('.page-head')) { $('view').innerHTML = html; S.last = html; }
   }
@@ -1442,14 +1525,16 @@ const Inbox = (() => {
     const typing = document.activeElement?.id === 'note' || document.activeElement?.name === 'ans';
     const folded = !!document.querySelector('.focus details[open]');
     if (openStill && (same || typing || folded || S.dock !== 'ready')) { patch(); return; }
-    const y = scrollY; render(); scrollTo({ top: y });
+    keepPlace(render);
   }
   const swap = (sel, html) => { const el = document.querySelector(sel); if (!el) return; const n = document.createElement('div'); n.innerHTML = html; const next = n.firstElementChild; if (el.outerHTML !== next.outerHTML) el.replaceWith(next); return next; };
   function patch() {
-    swap('#view .page-head', head());
-    const q = document.querySelector('#view .queue'), top = q?.scrollTop || 0;
-    const next = swap('#view .queue', queue());
-    if (next) next.scrollTop = top;
+    keepPlace(() => {
+      swap('#view .page-head', head());
+      const q = document.querySelector('#view .queue'), top = q?.scrollTop || 0;
+      const next = swap('#view .queue', queue());
+      if (next) next.scrollTop = top;
+    });
   }
   function leave() {
     if (!S.active) return;
@@ -2010,14 +2095,18 @@ const Office = (() => {
     const { C, floors, off } = model();
     const next = floors.map(f => `${f.a}:${f.desks.map(d => d.key).join(',')}`).join('|') + `#${off.join(',')}`;
     const body = view.querySelector(':scope > .hf-body.office');
-    if (body && next === sig && floors.length) patch(view, C, floors);
-    else {
-      sig = next;
-      view.innerHTML = `<header class="hf-head" data-office-head>${head(C)}</header><div class="hf-body office">${defs}${floors.length ? board(floors, off) : off.length ? idle(off) : empty()}</div>`;
-      shown = new Map(floors.flatMap(f => f.desks.map(d => [`${f.a}/${d.key}`, JSON.stringify({ ...d, i: 0 })])));
-      lines = new Map(floors.map(f => [f.a, linesOf(f)]));
-      watch(view);
-    }
+    const redraw = () => {
+      if (body && next === sig && floors.length) patch(view, C, floors);
+      else {
+        sig = next;
+        view.innerHTML = `<header class="hf-head" data-office-head>${head(C)}</header><div class="hf-body office">${defs}${floors.length ? board(floors, off) : off.length ? idle(off) : empty()}</div>`;
+        shown = new Map(floors.flatMap(f => f.desks.map(d => [`${f.a}/${d.key}`, JSON.stringify({ ...d, i: 0 })])));
+        lines = new Map(floors.map(f => [f.a, linesOf(f)]));
+        watch(view);
+      }
+    };
+    // Only the Office over itself keeps the place: coming from another screen there is none to keep.
+    if (body) keepPlace(redraw); else redraw();
     // A green window holds for a moment, then the light goes out: look again when the first one is due.
     clearTimeout(timer);
     const due = floors.flatMap(f => f.desks).some(d => d.k === 'done');
@@ -2140,23 +2229,27 @@ const Projects = (() => {
     const ids = list.map(x => x.id).join('|');
     const root = view.querySelector(':scope > .pjs');
     const box = root?.querySelector('.pj-list:not([aria-busy])');
-    if (root && box && box.dataset.ids === ids && ids) {
-      const h = root.querySelector('[data-pj-head]'), hh = head(C, list.length);
-      if (h.dataset.html !== hh) { h.innerHTML = hh; h.dataset.html = hh; }
-      box.classList.toggle('is-stale', !!failedAt);
-      for (const x of list) {
-        const el = box.querySelector(`.pj[data-id="${CSS.escape(x.id)}"]`);
-        if (!el || shown.get(x.id) === x.html) continue;
-        shown.set(x.id, x.html);
-        if (x.whole) { el.outerHTML = x.html; continue; }
-        el.innerHTML = x.html; el.setAttribute('aria-label', x.label);
+    const redraw = () => {
+      if (root && box && box.dataset.ids === ids && ids) {
+        const h = root.querySelector('[data-pj-head]'), hh = head(C, list.length);
+        if (h.dataset.html !== hh) { h.innerHTML = hh; h.dataset.html = hh; }
+        box.classList.toggle('is-stale', !!failedAt);
+        for (const x of list) {
+          const el = box.querySelector(`.pj[data-id="${CSS.escape(x.id)}"]`);
+          if (!el || shown.get(x.id) === x.html) continue;
+          shown.set(x.id, x.html);
+          if (x.whole) { el.outerHTML = x.html; continue; }
+          el.innerHTML = x.html; el.setAttribute('aria-label', x.label);
+        }
+        return;
       }
-      return;
-    }
-    view.innerHTML = frame(head(C, list.length), list.length
-      ? `<div class="pj-list${failedAt ? ' is-stale' : ''}" data-ids="${esc(ids)}">${list.map(x => x.whole ? x.html : `<a class="pj" href="#/p/${esc(x.id)}/overview" data-id="${esc(x.id)}" aria-label="${esc(x.label)}">${x.html}</a>`).join('')}</div>`
-      : empty());
-    shown = new Map(list.map(x => [x.id, x.html]));
+      view.innerHTML = frame(head(C, list.length), list.length
+        ? `<div class="pj-list${failedAt ? ' is-stale' : ''}" data-ids="${esc(ids)}">${list.map(x => x.whole ? x.html : `<a class="pj" href="#/p/${esc(x.id)}/overview" data-id="${esc(x.id)}" aria-label="${esc(x.label)}">${x.html}</a>`).join('')}</div>`
+        : empty());
+      shown = new Map(list.map(x => [x.id, x.html]));
+    };
+    // Only the list over itself keeps the place.
+    if (box) keepPlace(redraw); else redraw();
   }
   return { show, loading, error };
 })();
@@ -2500,9 +2593,12 @@ const Effect = (() => {
     const sig = JSON.stringify(seen.get(p).series);
     if (view && view.dataset.sig === sig) return;
     const open = [...document.querySelectorAll('.eff-raw[open] summary')].map(s => s.textContent);
-    draw();
-    const root = $('view').querySelector(':scope > .effs'); if (root) root.dataset.sig = sig;
-    for (const s of document.querySelectorAll('.eff-raw summary')) if (open.includes(s.textContent)) s.parentElement.open = true;
+    const redraw = () => {
+      draw();
+      const root = $('view').querySelector(':scope > .effs'); if (root) root.dataset.sig = sig;
+      for (const s of document.querySelectorAll('.eff-raw summary')) if (open.includes(s.textContent)) s.parentElement.open = true;
+    };
+    if (refreshing && view) keepPlace(redraw); else redraw();
   }
   document.addEventListener('change', e => {
     if (e.target.id !== 'e-proj') return;
@@ -2600,31 +2696,25 @@ const Activity = (() => {
     if (!d.events.length && !f.p && !f.only) { view.innerHTML = frame(`<h1>Activity</h1>`, firstRun()); mounted = ''; return; }
     const fd = feed(d);
     if (root && mounted === sig && root.querySelector('[data-act-feed]')) {
-      const h = root.querySelector('[data-act-head]'), hh = head(d);
-      if (h.dataset.html !== hh) {
-        // Same project as drawn, so the same back link: only the summary (ticking when it changes) and the live line move.
-        const s = h.querySelector('[data-act-sum]'), nowSum = summary(d);
-        if (s && h.dataset.p === f.p) { if (s.textContent !== nowSum) { s.textContent = nowSum; tick(s); } h.querySelector('[data-act-live]').innerHTML = liveLine(); }
-        else h.innerHTML = hh;
-        h.dataset.html = hh; h.dataset.p = f.p;
-      }
-      root.querySelector('.act').classList.toggle('is-stale', !!failedAt);
-      if (fd.html === drawnHTML) return;
-      const box = root.querySelector('[data-act-feed]');
-      const fresh = fd.keys.slice(0, fd.keys.indexOf(drawnKeys[0]));
-      const today = box.querySelector('.act-list[data-day="Today"]');
-      // Only new events at the head, and Today already drawn: add them in place, the rest stays (scroll, focus, hover).
-      if (drawnKeys.length && fresh.length && fd.keys.indexOf(drawnKeys[0]) > 0 && today && box.querySelector('.act-list')?.dataset.day === 'Today') {
-        const byKey = new Map(shown(d).map(e => [keyOf(e), e]));
-        today.insertAdjacentHTML('afterbegin', fresh.map(k => row(byKey.get(k))).join(''));
-        for (const li of [...today.children].slice(0, fresh.length)) li.classList.add('is-entering');
-        const n = today.closest('.act-day').querySelector('h2 .n'), nn = String(shown(d).filter(e => dayOf(e.ts) === 'Today').length);
-        if (n.textContent !== nn) { n.textContent = nn; tick(n); }
-        limit += fresh.length;
-        drawnKeys = [...fresh, ...drawnKeys]; drawnHTML = feed(d).html;
-        return;
-      }
-      box.innerHTML = fd.html; drawnKeys = fd.keys; drawnHTML = fd.html;
+      keepPlace(() => {
+        const h = root.querySelector('[data-act-head]'), hh = head(d);
+        if (h.dataset.html !== hh) {
+          // Same project as drawn, so the same back link: only the summary (ticking when it changes) and the live line move.
+          const s = h.querySelector('[data-act-sum]'), nowSum = summary(d);
+          if (s && h.dataset.p === f.p) { if (s.textContent !== nowSum) { s.textContent = nowSum; tick(s); } h.querySelector('[data-act-live]').innerHTML = liveLine(); }
+          else h.innerHTML = hh;
+          h.dataset.html = hh; h.dataset.p = f.p;
+        }
+        root.querySelector('.act').classList.toggle('is-stale', !!failedAt);
+        if (fd.html === drawnHTML) return;
+        // News arrives above and among the ones drawn: show as many more, so none drops off the foot of the list you're
+        // reading.
+        const fresh = fd.keys.indexOf(drawnKeys[0]), end = drawnKeys.length ? shown(d).map(keyOf).indexOf(drawnKeys.at(-1)) : -1;
+        if (end >= limit) limit = end + 1;
+        const next = feed(d);
+        syncFeed(root.querySelector('[data-act-feed]'), next.html, new Set(next.keys.slice(0, Math.max(0, fresh))));
+        drawnKeys = next.keys; drawnHTML = next.html;
+      });
       return;
     }
     view.innerHTML = frame(head(d), `<div class="act${failedAt ? ' is-stale' : ''}">${filters()}<div class="act-feed" data-act-feed>${fd.html}</div></div>`);
@@ -2632,6 +2722,35 @@ const Activity = (() => {
     drawnKeys = fd.keys; drawnHTML = fd.html; mounted = sig;
   }
   const tick = el => { el.classList.remove('is-tick'); void el.offsetWidth; el.classList.add('is-tick'); };
+
+  // Redraws the feed by changing only what differs: the days and rows already there stay the same elements. Swapping
+  // the whole feed made every day off the screen forget its height (content-visibility in activity.css) and took away
+  // what the browser holds the view to, so an owner at the bottom was thrown up the list (26 Dec).
+  function syncFeed(box, html, entering) {
+    const t = document.createElement('template'); t.innerHTML = html;
+    const dayOfSection = x => x.querySelector('.act-list')?.dataset.day;
+    const days = new Map([...box.querySelectorAll(':scope > .act-day')].map(x => [dayOfSection(x), x]));
+    merge(box, [...t.content.children].map(n => {
+      const old = n.matches('.act-day') && days.get(dayOfSection(n));
+      if (!old) return n;
+      const list = old.querySelector('.act-list'), rows = new Map([...list.children].map(li => [li.dataset.key, li]));
+      merge(list, [...n.querySelector('.act-list').children].map(li => {
+        const was = rows.get(li.dataset.key);
+        if (was && was.innerHTML === li.innerHTML) return was;
+        if (entering.has(li.dataset.key)) li.classList.add('is-entering');
+        return li;
+      }));
+      const count = old.querySelector('h2 .n'), now = n.querySelector('h2 .n').textContent;
+      if (count.textContent !== now) { count.textContent = now; tick(count); }
+      return old;
+    }));
+  }
+  // Makes these the parent's children, in order, moving as few as it can.
+  function merge(parent, nodes) {
+    const keep = new Set(nodes);
+    [...parent.children].forEach(c => { if (!keep.has(c)) c.remove(); });
+    nodes.forEach((n, i) => { if (parent.children[i] !== n) parent.insertBefore(n, parent.children[i] || null); });
+  }
 
   // The address is the filter: #/activity?p=<alias>&only=problems
   function fromHash() {
@@ -2644,8 +2763,17 @@ const Activity = (() => {
   async function load(wait) {
     const k = readKey(), path = f.p ? `/api/activity/${encodeURIComponent(f.p)}` : '/api/activity';
     const d = await get(`${path}${wait ? '?wait' : ''}`);
-    seen.set(k, { events: d.events || [], since: d.since || Date.now() - 3 * DAY });
+    const onScreen = mounted === `${f.p}|${f.only}` && $('view').querySelector(':scope > .acts');
+    seen.set(k, { events: keepAged(d.events || [], onScreen && seen.get(k)?.events), since: d.since || Date.now() - 3 * DAY });
     return k;
+  }
+
+  // The read covers a moving window (the last 3 days), so the oldest events fall off it. While the feed is on screen
+  // they stay at its foot: taking them away shortened the page and pulled up an owner at the bottom (26 Dec).
+  function keepAged(events, was) {
+    if (!was) return events;
+    const have = new Set(events.map(keyOf)), oldest = events.at(-1)?.ts;
+    return events.concat(was.filter(e => !have.has(keyOf(e)) && !(e.ts > oldest)));
   }
 
   async function show(refreshing, wait) {
@@ -2695,7 +2823,7 @@ const Activity = (() => {
     else if (e.target.closest('[data-act-more]')) {
       const b = e.target.closest('[data-act-more]'), d = data(), at = drawnKeys.length;
       limit += PAGE; const fd = feed(d);
-      b.closest('[data-act-feed]').innerHTML = fd.html; drawnKeys = fd.keys; drawnHTML = fd.html;
+      syncFeed(b.closest('[data-act-feed]'), fd.html, new Set()); drawnKeys = fd.keys; drawnHTML = fd.html;
       // Focus moves to the first of the newly shown events, so the keyboard carries on where it was.
       document.querySelector(`.acts li[data-key="${CSS.escape(fd.keys[at])}"] .act-row`)?.focus({ preventScroll: true });
     }
@@ -3094,18 +3222,20 @@ const Settings = (() => {
 
   // Replace a section whose words changed, unless it is being typed in or is saving; focus stays on the same control.
   function patch(root, regions) {
-    for (const [r, html] of regions) {
-      if (parts.get(r) === html) continue;
-      const old = root.querySelector(`[data-r="${r}"]`);
-      if (!old || old.hasAttribute('data-hold')) continue;
-      const f = document.activeElement;
-      if (old.contains(f) && f.matches('input:not([type=radio]):not([type=checkbox])')) continue;
-      const sel = !old.contains(f) ? '' : f.name ? `[name="${CSS.escape(f.name)}"]${f.type === 'radio' || f.name === 'gate' ? `[value="${CSS.escape(f.value)}"]` : ''}` : f.dataset.sa ? `[data-sa="${f.dataset.sa}"]` : 'h2';
-      const tpl = document.createElement('template'); tpl.innerHTML = html;
-      const el = tpl.content.firstElementChild;
-      old.replaceWith(el); parts.set(r, html);
-      if (sel) (el.querySelector(sel) || el.querySelector('h2')).focus({ preventScroll: true });
-    }
+    keepPlace(() => {
+      for (const [r, html] of regions) {
+        if (parts.get(r) === html) continue;
+        const old = root.querySelector(`[data-r="${r}"]`);
+        if (!old || old.hasAttribute('data-hold')) continue;
+        const f = document.activeElement;
+        if (old.contains(f) && f.matches('input:not([type=radio]):not([type=checkbox])')) continue;
+        const sel = !old.contains(f) ? '' : f.name ? `[name="${CSS.escape(f.name)}"]${f.type === 'radio' || f.name === 'gate' ? `[value="${CSS.escape(f.value)}"]` : ''}` : f.dataset.sa ? `[data-sa="${f.dataset.sa}"]` : 'h2';
+        const tpl = document.createElement('template'); tpl.innerHTML = html;
+        const el = tpl.content.firstElementChild;
+        old.replaceWith(el); parts.set(r, html);
+        if (sel) (el.querySelector(sel) || el.querySelector('h2')).focus({ preventScroll: true });
+      }
+    });
     if (io) root.querySelectorAll('.s-sec').forEach(s => io.observe(s));
   }
 
@@ -3329,22 +3459,36 @@ const day = iso => { const t = Date.parse(iso); return t ? new Date(t).toLocaleD
 // The project and task pages redraw in regions (data-r). A region whose words changed replaces the one on screen;
 // folds the owner opened stay open, typed text and picked answers stay, and a region the owner is typing in, has a
 // menu open in, or holds a sent answer (data-hold) waits for the next refresh.
+// A section off the screen is not drawn (content-visibility in project.css): it stands at the height it had when last
+// seen, and a new one in its place would stand at a 320px guess until seen. That made the page shorter under an owner
+// at the bottom, and the browser pulled the screen up (26 Dec). The new one starts from the old one's height.
+function keepHeight(old, el) {
+  [old, ...old.querySelectorAll('.p-sec, .p-fact')].forEach((o, i) => {
+    const n = i ? el.querySelectorAll('.p-sec, .p-fact')[i - 1] : el;
+    if (!n || !o.matches('.p-sec, .p-fact') || !o.clientHeight) return;
+    const css = getComputedStyle(o);
+    n.style.containIntrinsicBlockSize = `auto ${o.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)}px`;
+  });
+}
 function patchRegions(root, regions, parts, fill) {
-  for (const [r, html] of regions) {
-    if (parts.get(r) === html) continue;
-    const old = root.querySelector(`[data-r="${r}"]`);
-    if (!old) continue;
-    if (old.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) continue;
-    if (old.querySelector('.p-pop:not([hidden]), [data-hold]')) continue;
-    const tpl = document.createElement('template'); tpl.innerHTML = html;
-    const el = tpl.content.firstElementChild;
-    old.querySelectorAll('details[data-key]').forEach(d => { const n = el.querySelector(`details[data-key="${CSS.escape(d.dataset.key)}"]`); if (n) n.open = d.open; });
-    old.querySelectorAll('textarea[id]').forEach(t => { const n = el.querySelector(`#${CSS.escape(t.id)}`); if (n && t.value !== t.defaultValue) n.value = t.value; });
-    old.querySelectorAll('input[type="radio"]:checked').forEach(i => { const n = el.querySelector(`input[name="${CSS.escape(i.name)}"][value="${CSS.escape(i.value)}"]`); if (n) n.checked = true; });
-    fill?.(el);
-    old.replaceWith(el);
-    parts.set(r, html);
-  }
+  keepPlace(() => {
+    for (const [r, html] of regions) {
+      if (parts.get(r) === html) continue;
+      const old = root.querySelector(`[data-r="${r}"]`);
+      if (!old) continue;
+      if (old.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) continue;
+      if (old.querySelector('.p-pop:not([hidden]), [data-hold]')) continue;
+      const tpl = document.createElement('template'); tpl.innerHTML = html;
+      const el = tpl.content.firstElementChild;
+      old.querySelectorAll('details[data-key]').forEach(d => { const n = el.querySelector(`details[data-key="${CSS.escape(d.dataset.key)}"]`); if (n) n.open = d.open; });
+      old.querySelectorAll('textarea[id]').forEach(t => { const n = el.querySelector(`#${CSS.escape(t.id)}`); if (n && t.value !== t.defaultValue) n.value = t.value; });
+      old.querySelectorAll('input[type="radio"]:checked').forEach(i => { const n = el.querySelector(`input[name="${CSS.escape(i.name)}"][value="${CSS.escape(i.value)}"]`); if (n) n.checked = true; });
+      fill?.(el);
+      keepHeight(old, el);
+      old.replaceWith(el);
+      parts.set(r, html);
+    }
+  });
 }
 
 const Project = (() => {
@@ -3704,9 +3848,9 @@ const Project = (() => {
     const regions = [['head', head(p, S)], ['tabs', tabs(a, tab, S)]];
     let body;
     if (tab === 'overview') {
-      const r = [['now', roundCard(p) + now(p, S, own)], ['facts', facts(p, S, C)], ['needs', needs(S, own)], ['work', work(p, S)], ['recent', recent(p)]];
+      const r = [['round', roundCard(p)], ['now', now(p, S, own)], ['facts', facts(p, S, C)], ['needs', needs(S, own)], ['work', work(p, S)], ['recent', recent(p)]];
       regions.push(...r);
-      body = `<div class="p-grid${failedAt ? ' is-stale' : ''}">${r[0][1]}${r[1][1]}<div class="p-col">${r[2][1]}${r[3][1]}${r[4][1]}</div></div>`;
+      body = `<div class="p-grid${failedAt ? ' is-stale' : ''}">${r[0][1]}${r[1][1]}${r[2][1]}<div class="p-col">${r[3][1]}${r[4][1]}${r[5][1]}</div></div>`;
     } else {
       const html = tab === 'messages' ? messagesTab(p) : tab === 'tasks' ? tasksTab(p, S) : tab === 'outcomes' ? outcomesTab(p, S) : tab === 'audits' ? auditsTab(p, S) : docsTab(p, sub);
       const one = `<div class="p-col p-list" data-r="list">${html}</div>`;

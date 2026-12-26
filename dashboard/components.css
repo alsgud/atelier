@@ -18,7 +18,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 img { display: block; max-width: 100%; }
 .num { font-variant-numeric: tabular-nums; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* The -1px margin: without it the last one on a page (#tkLive, after the shell) made every screen 1px taller than the
+   window, so there was always something to scroll and the sidebar shifted at the bottom. */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 :focus { outline: none; }
 :is(:focus-visible, .is-focus) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); border-radius: var(--radius-sm); }
 .icon { width: var(--size-icon); height: var(--size-icon); flex: none; }
