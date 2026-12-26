@@ -117,7 +117,7 @@ const HELPER = cut('const ROWS =', '\nfunction holdY').replace(/\nfunction holdY
 
 // A page of rows stacked under a 100px head in an 800px window, its scroll clamped to its height as a browser's is.
 // `ids` is what is drawn; `sticky` rows stay where they are in the window.
-function stand({ ids, y = 0, sticky = [], extra = {} }) {
+function stand({ ids, y = 0, sticky = [], bar = 0, extra = {} }) {
   const VH = 800, H = 100;
   let list = ids, scroll = y;
   const style = { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; }, getPropertyValue(k) { return this[k] || ''; } };
@@ -142,7 +142,7 @@ function stand({ ids, y = 0, sticky = [], extra = {} }) {
     get scrollY() { return at(); },
     scrollTo: o => { scroll = o.top; at(); },
     requestAnimationFrame: f => f(),
-    getComputedStyle: e => ({ position: sticky.includes(e.textContent) ? 'sticky' : 'static' }),
+    getComputedStyle: e => ({ position: sticky.includes(e.textContent) ? 'sticky' : 'static', scrollPaddingTop: `${bar}px` }),
     document: { documentElement: root, querySelectorAll: () => els },
     ...extra,
   };
@@ -220,6 +220,12 @@ test('a row that jumps to the top of its list is not followed', () => {
 test('a row in a sticky column is not what the page holds on to', () => {
   const ids = ['fact', ...ROWS20];
   assert.deepEqual(redraw(ids, ['fact', 'new', ...ROWS20], 1200, ['r16'], { sticky: ['fact'] }).moved, [0]);
+});
+
+test('the row held is the first one clear of the bar at the top, not one partly under it', () => {
+  // r12's top is 30px down, under a 64px bar; a row arriving after it must not push the rows in view.
+  const to = [...ROWS20.slice(0, 13), 'new', ...ROWS20.slice(13)];
+  assert.deepEqual(redraw(ROWS20, to, 1270, ['r13', 'r18'], { bar: 64 }).moved, [0, 0]);
 });
 
 // The Overview at 390 (27 Dec): a section drawn afresh takes its real height in the layout after the next frame's

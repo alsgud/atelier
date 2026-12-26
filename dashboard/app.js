@@ -538,13 +538,15 @@ function placedRows() {
   return [...rows.values()].filter(Boolean);
 }
 // The rows to hold on to, best first: what is on screen from the top down, single rows before the boxes around them
-// (a box's top can stay while everything in it moves), then the nearest ones off the screen. The open Inbox item leads
+// (a box's top can stay while everything in it moves) and rows clear of the bar at the top before one partly under it,
+// then the nearest ones off the screen. The open Inbox item leads
 // only when it is most of what is on screen.
 function anchors(rows) {
+  const bar = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0; // what shell.css keeps clear
   const rank = r => {
     if (r.bottom <= 0 || r.top >= innerHeight) return 4;
     if (r.el.matches('.focus')) return Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) > innerHeight / 2 ? 0 : 3;
-    return r.top < 0 || rows.some(o => o !== r && r.el.contains(o.el)) ? 2 : 1;
+    return r.top < bar || rows.some(o => o !== r && r.el.contains(o.el)) ? 2 : 1;
   };
   return rows.map(r => [rank(r), r]).sort((a, b) => a[0] - b[0] || Math.abs(a[1].top) - Math.abs(b[1].top)).map(x => x[1]);
 }
