@@ -31,6 +31,13 @@ This is a port, not a redesign. The design's code runs already: reuse it. Improv
 - `building: true` with no nodes: the first map is still being made. `problem`: one plain sentence for the owner.
 - The exact inner shape is what `sample.js` in both design folders shows. If a piece has to differ, it writes the difference here first, in the same commit.
 
+**As built by piece 1 (lead's ruling on request cjvr, 27 Dec). Where it differs from the lines above, this wins.** The header of `lib/project-map.mjs` has the full list.
+- `kind` is the design's own word: `part` (subject), `piece` (a named piece of a subject; Full only), `idea`, `rule` (decision), `said` (the owner's words), `task` (work), `doc` (paper), `pic` (picture).
+- The answer also has `now, name, left, looked`. `t` is 0 when no time is known: leave that thing out of the story.
+- `simple` also has `tier` (`{ id: 0|1|2 }`) and `weight` (`{ id: n }`). `simple.heard` is `{ decisionId: keyword }`: the page splits each one into the words and the decision itself (`splitHeard` in `lib/project-map-place.mjs`); places, tier and weight already hold the ids `q:<decisionId>`.
+- Piece 3 calls `readMap(alias, { v, picture })`, where `picture(nodeId, 'small' | 'large')` returns the signed address. It adds the signed picture route, which serves only what `pictureFile(alias, id, size)` returns.
+- Seed names, ready to copy as `names.json`: `C:/Users/oiyew/.atelier/runs/927u/seed/voice.names.json` and `visual.names.json`. Never commit them.
+
 Names live in `~/.atelier/projects/<alias>/map/names.json`, places in `places.json` and the finished map in `map.json`, beside it. A name the owner or a lead corrected is never overwritten.
 
 ## Piece 1: the data (backend)
