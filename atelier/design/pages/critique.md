@@ -7,10 +7,10 @@ Today's real pages, on the same made-up project (full-page heights in px):
 
 | Page | PC today | PC tidied | Phone today | Phone tidied |
 |---|---|---|---|---|
-| Overview | 2327 | 1471 | 2931 | 2144 |
-| Tasks | 4658 | 1385 | 6964 | 1828 |
-| Outcomes (today: + Audits) | 900 + 900 | 1559 | 1109 + 1169 | 1762 |
-| Docs, first view (today: + Messages) | 900 + 992 | 900 | 955 + 1242 | 936 |
+| Overview | 2437 | 1663 | 3079 | 2398 |
+| Tasks | 4712 | 1393 | 7046 | 1828 |
+| Outcomes (today: + Audits) | 977 + 901 | 1685 | 1227 + 1169 | 1906 |
+| Docs, first view (today: + Messages) | 901 + 1250 | 900 | 955 + 1508 | 936 |
 | Settings | 3107 | 1203 | 3697 | 1401 |
 | Activity | 1287 | 1554 | 1663 | 1689 |
 
@@ -45,5 +45,22 @@ Three arrangements were weighed (`wireframes.html`). A was chosen: what waits fi
 | There was no page for a lead that is off | Added, with one button |
 | Arrows kept turning with reduced motion on | Still |
 
+## Round 3: the states a tidy sample hides
+The reviewer put real projects' states into the sample. Several were lost or said wrongly, so today's code was read again state by state and each one was drawn.
+
+| Found | Changed |
+|---|---|
+| An agent silent for 40 minutes still said "Working", fully lit | "Gone quiet", a dark window with a lilac edge, higher up the list |
+| A dropped line vanished but still counted | Shown as Dropped in the fold, and not counted |
+| A task serving two lines showed on neither | It shows on both, once with its step and once as "Same task" |
+| A withdrawn question read "Answered"; a note nobody had answered looked closed | Each message says how it stands. Open ones first |
+| Built and waiting for judgement, and a failing check with no task, both read "Not started" | Each says so, and the first has a button |
+| Open tasks had no time | Every row has one; a stuck one says since when |
+| The lead's charter draft was not there | Read, edit, save and approve it in Docs |
+| Tasks filed as done but really replaced stood in green | With the cancelled ones |
+| "The team keeps building" with the lead off, or with nobody working | Said only when someone works |
+| Drawn at last: a round to approve, a round to look at, a running audit, a plan window, requests, late questions | `?state=proposed`, `review`, `rare` |
+| The approval box showed its error before anything was pressed | Only after an empty try |
+
 ## Access, measured in the headless browser
-Checked over the ten views in busy (dark, PC and phone) and wrong (light PC, dark phone), plus new and quiet on the PC, then the four most changed views again after round 2: no text under 4.5:1 (3:1 for large text), no control without a name, no tap target under 44 px on the phone or 24 px on the PC, nothing off the side from 358 to 1920 px. Focus always shows and follows the reading order. Contrast is measured against flat colours, so text over the small map's glow was judged by eye. The map inside its frame was checked in its own task, not again here. No screen reader was run.
+Checked over ten views each, 210 in all. Dark, PC and phone: busy, quiet, wrong, off, draft, proposed, review, rare; just started on the PC only. Light: wrong on both, busy on the PC, rare on the phone. No text under 4.5:1 (3:1 for large text), no control without a name, no tap target under 44 px on the phone or 24 px on the PC, nothing off the side from 358 to 1920 px. Focus always shows and follows the reading order. Contrast is measured against flat colours, so text over the small map's glow was judged by eye. The map inside its frame was checked in its own task, not again here. No screen reader was run.

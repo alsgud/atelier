@@ -23,7 +23,8 @@ What each one told you is still somewhere else.
 
 ## Folds away (one tap opens it, in the same place)
 - **Money.** One line on Overview. It opens by itself when the limit is reached.
-- **Lines you already accepted**, below the round.
+- **Lines you accepted, moved or dropped**, below the round. Only lines still in the round count in "2 of 9 accepted". Today a moved line still counts.
+- **What kind of message it was.** Its line says how it stands now, such as "Waiting for the lead". Open it to see whether it was a question, an approval or news.
 - **Older finished tasks.** The latest five show. The rest come with Show older, or the new find box.
 - **Settings.** Each shows what it is set to. Tap one to change it there.
 - **Settled findings, past audits, how audits work**, at the bottom of Outcomes.
@@ -38,4 +39,6 @@ What each one told you is still somewhere else.
 ## New
 - **Map.** The broad view you asked for has its own tab, and a small one sits on Overview.
 - **Each task says its place.** Tap it to see it on the map.
+- **"Gone quiet" looks different from working.** The window goes dark but keeps a lilac edge, and moves up the list. Today it stays lit.
+- **A problem loses its red once it is over.** Today a past one stays red among the things that happened.
 - **Find a task or a question** by its words.
