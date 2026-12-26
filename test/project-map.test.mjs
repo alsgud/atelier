@@ -148,6 +148,28 @@ test('untrusted text stays plain text; keys, addresses and folders are taken out
   assert.ok(!map.scrub('key sk-ant-api03-abcdefghijklmnopqrstuvwx').includes('abcdefgh'));
   assert.ok(!map.scrub('token: hunter2hunter2').includes('hunter2'));
   assert.equal(map.scrub('the @types/node package and/or R-4'), 'the @types/node package and/or R-4');
+  // Voice and payment keys use an underscore; others are one long run of letters and digits.
+  const hex = 'a1b2c3d4e5f6'.repeat(4);
+  for (const key of [`sk_${hex}`, ['sk', 'live', 'Made0Up1'.repeat(3)].join('_'), ['pk', 'test', 'madeup12'.repeat(2)].join('_'), ['rk', 'live', 'madeup34'.repeat(2)].join('_'),`key_${hex}`, 'k3j9x2m7q4w8e1r5t6y0u9i2o7p3a8s4d1f6g5h0', 'K3J9X2M7Q4W8E1R5T6Y0U9I2O7P3A8S4D1F6G5H0']) {
+    assert.equal(map.scrub(`use ${key} for vans`).includes(key.slice(-12)), false, key);
+  }
+  for (const plain of ['see atelier/research/project-map-data.md and lib/project-map-place.mjs', 'task_status_from_the_board_is_stale_again', 'risk_assessment-2026 for the sk_test_folder', 'ticket ab12 and AC-25', 'internationalisationandlocalisationtogether']) {
+    assert.equal(map.scrub(plain), plain);
+  }
+  assert.equal(map.scrub('it is in D:\\stuff now. Make the call answer in one second and show pictures w/ sound'), 'it is in a folder on your PC now. Make the call answer in one second and show pictures w/ sound');
+});
+
+test('an edited card is noticed, and a worker that dies says so rather than building for ever', async () => {
+  project('edit'); card('edit', 'gh78', {}, 'Plain.');
+  assert.equal(map.refreshMapNow('edit'), true);
+  card('edit', 'gh78', {}, 'Now as R-1 says.');
+  assert.equal(map.refreshMapNow('edit'), true, 'the card names a decision now');
+  project('dies');
+  const had = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = '--require=./no-such-file'; // the child can't start
+  try { assert.equal(await map.refreshMap('dies'), false); } finally { if (had === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = had; }
+  assert.equal(map.mapState('dies').building, false);
+  assert.match(map.mapState('dies').problem, /try again/);
 });
 
 test('with a names file: its names and subjects, chosen pictures, heard words, and nothing outside the run folders', () => {
