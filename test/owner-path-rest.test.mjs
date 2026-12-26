@@ -280,6 +280,19 @@ test('the dials that hand power away need Face ID; the everyday ones do not', as
   assert.equal((await act({ action: 'pace', sevenDay: 70 })).status, 200);
 });
 
+test('an ask that runs a command needs Face ID however its id is written', async () => {
+  const a = markerAsk('Lower case');
+  const r = await act({ action: 'ask-answer', project: ALIAS, id: a.id.toLowerCase(), verdict: 'approve', version: owner.versions.ask(a) });
+  needsFace(r, { action: 'ask-answer', key: `ask:${a.id}:approve` });
+  assert.equal(askNow(a.id).status, 'open');
+  // From another home it is refused before the owner is asked to sign.
+  editAsk(a.id, x => { x.run.home = person; });
+  const n = sigs.records().length;
+  assert.match(nothing(await act({ action: 'ask-answer', project: ALIAS, id: a.id, verdict: 'approve' })).body.error, /another copy/);
+  assert.equal(sigs.records().length, n);
+  asks.withdraw(ALIAS, a.id);
+});
+
 test('approving hidden tests needs Face ID; keeping the old ones does not', async () => {
   const drafts = path.join(root, 'drafts');
   fs.mkdirSync(drafts, { recursive: true });
