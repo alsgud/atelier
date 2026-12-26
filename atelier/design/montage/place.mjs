@@ -11,9 +11,21 @@ const r1 = (x) => Math.round(x * 10) / 10, DAY = 864e5, LIVE = ['working', 'revi
 
 /* room: what is left of the screen once the bars are off. letters: name, standing words, words that come. pics: the longer side's scale of a standing picture and of one that comes. */
 const FORMS = {
-  wide: { room: [1400, 770], flat: 1.5, letters: [27, 13.6, 6.4], pics: [112, 44], stand: { pics: 2, words: 3 }, come: 9, name: [150, 32], askew: 260, gap: 12 },
+  wide: { room: [1400, 770], flat: 1.5, letters: [27, 13.6, 5.6], pics: [112, 38], stand: { pics: 2, words: 3 }, come: 14, name: [150, 32], askew: 260, gap: 12 },
   tall: { room: [370, 640], flat: 1.35, letters: [25, 17.5, 8.8], pics: [84, 40], stand: { pics: 1, words: 1 }, come: 3, name: [158, 48], askew: 40, gap: 5 },
 };
+
+/* A decision that quotes the owner is two things: what they said, and what was decided because of it. The quote is written
+   down inside the decision, so it came first; it has no time of its own and stands just before it. m.heard gives the
+   keyword, cut from the quote itself. */
+export function heard(m) {
+  for (const [id, key] of Object.entries(m.heard || {})) {
+    const r = m.nodes.find((n) => n.id === id && n.kind === 'rule' && n.said); if (!r) continue; const q = 'q:' + id;
+    m.nodes.push({ id: q, kind: 'said', name: r.words, words: r.words, said: 1, sub: r.sub, t: r.t - 1, key, ...(r.dayOnly ? { dayOnly: 1 } : {}) });
+    m.links.push({ a: q, b: id, why: 'led to this decision', n: 4 }, { a: q, b: r.sub, why: 'you said this about it', n: 2 }); r.words = r.line; delete r.said;
+  }
+  delete m.heard; return m;
+}
 
 /* ── How much a thing matters now ── */
 export function score(n, now, deg = 0) {
@@ -29,7 +41,9 @@ export function levels(m) {
     for (const { n } of mine) tier[n.id] = 2;
     const pics = mine.filter((x) => x.n.kind === 'pic').slice(0, 2).filter((x, i) => !i || x.n.big), used = {}, words = mine.filter((x) => ['idea', 'rule', 'said'].includes(x.n.kind)).map((x, i) => { const seen = (used[x.n.kind] = (used[x.n.kind] || 0) + 1); return { ...x, v: x.v - (x.v > 900 ? 0 : (seen - 1) * 40) - i * 1e-3 }; }).sort((a, b) => b.v - a.v).slice(0, 3);
     for (const x of [...pics, ...words]) tier[x.n.id] = 0; m.rank ??= {}; pics.forEach((x, i) => (m.rank[x.n.id] = i)); words.forEach((x, i) => (m.rank[x.n.id] = i));
-    let left = 12 - pics.length - words.length; for (const x of mine) if (tier[x.n.id] === 2 && (left > 0 || LIVE.includes(x.n.state))) { tier[x.n.id] = 1; left--; }
+    let left = 17 - pics.length - words.length; const more = {}; /* and again one of each kind before many of one: pictures alone don't tell what happened */
+    for (const x of mine) { const c = tier[x.n.id] ? (more[x.n.kind] = (more[x.n.kind] || 0) + 1) : 0; x.v -= x.v > 900 ? 0 : c * 5; } mine.sort((a, b) => b.v - a.v || (a.n.id < b.n.id ? -1 : 1));
+    for (const x of mine) if (tier[x.n.id] === 2 && (left > 0 || LIVE.includes(x.n.state))) { tier[x.n.id] = 1; left--; }
   }
   return tier;
 }
@@ -50,7 +64,7 @@ const TILT = { pic: 2.6, idea: 2.4, rule: 0, said: 1.2, task: 1.6, doc: 3 };
 /* One subject: its name in the middle, what stands round it, and in the gaps the room for what comes later. Older things
    look for a place on the left and newer ones on the right, as far as there is room: that is the only order there is. */
 function lay(m, s, tier, name, F, sizes, kept) {
-  const mine = m.nodes.filter((n) => n.sub === s.id && !n.main), rows = two(s.name), f0 = F.letters[0] * name, w0 = Math.max(Math.max(...rows.map((r) => r.length)) * f0 * 0.5, F.name[0] + (F === FORMS.wide && mine.some((n) => LIVE.includes(n.state)) ? 88 : 0)) + 8, h0 = rows.length * f0 * 1.1 + F.name[1];
+  const mine = m.nodes.filter((n) => n.sub === s.id && !n.main), rows = two(s.name), f0 = F.letters[0] * name, w0 = Math.max(Math.max(...rows.map((r) => r.length)) * f0 * 0.5, F.name[0] + (mine.some((n) => LIVE.includes(n.state)) ? (F === FORMS.wide ? 88 : 84) : 0)) + 8, h0 = rows.length * f0 * 1.1 + F.name[1];
   const pics = mine.filter((n) => n.kind === 'pic' && tier[n.id] === 0).length; /* the more pictures stand, the fewer words need to; a phone shows one or the other */
   const come = mine.filter((n) => tier[n.id] < 2).sort((a, b) => score(b, m.now) - score(a, m.now)); /* a phone has room for fewer */
   const box = (n) => { const stands = tier[n.id] === 0 && m.rank[n.id] < (n.kind === 'pic' ? F.stand.pics : F.stand.words - pics), t = stands ? 0 : tier[n.id] === 2 || come.indexOf(n) >= F.come ? 2 : 1, first = stands && m.rank[n.id] === 0, f = (stands ? F.letters[1] : F.letters[2]) * (first && n.kind !== 'pic' ? (F === FORMS.tall ? 1.45 : 1.24) : 1), [w, h] = size(n, f, F, sizes, stands), r = seed(n.id + '.tilt'); return { n, id: n.id, t, w, h, f, tilt: (r() * 2 - 1) * TILT[n.kind] * (stands ? 1 : 1.2), x: 0, y: 0 }; };

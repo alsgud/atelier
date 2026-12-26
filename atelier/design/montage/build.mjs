@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { place, levels, score, two } from './place.mjs';
+import { place, levels, score, two, heard } from './place.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), [out, ...files] = process.argv.slice(2).map((p) => resolve(p));
 if (!out) { console.error('Say where to write: node build.mjs <output.html> [map.json ...]'); process.exit(1); }
@@ -15,6 +15,7 @@ if (files.length) for (let d = dirname(out); d !== parse(d).root; d = dirname(d)
 const read = (...f) => readFileSync(join(here, ...f), 'utf8'), small = [], large = [];
 const maps = files.length ? files.map((f) => JSON.parse(readFileSync(f, 'utf8'))) : (await import('./sample.js')).default;
 maps.forEach((m, i) => {
+  heard(m);
   // pictures: <map>.pics/<id>.s.webp and .l.webp, with sizes.json beside them (see README, Pictures)
   const dir = files[i]?.replace(/\.json$/, '.pics'), sizes = dir ? JSON.parse(readFileSync(join(dir, 'sizes.json'), 'utf8').replace(/^\uFEFF/, '')) : m.sizes, url = (id, s) => `data:image/webp;base64,${readFileSync(join(dir, `${id}.${s}.webp`)).toString('base64')}`, pics = m.nodes.filter((n) => n.kind === 'pic');
   small.push(Object.fromEntries(pics.map((n) => [n.id, dir ? url(n.id, 's') : m.art[n.id]]))); large.push(dir ? Object.fromEntries(pics.map((n) => [n.id, url(n.id, 'l')])) : {});

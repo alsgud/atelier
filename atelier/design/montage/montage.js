@@ -49,7 +49,9 @@ const Montage = {
   draw(g, V, P) {
     const C = V.col, d = V.dpr, { x, y, k } = V.cam; g.lineCap = g.lineJoin = 'round';
     g.setTransform(d, 0, 0, d, 0, 0); g.globalAlpha = 1; g.fillStyle = C.board; g.fillRect(0, 0, V.w, V.h); g.setTransform(k * d, 0, 0, k * d, (V.w / 2 - x * k) * d, (V.h / 2 - y * k) * d);
-    for (const s of P.subs) { const m = s.mat, on = Math.max(s.on, s.l * 0.7); g.globalAlpha = 0.35 + 0.65 * s.a; g.fillStyle = C.mat; g.fill(m.path || this.mat(s)); if (on > 0.01) { g.globalAlpha = on; g.fillStyle = C.matOn; g.fill(m.path); } }
+    for (const s of P.subs) { const m = s.mat, on = Math.max(s.on, s.l * 0.7); g.globalAlpha = 0.35 + 0.65 * s.a; g.fillStyle = C.mat; g.fill(m.path || this.mat(s)); if (on > 0.01) { g.globalAlpha = on; g.fillStyle = C.matOn; g.fill(m.path); }
+      /* someone is at work here, or stuck: the one thing on the whole map that may catch the eye */
+      const hot = s.mine.some((o) => o.state === 'stuck') ? C.needs : s.mine.some((o) => o.state === 'working' || o.state === 'review') ? C.active : null; if (hot) { g.globalAlpha = 0.75 * s.a * s.a * (1 - on * 0.7); g.strokeStyle = hot; g.lineWidth = 1.6 / k; g.stroke(m.path); } }
     g.setTransform(d, 0, 0, d, 0, 0); g.globalAlpha = 1;
     this.count = { things: 0, lines: 0 };
     const top = [];
