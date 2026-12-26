@@ -5,7 +5,7 @@ html, body { background: var(--bg); }
 /* The screen never moves by itself (owner, 26 Dec): pushing on at the end of a screen must not bounce the whole page,
    bars and sidebar with it (touchpads and fingers; a phone browser's pull-to-refresh goes with it, the page refreshes
    itself). Nor may the end of the shell's own lists drag the page behind. */
-html { overscroll-behavior: none; }
+html { overscroll-behavior-y: none; }
 .hf-side, .hf[data-talk="full"] .tk-side { overscroll-behavior: contain; }
 body { color: var(--text); font-family: var(--font-sans); font-size: var(--text-base); line-height: var(--leading-base); margin: 0; -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }

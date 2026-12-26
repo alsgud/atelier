@@ -84,7 +84,7 @@ test('on the phone the shell measures the window that is showing, not the one wi
 });
 
 test('pushing past the end of a screen doesn’t bounce or drag it', () => {
-  for (const w of [390, 1100, 1440]) assert.equal(style('html', 'overscroll-behavior', w), 'none', `${w}`);
+  for (const w of [390, 1100, 1440]) assert.equal(style('html', 'overscroll-behavior-y', w), 'none', `${w}`);
 });
 
 test('pushing past the end of the sidebar or the list of leads doesn’t move the page behind', () => {
