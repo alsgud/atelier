@@ -294,3 +294,61 @@ test('approving hidden tests needs Face ID; keeping the old ones does not', asyn
   assert.equal((await act({ ...body, faceId: await signed(item) })).status, 200);
   assert.equal(readJson(store).command, 'node --test');
 });
+
+// ---------- point 4: the version the owner saw ----------
+test('an Inbox decision that does not say which version was seen is refused, even signed off by the session alone', async () => {
+  const keep = fs.readFileSync(passkeys.FILE);
+  fs.rmSync(passkeys.FILE); // no passkey: nothing else stands in for the version
+  try {
+    const crit = decisions.addCriterion(ALIAS, { statement: 'The owner can decide', kind: 'owner', verify: 'try it', serves: 'the charter', level: 'owner' }).id;
+    const statusOf = () => decisions.findCriterion(decisions.loadCriteria(ALIAS), crit).status;
+    for (const body of [
+      { action: 'criterion', id: crit, verb: 'approve' }, { action: 'criteria-approve-all', ids: crit },
+      { action: 'gate-approve', phase: 'design', quote: 'yes' }, { action: 'gate-skip', phase: 'design', quote: 'yes' },
+      { action: 'gate-reopen', phase: 'brief', verdict: 'keep' }, { action: 'holdout', verdict: 'decline' },
+      { action: 'screen', id: 'S-1', verdict: 'allow' }, { action: 'screen-seen', id: 'W-1' }, { action: 'lead-wake' },
+      { action: 'round-decide', n: 1, verdict: 'approve' }, { action: 'line-judge', id: 'C-1', verdict: 'accept' },
+      { action: 'run-change-seen', id: 'x' }, { action: 'run-change-decide', id: 'x', verdict: 'decline' },
+      { action: 'agent-signin' }, // and claude-app-fix, checked by name below: getting through would restart a real program
+    ]) {
+      const r = await act({ project: ALIAS, ...body });
+      assert.equal(r.status, 409, `${body.action}: ${JSON.stringify(r.body)}`);
+      assert.equal(r.body.code, 'no-version', body.action);
+      assert.match(r.body.error, /Reload/);
+    }
+    assert.equal(statusOf(), 'draft');
+    assert.equal(project.load(ALIAS).gates.design.status, 'requested');
+    const version = owner.versions.criterion(decisions.findCriterion(decisions.loadCriteria(ALIAS), crit));
+    assert.equal((await act({ action: 'criterion', project: ALIAS, id: crit, verb: 'approve', version })).status, 200);
+    assert.equal(statusOf(), 'approved');
+  } finally { fs.writeFileSync(passkeys.FILE, keep); }
+});
+
+test('the page sends a version with every decision the server refuses without one', () => {
+  const src = fs.readFileSync(new URL('../dashboard/app.js', import.meta.url), 'utf8') + fs.readFileSync(new URL('../dashboard/talk.js', import.meta.url), 'utf8');
+  const lib = fs.readFileSync(new URL('../lib/dashboard.mjs', import.meta.url), 'utf8');
+  const list = /const NEEDS_VERSION = new Set\(\[([^\]]*)\]/.exec(lib)[1].match(/[\w-]+/g);
+  assert.ok(list.length > 10 && list.includes('claude-app-fix'));
+  // The buttons drawn nowhere any more (data-do) don't count.
+  const live = src.slice(0, src.indexOf("closest('[data-do]')")) + src.slice(src.indexOf("case 'ruling': if (!text)"));
+  for (const line of live.split('\n')) for (const m of line.matchAll(/action: '([\w-]+)'/g)) {
+    // Inbox items (send:) get the item's version stamped on by decide(); anything else must name it itself.
+    if (list.includes(m[1])) assert.ok(/send(:| =)/.test(line) || /version:/.test(line), line.trim().slice(0, 160));
+  }
+});
+
+// ---------- point 5: a gate merge in the terminal ----------
+test('a gate merge must name the commit under review, in the terminal too', () => {
+  const tip = gitx.must(repo, 'rev-parse', 'atelier/cp1'), main = gitx.must(repo, 'rev-parse', 'main');
+  assert.throws(() => owner.asOwner(() => owner.approveGate(ALIAS, 'design', 'yes', { merge: 'cp1' })), new RegExp(`--commit ${tip}`));
+  assert.equal(gitx.must(repo, 'rev-parse', 'main'), main, 'nothing merged');
+  assert.equal(project.load(ALIAS).gates.design.status, 'requested');
+  // The branch moves on after the owner read it: what they named is what lands.
+  gitx.must(repo, 'checkout', '-q', 'atelier/cp1');
+  const later = commit('after the owner looked', 'atelier/design/extra.html', '<p>later</p>\n');
+  gitx.must(repo, 'checkout', '-q', 'main');
+  owner.asOwner(() => owner.approveGate(ALIAS, 'design', 'yes', { merge: 'cp1', sha: tip }));
+  assert.ok(gitx.git(repo, 'merge-base', '--is-ancestor', tip, 'main').ok);
+  assert.ok(!gitx.git(repo, 'merge-base', '--is-ancestor', later, 'main').ok);
+  assert.match(fs.readFileSync(BIN, 'utf8'), /sha: typeof flags\.commit === 'string'/, 'the CLI passes --commit on');
+});

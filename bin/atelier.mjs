@@ -57,7 +57,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier project parallel <alias> [<n>|off]   how many of its tasks run at once
   atelier project autonomy <alias> pr|merge|branch   pr (default): draft PRs · merge: push reviewed work to main
   atelier roles                        list role templates
-  atelier gate <alias> <brief|spec|design|contracts> approve|skip|reopen --quote "<owner's words>" [--merge <task>]
+  atelier gate <alias> <brief|spec|design|contracts> approve|skip|reopen --quote "<owner's words>" [--merge <task> --commit <the commit you reviewed>]
   atelier approve <id> [--check "<cmd>"]   planned/requested → queued
   atelier close <id> "<note>"          mark a request for the lead handled (resumes tasks waiting on it)
   atelier request --to <role> "<what>" [--from <id>]   file a request card (agents: --from is automatic)
@@ -1214,7 +1214,7 @@ function gate() {
     owner.requestReopen(alias, phase, flags.quote);
     return console.log(`${alias}: asked the owner to reopen ${phase}. It stays approved (its documents stay frozen) until they agree in the dashboard Inbox.`);
   }
-  const next = owner.approveGate(alias, phase, flags.quote, { skip: action === 'skip', merge: typeof flags.merge === 'string' ? flags.merge : undefined });
+  const next = owner.approveGate(alias, phase, flags.quote, { skip: action === 'skip', merge: typeof flags.merge === 'string' ? flags.merge : undefined, sha: typeof flags.commit === 'string' ? flags.commit : undefined });
   console.log(`${alias}: ${phase} ${action === 'skip' ? 'skipped' : 'approved'} · next: ${next}`);
 }
 

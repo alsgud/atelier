@@ -25,6 +25,7 @@ const { paths, writeJson } = await import('../lib/home.mjs');
 const project = await import('../lib/project.mjs');
 const decisions = await import('../lib/decisions.mjs');
 const asks = await import('../lib/asks.mjs');
+const owner = await import('../lib/owner.mjs');
 const dashboard = await import('../lib/dashboard.mjs');
 const sigs = await import('../lib/owner-signatures.mjs');
 
@@ -115,7 +116,11 @@ after(async () => {
 // Runs first: the owner has no passkey yet.
 test('without a passkey, a risky action still works on the session and says so', async () => {
   const id = criterion('before Face ID');
-  const r = await act({ action: 'criterion', project: ALIAS, id, verb: 'approve' });
+  // Without the version the owner saw it is refused; with it, as the Inbox sends it, it goes through.
+  plain(await act({ action: 'criterion', project: ALIAS, id, verb: 'approve' }), 409, 'no-version', /Reload the page/);
+  assert.equal(status(id), 'draft');
+  const version = owner.versions.criterion(decisions.findCriterion(decisions.loadCriteria(ALIAS), id));
+  const r = await act({ action: 'criterion', project: ALIAS, id, verb: 'approve', version });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.needsPasskey, true);
   assert.match(r.body.notice, /Face ID/);
