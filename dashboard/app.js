@@ -525,10 +525,12 @@ let unhold = null;
 const ROWS = '.focus, .qitem, .ledger-row, .dk, .pj, li, .p-row, .p-task, details, .p-sec, .s-sec, .eff-sec';
 // The rows on the page by a name only one of them has, in page order; a name two rows share tells nothing.
 function placedRows() {
-  const rows = new Map();
+  const rows = new Map(), stuck = new Map();
+  // A row in a column that sticks to the window stays put whatever moves around it, so it says nothing.
+  const sticks = e => !!e && e.id !== 'view' && (stuck.get(e) ?? stuck.set(e, /sticky|fixed/.test(getComputedStyle(e).position) || sticks(e.parentElement)).get(e));
   [...document.querySelectorAll(`#view :is(${ROWS})`)].forEach((el, i) => {
     const r = el.getBoundingClientRect();
-    if (!r.height) return;
+    if (!r.height || sticks(el)) return;
     const d = el.dataset, name = el.matches('.focus') ? 'focus' : d.id || d.lid || d.key || d.doc || d.r || el.getAttribute('href') || el.textContent.trim().slice(0, 160);
     const key = `${el.tagName} ${el.closest('[data-floor]')?.dataset.floor || ''} ${name}`;
     rows.set(key, rows.has(key) ? null : { key, el, i, top: r.top, bottom: r.bottom });
@@ -2074,14 +2076,14 @@ const Office = (() => {
     const next = floors.map(f => `${f.a}:${f.desks.map(d => d.key).join(',')}`).join('|') + `#${off.join(',')}`;
     const body = view.querySelector(':scope > .hf-body.office');
     const redraw = () => {
-      if (body && next === sig && floors.length) patch(view, C, floors);
-      else {
-        sig = next;
-        view.innerHTML = `<header class="hf-head" data-office-head>${head(C)}</header><div class="hf-body office">${defs}${floors.length ? board(floors, off) : off.length ? idle(off) : empty()}</div>`;
-        shown = new Map(floors.flatMap(f => f.desks.map(d => [`${f.a}/${d.key}`, JSON.stringify({ ...d, i: 0 })])));
-        lines = new Map(floors.map(f => [f.a, linesOf(f)]));
-        watch(view);
-      }
+        if (body && next === sig && floors.length) patch(view, C, floors);
+        else {
+          sig = next;
+          view.innerHTML = `<header class="hf-head" data-office-head>${head(C)}</header><div class="hf-body office">${defs}${floors.length ? board(floors, off) : off.length ? idle(off) : empty()}</div>`;
+          shown = new Map(floors.flatMap(f => f.desks.map(d => [`${f.a}/${d.key}`, JSON.stringify({ ...d, i: 0 })])));
+          lines = new Map(floors.map(f => [f.a, linesOf(f)]));
+          watch(view);
+        }
     };
     // Only the Office over itself keeps the place: coming from another screen there is none to keep.
     if (body) keepPlace(redraw); else redraw();

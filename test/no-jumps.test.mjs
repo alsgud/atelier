@@ -2,11 +2,14 @@
 // across the whole app). The causes were the shell's, shared by every screen: the hidden line that reads news out
 // stuck 1 px out under the page, so every screen scrolled and the sidebar shifted; on the phone a short screen was
 // 93 px taller than the window; and nothing stopped the browser bouncing the whole page at its end. Reads the style
-// sheets in the order index.html links them and adds the shell up as a browser does. The run in a real browser, over
-// every screen at 1440 and 390, is in the task's evidence.
+// sheets in the order index.html links them and adds the shell up as a browser does. Then the redraws: what arrived or
+// left above the row being read pushed it out from under the owner, on every screen. Runs keepPlace() and the screens'
+// own redraw functions from dashboard/app.js on a stand-in page. The run in a real browser, over every screen at 1440
+// and 390, is in the task's evidence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 
 const read = f => fs.readFileSync(new URL(`../dashboard/${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // CRLF
 const CSS = [...read('index.html').matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(m => read(m[1]))
@@ -101,4 +104,176 @@ test('news that ages out of Activity’s three days stays while you look at it, 
   assert.equal(ids(keepAged([], was)), 'cba', 'also when the whole window has moved on');
   assert.equal(ids(keepAged([e('c', '3')], null)), 'c', 'arriving afresh shows only the window');
   assert.match(app, /events: keepAged\(d\.events \|\| \[\], onScreen && seen\.get\(k\)\?\.events\)/);
+});
+
+// ---------- redraws keep the owner's place ----------
+const APP = read('app.js');
+const cut = (head, end) => {
+  const at = APP.indexOf(head);
+  assert.ok(at >= 0, `app.js still has ${head.trim()}`);
+  return APP.slice(at, APP.indexOf(end, at) + end.length);
+};
+const HELPER = cut('const ROWS =', '\nfunction holdY').replace(/\nfunction holdY$/, '');
+
+// A page of rows stacked under a 100px head in an 800px window, its scroll clamped to its height as a browser's is.
+// `ids` is what is drawn; `sticky` rows stay where they are in the window.
+function stand({ ids, y = 0, sticky = [], extra = {} }) {
+  const VH = 800, H = 100;
+  let list = ids, scroll = y;
+  const view = { id: 'view', style: {} };
+  const held = () => parseFloat(view.style.minHeight) || 0;
+  const tall = () => Math.max(VH, list.length * H + H, held());
+  const at = () => (scroll = Math.max(0, Math.min(scroll, tall() - VH)));
+  Object.defineProperty(view, 'offsetHeight', { get: tall });
+  const rowOf = id => ({
+    tagName: 'LI', dataset: { key: id }, textContent: id, parentElement: view,
+    matches: () => false, closest: () => null, contains: () => false, getAttribute: () => null,
+    get isConnected() { return els.includes(this); },
+    getBoundingClientRect() {
+      const i = list.indexOf(id), top = sticky.includes(id) ? 0 : H + i * H - at();
+      return { top, bottom: top + H, height: H };
+    },
+  });
+  let els = list.map(rowOf);
+  const root = { style: {}, get scrollHeight() { return tall(); } };
+  const context = {
+    $: () => view, unhold: null, innerHeight: VH,
+    get scrollY() { return at(); },
+    scrollTo: o => { scroll = o.top; at(); },
+    requestAnimationFrame: f => f(),
+    getComputedStyle: e => ({ position: sticky.includes(e.textContent) ? 'sticky' : 'static' }),
+    document: { documentElement: root, querySelectorAll: () => els },
+    ...extra,
+  };
+  const box = vm.createContext(Object.defineProperties({}, Object.getOwnPropertyDescriptors(context)));
+  vm.runInContext(HELPER, box);
+  return {
+    box, view, root,
+    draw(next) { at(); list = next; els = list.map(rowOf); },
+    top: id => rowOf(id).getBoundingClientRect().top,
+    get y() { return at(); },
+  };
+}
+const ROWS20 = Array.from({ length: 20 }, (_, i) => `r${i}`);
+// Redraws `from` as `to` at scroll y and says how far each named row moved on screen.
+function redraw(from, to, y, watch, opts) {
+  const p = stand({ ids: from, y, ...opts }), before = watch.map(p.top);
+  p.box.keepPlace(() => p.draw(to));
+  return { p, moved: watch.map((id, i) => p.top(id) - before[i]) };
+}
+const FOOT = 20 * 100 + 100 - 800;
+
+test('something new above, while at the foot, leaves the rows on screen where they were', () => {
+  const r = redraw(ROWS20, ['new', ...ROWS20], FOOT, ['r13', 'r19']);
+  assert.deepEqual(r.moved, [0, 0]);
+  assert.equal(r.p.y, FOOT + 100);
+  assert.equal(r.p.root.style.overflowAnchor, '', 'the browser’s own anchoring is back on afterwards');
+});
+
+test('something leaving above, while at the foot, does the same', () => {
+  assert.deepEqual(redraw(ROWS20, ROWS20.slice(1), FOOT, ['r13', 'r19']).moved, [0, 0]);
+});
+
+test('something leaving below the rows, at the very foot, holds the page’s height so they stay', () => {
+  const r = redraw(ROWS20, ROWS20.slice(0, -1), FOOT, ['r13', 'r18']);
+  assert.deepEqual(r.moved, [0, 0]);
+  assert.ok(parseFloat(r.p.view.style.minHeight) > 0);
+});
+
+test('at the very top the owner stays at the top, so what is new shows', () => {
+  const r = redraw(ROWS20, ['new', ...ROWS20], 0, ['r0']);
+  assert.equal(r.p.y, 0);
+  assert.deepEqual(r.moved, [100]);
+});
+
+test('a row that jumps to the top of its list is not followed', () => {
+  const to = ['r11', ...ROWS20.filter(x => x !== 'r11')];
+  // r11 is the first row on screen; following it would throw the page up to the head.
+  const r = redraw(ROWS20, to, 1200, ['r14', 'r17']);
+  assert.equal(r.p.y, 1200);
+  assert.deepEqual(r.moved, [0, 0]);
+});
+
+test('a row in a sticky column is not what the page holds on to', () => {
+  const ids = ['fact', ...ROWS20];
+  assert.deepEqual(redraw(ids, ['fact', 'new', ...ROWS20], 1200, ['r16'], { sticky: ['fact'] }).moved, [0]);
+});
+
+// The screens' own redraws, with keepPlace the real one: each must come through it.
+const MORE = ['new', ...ROWS20];
+
+test('the Inbox: an item arriving on a refresh leaves the rows at the foot where they were', () => {
+  let p, n = 0;
+  const S = { active: true, open: null, dock: 'ready' };
+  p = stand({ ids: ROWS20, y: FOOT, extra: { S, state: null, sync: () => {}, list: () => Array.from({ length: n++ }, (_, i) => ({ id: i })), render: () => p.draw(MORE), patch: () => {} } });
+  Object.assign(p.box.document, { activeElement: null, querySelector: () => null });
+  vm.runInContext(cut('  function show(key, { refreshing } = {}) {', '\n  }\n'), p.box);
+  const before = p.top('r19');
+  p.box.show(null, { refreshing: true });
+  assert.equal(p.top('r19'), before);
+});
+
+test('the Office: a task starting, which redraws the whole room, leaves what is on screen where it was', () => {
+  let p;
+  const floors = [{ a: 'demo', desks: [{ key: 'backend' }] }];
+  p = stand({ ids: ROWS20, y: FOOT });
+  p.view.querySelector = s => (s === ':scope > .hf-body.office' ? {} : null);
+  Object.defineProperty(p.view, 'innerHTML', { set() { p.draw(MORE); } });
+  Object.assign(p.box, {
+    model: () => ({ C: {}, floors, off: [] }), sig: '', shown: null, lines: null, timer: null, HOLD: 0, defs: '',
+    head: () => '', board: () => '', idle: () => '', empty: () => '', patch: () => {}, watch: () => {}, linesOf: () => '',
+    clearTimeout: () => {}, setTimeout: () => 0, place: () => 'office', state: {},
+  });
+  vm.runInContext(cut("  function show() {\n    const view = $('view');\n    const { C, floors, off }", '\n  }\n'), p.box);
+  const before = p.top('r19');
+  p.box.show();
+  assert.equal(p.top('r19'), before);
+});
+
+test('a project or task page: a section that grows above leaves the rows on screen where they were', () => {
+  const p = stand({ ids: ROWS20, y: FOOT });
+  const region = { contains: () => false, querySelector: () => null, querySelectorAll: () => [], replaceWith: () => p.draw(MORE) };
+  Object.assign(p.box, {
+    keepHeight: () => {}, CSS: { escape: s => s },
+    document: Object.assign(p.box.document, { activeElement: null, createElement: () => ({ content: { firstElementChild: {} }, set innerHTML(v) {} }) }),
+  });
+  vm.runInContext(cut('function patchRegions(root, regions, parts, fill) {', '\n}\n'), p.box);
+  const before = p.top('r19');
+  p.box.patchRegions({ querySelector: () => region }, [['list', 'new words']], new Map());
+  assert.equal(p.top('r19'), before);
+});
+
+test('every other screen that redraws itself goes through keepPlace too', () => {
+  for (const [name, from] of [['Settings', '  // Replace a section whose words changed, unless it is being typed in'],
+    ['Activity', '  function draw() {\n    const d = data(), view = $(\'view\');'], ['Projects', "    const box = root?.querySelector('.pj-list:not([aria-busy])');"],
+    ['Effectiveness', '  async function show(refreshing, wait) {\n    p = fromHash();']]) {
+    assert.match(cut(from, '\n  }\n'), /keepPlace\(/, name);
+  }
+});
+
+test('a section drawn afresh off the screen starts from the old one’s height, not a guess that shortens the page', () => {
+  const el = { matches: () => true, style: {}, querySelectorAll: () => [] };
+  const old = { matches: () => true, clientHeight: 1000, querySelectorAll: () => [] };
+  Function('getComputedStyle', `${cut('function keepHeight(old, el) {', '\n}\n')} return keepHeight;`)(() => ({ paddingTop: '10px', paddingBottom: '10px' }))(old, el);
+  assert.equal(el.style.containIntrinsicBlockSize, 'auto 980px');
+});
+
+test('the Overview’s checklist is its own region, so news under “Now” doesn’t redraw it', () => {
+  assert.match(cut('function roundCard(p) {', '\n}\n'), /<section class="p-sec m-round" data-r="round">/);
+  assert.match(APP, /\[\['round', roundCard\(p\)\], \['now', now\(p, S, own\)\]/);
+});
+
+test('Activity keeps the rows and days already there instead of swapping the whole feed', () => {
+  const merge = Function(`${cut('  function merge(parent, nodes) {', '\n  }\n')} return merge;`)();
+  const parent = { children: [], insertBefore(n, at) { const i = this.children.indexOf(n); if (i >= 0) this.children.splice(i, 1); this.children.splice(at ? this.children.indexOf(at) : this.children.length, 0, n); } };
+  const make = name => ({ name, remove() { parent.children.splice(parent.children.indexOf(this), 1); } });
+  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(make);
+  parent.children.push(a, b, c);
+  let moves = 0;
+  const insert = parent.insertBefore;
+  parent.insertBefore = function (...x) { moves++; insert.apply(this, x); };
+  merge(parent, [d, a, b]);
+  assert.deepEqual(parent.children, [d, a, b]);
+  assert.equal(moves, 1, 'only the new one is put in');
+  assert.doesNotMatch(cut('  function draw() {\n    const d = data(), view = $(\'view\');', '\n  }\n'), /box\.innerHTML/);
 });
