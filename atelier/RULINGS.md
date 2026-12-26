@@ -85,3 +85,6 @@ _2026-12-25 · C-46, owner 26 Dec 2026: sectioned off like A, but in the style o
 
 ## R-28: The project map is a free-form map, not a boxy flowchart: more like a montage made on Excalidraw or an Obsidian vault visualization. It can be searched, and a search visualizes everything relevant. Pictures popping up, especially after clicking or hovering, is the important part, because the whole purpose of the map is to let the owner visualize their ideas.
 _2026-12-26 · C-50, owner 26 Dec 2026: I wanted more of a free-form map instead of a boxy flowchart... like you would create a montage on Excalidraw or like an Obsidian vault visualization_
+
+## R-29: The project map is the montage, not the vault, with its look and organisation fixed. At a glance it is calm: a clear hierarchy, keywords instead of sentences, far fewer things and links. More appears only when something is selected. Clicking a thing shows what happened to it in time order, tied back to the map. Pictures stay large enough to see, the owner's past messages and the decisions stay on it, and shape tells what kind of thing each one is.
+_2026-12-26 · C-53, owner 26 Dec 2026: yeah i prefer the montage but fix the ui and organisation_
