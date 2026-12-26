@@ -486,9 +486,9 @@ function renderChrome() {
     <a href="#/office"${tabIs('office')}>${I('office')}Office</a>
     <a href="#/projects"${tabIs('projects')}>${I('projects')}Projects</a>
     <a href="#/activity"${tabIs('activity')}>${I('activity')}Activity</a>`;
-  if (typeof Talk !== 'undefined') Talk.marks(); // new messages from leads, and the phone's Talk tab
   const title = { inbox: 'Inbox', office: 'Office', activity: 'Activity', effectiveness: 'Effectiveness', projects: 'Projects', new: 'New project', settings: 'Settings', t: 'Task' }[cur] || cur;
   document.title = `${k && now.waiting ? `(${now.waiting}) ` : ''}${title} · Atelier`; // the waiting count in the browser tab, as today
+  if (typeof Talk !== 'undefined') Talk.marks(); // new messages from leads (their mark in the title too), the phone's Talk tab, and the rings for what is new
 }
 
 // The live line in the page head: how fresh the page is. Neutral always (DESIGN §5 states).
@@ -755,7 +755,8 @@ const Inbox = (() => {
   const rowsMove = () => wide();
   const tok = v => parseFloat(getComputedStyle(ROOT).getPropertyValue(v)) || 0;
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  const S = { open: null, dock: 'ready', which: '', note: '', choice: '', items: [], hidden: new Map(), decided: [], ghost: null, active: false, each: new Set() };
+  const S = { open: null, dock: 'ready', which: '', note: '', choice: '', items: [], hidden: new Map(), decided: [], ghost: null, active: false, each: new Set(), stale: null };
+  // stale: the key whose "already decided" notice is on screen; it stays until the owner picks something
   // each: projects whose batch of outcomes the owner chose to decide one at a time (Decide each)
   // hidden: key → { x, i, body, r, committed } for decisions inside their Undo window or sent and not yet gone from the server's list
   let ownHash = false;
@@ -1165,7 +1166,8 @@ const Inbox = (() => {
     // The open item is never swapped under you: if it went away elsewhere, it stays until you move on.
     if (S.open && !S.items.some(x => x.id === S.open) && !S.hidden.has(S.open)) {
       const was = (S.ghost?.id === S.open ? S.ghost : prev.find(x => x.id === S.open));
-      if (was && S.active) S.ghost = was; else { S.ghost = null; S.open = null; }
+      // A key that was never listed (an old link) stays too: dropping it made the next refresh open the first item.
+      if (!was) S.ghost = null; else if (S.active) S.ghost = was; else { S.ghost = null; S.open = null; }
     }
   }
   const list = () => S.ghost && !S.items.some(x => x.id === S.ghost.id) ? [...S.items, S.ghost] : S.items;
@@ -1174,7 +1176,7 @@ const Inbox = (() => {
 
   // ── markup ──
   function qitem(x) {
-    const cur = x.id === S.open, t = !cur && tname(x.id);
+    const cur = x.id === S.open && x.id !== S.stale, t = !cur && tname(x.id);
     return `<a href="#/inbox/${encodeURIComponent(x.id)}" class="qitem" data-id="${esc(x.id)}" ${cur ? 'aria-current="true"' : ''}${rowsMove() ? vt(`q-${cssId(x.id)}`, 'row') : ''} aria-label="${esc(x.title)}. ${esc(x.project)}, ${esc(x.short)}${x.ageLong ? `, ${esc(x.ageLong)}` : ''}${x.needs ? '. Needs you now' : ''}">
       <span class="qitem-glyph is-${typeOf(x.q)}">${I(ITEM_TYPE[typeOf(x.q)].icon)}</span><span class="qitem-title"${t ? vt(t, 'title') : ''}>${esc(x.title)}</span>
       <span class="qitem-side">${x.needs ? '<span class="dot dot-needs" role="img" aria-label="Needs you now"></span>' : ''}<span class="qitem-age">${esc(x.age)}</span></span>
@@ -1240,7 +1242,8 @@ const Inbox = (() => {
   }
   function draw() {
     if (!state) { return `<header class="page-head"><h1>Inbox</h1>${liveLine()}</header><div class="hf-body">${loadError('The Inbox')}<aside class="faint" style="font-size:var(--text-sm)">The list comes back when the Inbox loads.</aside></div>`; }
-    const L = list();
+    if (S.stale !== S.open) S.stale = null; // the owner moved on from the notice
+    const L = list().filter(x => x.id !== S.stale); // even if that key is listed again, the notice stays up
     // The first-run page only while there is nothing to show: the sign-in and Claude app items belong to no project.
     if (!(state.projects || []).length && !L.length) {
       return head() + `<div class="hf-body"><div class="hf-empty"><h2 id="ttl" tabindex="-1">Nothing needs you yet.</h2><p>Start a project, and everything that needs your say lands here: designs to approve, questions, proof to judge.</p><a class="btn btn-primary" href="#/new">${I('plus')}New project</a></div></div>`;
@@ -1253,7 +1256,7 @@ const Inbox = (() => {
         <aside class="queue" aria-label="Today"><div class="queue-group"><div class="queue-head"${rowsMove() ? vt('h-done', 'row') : ''}><span>You decided today</span><span class="n">${C.decidedToday}</span></div>${D.length ? `<div class="ledger">${ledgerRows(D)}</div>` : '<p class="faint" style="padding:0 var(--space-3);font-size:var(--text-sm);margin:0">Nothing yet today.</p>'}</div></aside></div>`;
     }
     const x = inboxPick(L, S.open);
-    if (!x) return head() + `<div class="inbox"><section class="focus" aria-labelledby="ttl">${staleNotice()}</section>${queue()}</div>`;
+    if (!x) return (S.stale = S.open), head() + `<div class="inbox"><section class="focus" aria-labelledby="ttl">${staleNotice()}</section>${queue()}</div>`;
     S.open = x.id;
     const t = tname(x.id);
     return head() + `<div class="inbox">
@@ -1321,13 +1324,13 @@ const Inbox = (() => {
     const L = list(); if (L.length < 2) return;
     const i = L.findIndex(x => x.id === S.open);
     const next = L[(i + d + L.length) % L.length].id;
-    transition(d > 0 ? 'next' : 'prev', () => { dropGhost(next); S.open = next; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(next); toTop(); }, d, () => [next]).then(focusTitle);
+    transition(d > 0 ? 'next' : 'prev', () => { dropGhost(next); S.stale = null; S.open = next; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(next); toTop(); }, d, () => [next]).then(focusTitle);
   }
   function openItem(id) {
-    if (id === S.open) return;
+    if (id === S.open && id !== S.stale) return;
     const L = list();
     const i = L.findIndex(x => x.id === S.open), j = L.findIndex(x => x.id === id);
-    transition('open', () => { dropGhost(id); S.open = id; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(id); toTop(); }, j - i, () => [id]).then(focusTitle);
+    transition('open', () => { dropGhost(id); S.stale = null; S.open = id; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(id); toTop(); }, j - i, () => [id]).then(focusTitle);
   }
   function dropGhost(next) { if (S.ghost && S.ghost.id !== next) S.ghost = null; }
 
@@ -1518,6 +1521,8 @@ const Inbox = (() => {
     if (state) sync();
     if (key && key !== S.open && (fresh || !refreshing)) { S.open = key; S.dock = 'ready'; S.note = ''; S.choice = ''; }
     if (fresh || !refreshing) { render(true); return; }
+    // The notice is up: leave it be, so it isn't redrawn or read out again every few seconds.
+    if (S.stale && S.stale === S.open) { patch(); return; }
     // A refresh while the owner reads: the open item, its folds and the note being typed stay as they are;
     // only the head and the queue (counts, rows, Working now) are redrawn, and only when they changed.
     const openStill = !!S.open && S.open === prevOpen && list().some(x => x.id === S.open);
@@ -1539,6 +1544,7 @@ const Inbox = (() => {
   function leave() {
     if (!S.active) return;
     S.active = false; S.ghost = null; S.last = '';
+    if (S.stale) S.open = S.stale = null; // coming back to the Inbox is a fresh look, not the old link
     if ($('toasts').firstChild) closeToast(true); else commit();
   }
   const pending = () => [...S.hidden.values()].some(h => !h.committed);
@@ -1562,7 +1568,7 @@ const Inbox = (() => {
       const k = decodeURIComponent(location.hash.split('/')[2] || '');
       if (k && list().some(x => x.id === k)) openItem(k);
       // A key that isn't waiting shows the notice (inboxPick); plain #/inbox from the notice opens the first item.
-      else if (k ? k !== S.open : S.open && !list().some(x => x.id === S.open)) { S.open = k || null; S.dock = 'ready'; S.note = ''; S.choice = ''; render(true); focusTitle(); }
+      else if (k ? k !== S.open : S.open && (S.stale || !list().some(x => x.id === S.open))) { S.stale = null; S.open = k || null; S.dock = 'ready'; S.note = ''; S.choice = ''; render(true); focusTitle(); }
       renderChrome();
       return true;
     },
@@ -1583,8 +1589,23 @@ async function pkPost(step, body) {
   try { r = await fetch(`/api/passkey/${step}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body || {}) }); }
   catch { throw new Error(PK_OFFLINE); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw Object.assign(new Error(j.error || `Atelier answered with an error (${r.status}). Try again.`), { status: r.status });
+  if (!r.ok || j.error) throw Object.assign(new Error(j.error || `Atelier answered with an error (${r.status}). Try again.`), { status: r.status, code: j.code || '', signWith: j.signWith || null });
   return j;
+}
+// Adding or removing a passkey, which the server refuses for want of Face ID (nothing done, `signWith` names what to
+// sign): confirm and send the same request again with it. Removing is never covered by the grace window.
+async function pkSigned(step, body) {
+  try { return await pkPost(step, body); }
+  catch (e) {
+    if (!(e.status === 403 && e.signWith && FACE_AGAIN.has(e.code))) throw e;
+    if (step !== 'remove' && graceOpen()) {
+      try { return await pkPost(step, { ...body, useGrace: true }); }
+      catch (again) { if (!(again.status === 403 && again.signWith && FACE_AGAIN.has(again.code))) throw again; e = again; }
+    }
+    if (!pkCould()) throw new Error('Face ID works only at the dashboard’s secure (https) address. Open that address on your phone to change this.');
+    const faceId = await faceAssert(e.signWith, { action: e.signWith.action });
+    return pkPost(step, faceId ? { ...body, faceId } : body);
+  }
 }
 // Challenges kept ready per kind ('signin' | 'register'), dropped before they expire and never used twice.
 const pkReady = {};
@@ -1604,7 +1625,7 @@ async function pkTake(kind) {
 // What the device itself said, in words. iOS says NotAllowedError both for "cancelled" and "timed out".
 // kind 'approved' | 'sent': a decision's Face ID, saying that nothing was done.
 function pkPhoneError(e, kind) {
-  if (kind === 'approved' || kind === 'sent') {
+  if (kind !== 'register' && kind !== 'signin') {
     switch (e && e.name) {
       case 'NotAllowedError': case 'AbortError': return `Face ID was cancelled, so nothing was ${kind}.`;
       case 'SecurityError': return `This address can’t use Face ID, so nothing was ${kind}. Open the dashboard at its secure (https) address.`;
@@ -1685,8 +1706,8 @@ function faceRisky(b, ask) {
     default: return false;
   }
 }
-// "nothing was approved" for a yes, "nothing was sent" for a no or a reopen.
-const faceWord = b => (['gate-approve', 'charter-approve', 'criteria-approve-all', 'plan-approve'].includes(b.action) || (b.action === 'criterion' && ['accept', 'approve'].includes(b.verb)) || (['ask-answer', 'run-change-decide'].includes(b.action) && ['approve', 'accept'].includes(b.verdict))) ? 'approved' : 'sent';
+// "nothing was approved" for a yes, "nothing was sent" for a no or a reopen; a passkey is "added" or "removed".
+const faceWord = b => b.action === 'passkey-add' ? 'added' : b.action === 'passkey-remove' ? 'removed' : (['gate-approve', 'charter-approve', 'criteria-approve-all', 'plan-approve'].includes(b.action) || (b.action === 'criterion' && ['accept', 'approve'].includes(b.verb)) || (['ask-answer', 'run-change-decide'].includes(b.action) && ['approve', 'accept'].includes(b.verdict))) ? 'approved' : 'sent';
 // A one-use challenge over the item, then Face ID: the assertion to send with the action, or null when this PC has no
 // passkey after all (the server then does it on the session and says so).
 async function faceAssert(item, body) {
@@ -1744,7 +1765,7 @@ async function pkAdd(label) {
   const r = cred.response;
   const key = typeof r.getPublicKey === 'function' ? r.getPublicKey() : null;
   if (!key) throw new Error('This browser made a passkey but won’t share it in a form Atelier reads. Try Safari on your iPhone.');
-  return pkPost('register', { challenge: o.challenge, credentialId: cred.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.getAuthenticatorData()), publicKey: b64u(key), label });
+  return pkSigned('register', { challenge: o.challenge, credentialId: cred.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.getAuthenticatorData()), publicKey: b64u(key), label });
 }
 
 // ---------- sign in ----------
@@ -2931,7 +2952,7 @@ document.addEventListener('click', async e => {
       toast('Face ID added. Next time, sign in with it.');
     } else {
       const label = pks.find(k => k.id === b.dataset.pkRemove)?.label || 'that passkey';
-      await pkPost('remove', { id: b.dataset.pkRemove });
+      await pkSigned('remove', { id: b.dataset.pkRemove });
       toast(`Removed Face ID for ${label}`);
     }
   } catch (x) { toast(x.message, { error: true }); }

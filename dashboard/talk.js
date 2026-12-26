@@ -752,7 +752,7 @@ const Talk = (() => {
       const a = p.alias, c = conv(a), last = [...c.list, ...c.out].at(-1), d = c.draft, n = unread(a);
       const draft = d.text.trim() || (d.files.length || d.about ? 'something added' : '');
       const line = a !== cur && draft ? `<i>Draft:</i> ${esc(draft.slice(0, 120))}` : last ? esc(`${last.from === 'owner' ? 'You: ' : ''}${last.text.slice(0, 120) || 'Sent something to look at'}`) : c.loaded || c.peeked ? 'Nothing said yet' : n ? 'New message' : '';
-      return `<button type="button" class="tk-row${n ? ' is-new' : ''}" data-tk="switch" data-id="${esc(a)}"${a === cur ? ' aria-current="true"' : ''}>${win(leadOf(a).state)}<span style="min-width:0"><b>${esc(a)}</b><small>${line}</small></span>${n ? `<span class="tk-new" role="img" aria-label="${n} new"></span>` : ''}</button>`;
+      return `<button type="button" class="tk-row${n ? ' is-new' : ''}" data-tk="switch" data-id="${esc(a)}"${a === cur ? ' aria-current="true"' : ''}>${win(leadOf(a).state)}<span style="min-width:0"><b>${esc(a)}</b><small>${line}</small></span>${n ? `<span class="tk-bub" role="img" aria-label="${unreadWords(n)}">${short(n)}</span>` : ''}</button>`;
     }).join('');
   }
   // The other leads' last lines, read once when the list is shown and without marking anything read.
@@ -766,11 +766,11 @@ const Talk = (() => {
     }
   }
   function drawHead() {
-    const c = C(), l = leadOf(cur), isFull = mode === 'full', others = leads().some(p => p.alias !== cur && unread(p.alias));
+    const c = C(), l = leadOf(cur), isFull = mode === 'full', others = leads().reduce((n, p) => n + (p.alias !== cur ? unread(p.alias) : 0), 0);
     const [w, cls] = net === 'lost' ? ['No connection', ''] : { idle: ['Ready', ''], reading: ['Reading', ' is-active'], working: ['Working', ' is-active'], off: ['Off', ''] }[l.state] || ['', ''];
     const name = `${esc(c.alias)} lead`, side = isFull ? 'Put it beside the page' : 'Full view';
     fill(el('tkHead'), `<button type="button" class="tk-ib tk-back" data-tk="close" aria-label="Back">${I('chevron-left')}</button>
-      <button type="button" class="tk-who" id="tkWho" data-tk="menu" aria-haspopup="true" aria-expanded="${menu}" aria-label="${name}, ${w}. Switch to another project${others ? ', one has a new message' : ''}">${win(net === 'lost' ? 'off' : l.state)}<span style="min-width:0"><span class="n"><span>${name}</span><span class="sw">${I('chevron-down')}${others ? '<i class="tk-new"></i>' : ''}</span></span><span class="s${cls}">${w}</span></span></button>
+      <button type="button" class="tk-who" id="tkWho" data-tk="menu" aria-haspopup="true" aria-expanded="${menu}" aria-label="${name}, ${w}. Switch to another project${others ? ', one has a new message' : ''}">${win(net === 'lost' ? 'off' : l.state)}<span style="min-width:0"><span class="n"><span>${name}</span><span class="sw">${I('chevron-down')}${others ? bubble(others) : ''}</span></span><span class="s${cls}">${w}</span></span></button>
       <div class="end"><button type="button" class="tk-ib tk-full" data-tk="full" aria-label="${side}" title="${side}">${I(isFull ? 'side' : 'wide')}</button><button type="button" class="tk-ib tk-x" data-tk="close" aria-label="Close" title="Close (T)">${I('x')}</button></div>`);
     el('tkMenu').hidden = !menu;
     fill(el('tkMenu'), menu ? `<div class="tk-list">${rows()}</div>` : '');
@@ -1074,36 +1074,116 @@ const Talk = (() => {
   }
   function dress() {
     document.querySelectorAll('#view .tk-open').forEach(b => {
-      const a = b.dataset.talk, news = a ? !!unread(a) : leads().some(p => unread(p.alias)), had = b.querySelector('.tk-new');
-      const label = `Talk with ${a ? `the ${a} lead` : 'a lead'}${news ? ', new message' : ''}`, on = String(mode !== 'closed' && !asScreen() && (!a || a === cur));
+      const a = b.dataset.talk, n = a ? unread(a) : total();
+      const label = `Talk with ${a ? `the ${a} lead` : 'a lead'}${n ? `, ${unreadWords(n)}` : ''}`, on = String(mode !== 'closed' && !asScreen() && (!a || a === cur));
       if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
       if (b.getAttribute('aria-expanded') !== on) b.setAttribute('aria-expanded', on);
-      if (news && !had) b.insertAdjacentHTML('beforeend', '<i class="tk-new"></i>'); else if (!news && had) had.remove();
+      mark(b, n);
     });
+    // The Projects screen's rows: on a phone, where there is no sidebar, this is what says which project it is from.
+    document.querySelectorAll('#view .pj[data-id]').forEach(row => {
+      const n = unread(row.dataset.id), name = row.querySelector('.pj-name');
+      if (!name) return;
+      labelled(row, n);
+      mark(name, n);
+    });
+  }
+
+  // ---------- the marks for an unread message ----------
+  // A speech bubble with the number: its shape, not only its colour, tells it from the red count (C-57).
+  const short = n => (n > 99 ? '99+' : String(n));
+  const unreadWords = n => `${n} unread message${n === 1 ? '' : 's'}`;
+  const bubble = (n, cls = '') => `<span class="tk-bub${cls}" aria-hidden="true">${short(n)}</span>`;
+  const total = () => leads().reduce((n, p) => n + unread(p.alias), 0);
+  // Writes only what changed: this runs from the view's own MutationObserver.
+  function mark(box, n, cls = '', before = null) {
+    const had = box.querySelector('.tk-bub');
+    if (!n) had?.remove();
+    else if (had) { if (had.textContent !== short(n)) had.textContent = short(n); }
+    else if (before) before.insertAdjacentHTML('beforebegin', bubble(n, cls));
+    else box.insertAdjacentHTML('beforeend', bubble(n, cls));
+  }
+  function labelled(link, n) {
+    const had = link.getAttribute('aria-label') || '', base = had.replace(/, \d+ unread messages? from the lead$/, '');
+    const next = n ? `${base}, ${unreadWords(n)} from the lead` : base;
+    if (next !== had) link.setAttribute('aria-label', next);
+  }
+  // The browser tab, beside the red count app.js puts there.
+  function titled(n) {
+    const next = String(document.title || '').replace(/💬\d+\+? /, '').replace(/^(\(\d+\) )?/, at => `${at}${n ? `💬${short(n)} ` : ''}`);
+    if (next !== document.title) document.title = next;
   }
   // The quiet marks in the sidebar, the rail and the phone's tabs, put in after app.js has drawn them.
   function marks() {
     if (!started) return;
-    let any = false;
     for (const { alias } of leads()) {
       const n = unread(alias);
-      any ||= !!n;
-      for (const [bar, html] of [['side', `<span class="msg" role="img" aria-label="New message from the lead">${I('talk')}</span>`], ['rail', '<i class="tk-new"></i>']]) {
-        const a = el(bar)?.querySelector(`a[href="#/p/${alias}/overview"]`), had = a?.querySelector('.msg, .tk-new');
-        if (!a || !!had === !!n) continue;
-        const label = (a.getAttribute('aria-label') || alias).replace(', new message from the lead', '');
-        a.setAttribute('aria-label', n ? `${label}, new message from the lead` : label);
-        if (had) had.remove(); else if (bar === 'side') a.querySelector('.count')?.insertAdjacentHTML('beforebegin', html); else a.insertAdjacentHTML('beforeend', html);
+      for (const bar of ['side', 'rail']) {
+        const a = el(bar)?.querySelector(`a[href="#/p/${alias}/overview"]`);
+        if (!a) continue;
+        labelled(a, n);
+        mark(a, n, bar === 'side' ? ' msg' : '', bar === 'side' ? a.querySelector('.count') : null);
       }
     }
-    const tabs = el('tabs');
+    const tabs = el('tabs'), n = total();
     if (tabs && leads().length) {
-      const html = `<button type="button" class="tk-tab" data-talk="" aria-label="Talk${any ? ', new message' : ''}">${I('talk')}Talk${any ? '<i class="tk-new"></i>' : ''}</button>`;
+      const html = `<button type="button" class="tk-tab" data-talk="" aria-label="Talk${n ? `, ${unreadWords(n)} from your leads` : ''}">${I('talk')}Talk${n ? bubble(n) : ''}</button>`;
       tabs.querySelector('.tk-tab')?.remove();
       tabs.children[1]?.insertAdjacentHTML('afterend', html);
     }
     dress();
+    titled(n);
+    arrivals();
+    ring();
     if (mode !== 'closed') drawHead();
+  }
+
+  // ---------- three rings for something new ----------
+  // Only what arrived: this device keeps the newest message it rang for and the items that are red now, so a reload or
+  // another screen rings nothing. An item that clears is forgotten, because the same key comes back (today's budget, a
+  // gate asked for again); an undone decision never leaves the queue. A hidden tab keeps nothing, so it rings when you
+  // come back.
+  const RUNG = 'atelier-marks-rung', RED = ' red'; // no project can be named with a space
+  const rings = new Map(); // project (or RED) → when its rings started
+  let rung = ''; // the same as stored, for a browser that blocks storage: every screen switch would ring again
+  function arrivals() {
+    if (!state?.queue || document.hidden) return;
+    let kept = {};
+    try { kept = JSON.parse(store.get(RUNG) || rung) || {}; } catch { /* nothing kept */ }
+    const newest = { ...kept.msg }, known = new Set(kept.red), at = Date.now();
+    let message = false;
+    for (const { alias } of leads()) {
+      const id = num(state.chatNewest?.[alias]);
+      if (id <= (newest[alias] || 0)) continue;
+      newest[alias] = id;
+      if (unread(alias)) { rings.set(alias, at); message = true; }
+    }
+    const red = state.queue.filter(q => q.needs).map(q => q.key);
+    if (red.some(k => !known.has(k))) rings.set(RED, at);
+    rung = JSON.stringify({ msg: newest, red });
+    store.set(RUNG, rung);
+    const live = el('msgLive');
+    if (live && message) live.textContent = `${unreadWords(total())} from your leads`;
+    else if (live && !total()) live.textContent = '';
+  }
+  // app.js draws the bars again on every screen, so a ring under way carries on from where it was, never from the start.
+  function ring() {
+    const v = String(getComputedStyle(root()).getPropertyValue('--dur-pulse')).trim();
+    const all = 3 * (v ? parseFloat(v) * (v.endsWith('ms') ? 1 : 1000) : 2400), now = Date.now(); // 0 with reduced motion
+    const on = (node, from) => {
+      const left = from + all - now;
+      if (!node || !(left > 0) || node.classList.contains('is-ringing')) return;
+      node.style.setProperty('--ring-at', `${from - now}ms`);
+      node.classList.add('is-ringing');
+      setTimeout(() => node.classList.remove('is-ringing'), left);
+    };
+    for (const { alias } of leads()) for (const bar of ['side', 'rail']) on(el(bar)?.querySelector(`a[href="#/p/${alias}/overview"]`)?.querySelector('.tk-bub'), rings.get(alias));
+    on(el('tabs')?.querySelector('.tk-tab')?.querySelector('.tk-bub'), Math.max(0, ...[...rings].filter(([k]) => k !== RED).map(([, t]) => t)));
+    // Through the count, not the first link to the Inbox: on the side bar and the rail that is the logo.
+    for (const [bar, count] of [['side', '.count.is-needs'], ['rail', '.rc.is-needs'], ['tabs', '.badge-n']]) {
+      const node = el(bar)?.querySelector(`a[href="#/inbox"] ${count}`);
+      if (!node?.classList.contains('is-quiet')) on(node, rings.get(RED));
+    }
   }
 
   // ---------- hands ----------
