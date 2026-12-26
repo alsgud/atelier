@@ -117,17 +117,18 @@ const HELPER = cut('const ROWS =', '\nfunction holdY').replace(/\nfunction holdY
 
 // A page of rows stacked under a 100px head in an 800px window, its scroll clamped to its height as a browser's is.
 // `ids` is what is drawn; `sticky` rows stay where they are in the window.
-function stand({ ids, y = 0, sticky = [], bar = 0, extra = {} }) {
+function stand({ ids, y = 0, sticky = [], folded = [], bar = 0, extra = {} }) {
   const VH = 800, H = 100;
   let list = ids, scroll = y, under = 0; // `under`: height not yet drawn below the rows
   const style = { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; }, getPropertyValue(k) { return this[k] || ''; } };
-  const view = { id: 'view', style };
+  const view = { id: 'view', style, closest: () => null };
+  const fold = { closest: s => (s === 'details:not([open])' ? fold : null), parentElement: view }; // a closed <details>
   const held = () => parseFloat(view.style['--hold']) || 0; // room after the content, swallowed first by a short page
   const tall = () => Math.max(VH, list.length * H + H - under + held());
   const at = () => (scroll = Math.max(0, Math.min(scroll, tall() - VH)));
   Object.defineProperty(view, 'offsetHeight', { get: tall });
   const rowOf = id => ({
-    tagName: 'LI', dataset: { key: id }, textContent: id, parentElement: view,
+    tagName: 'LI', dataset: { key: id }, textContent: id, parentElement: folded.includes(id) ? fold : view,
     matches: () => false, closest: () => null, contains: () => false, getAttribute: () => null,
     get isConnected() { return els.includes(this); },
     getBoundingClientRect() {
@@ -221,6 +222,13 @@ test('a row that jumps to the top of its list is not followed', () => {
 test('a row in a sticky column is not what the page holds on to', () => {
   const ids = ['fact', ...ROWS20];
   assert.deepEqual(redraw(ids, ['fact', 'new', ...ROWS20], 1200, ['r16'], { sticky: ['fact'] }).moved, [0]);
+});
+
+// The Overview at 390 (27 Dec): the closed “Money and facts” fold’s rows lie, by position, over the Recent list.
+test('a row inside a closed fold, which the owner can’t see, is not held on to', () => {
+  // r12 is in the fold, so it stays where it is while the rows in view move down past it.
+  const to = [...ROWS20.slice(0, 13), 'new', ...ROWS20.slice(13)];
+  assert.deepEqual(redraw(ROWS20, to, 1200, ['r13', 'r18'], { folded: ['r11', 'r12'] }).moved, [0, 0]);
 });
 
 test('the row held is the first one clear of the bar at the top, not one partly under it', () => {
