@@ -217,7 +217,17 @@ test('the Face ID window control shows the length the page’s own refresh reads
 });
 
 test('a redraw keeps the owner’s charter words with the version they were written over, never the newer one', () => {
-  const keepTyped = vm.runInNewContext(`(${fn('keepTyped')})`, { CSS: { escape: String } });
+  let next_;
+  const patchRegions = vm.runInNewContext(`(${fn('patchRegions')})`, {
+    CSS: { escape: String }, keepPlace: f => f(), keepHeight: () => {},
+    document: { activeElement: null, createElement: () => ({ content: { get firstElementChild() { return next_; } } }) },
+  });
+  // The page's own redraw of one region, from the drawing on screen to the new one.
+  const redraw = (old, el) => {
+    next_ = el;
+    const region = { contains: () => false, querySelector: () => null, replaceWith: () => {}, querySelectorAll: s => (s.startsWith('textarea') ? old.querySelectorAll(s) : []) };
+    patchRegions({ querySelector: () => region }, [['charter', 'new words']], new Map());
+  };
   // One drawing of a form with one box: what it holds, what it was drawn with, and its version.
   const drawing = (id, text, v, typed = text) => {
     const save = { disabled: true };
@@ -226,23 +236,23 @@ test('a redraw keeps the owner’s charter words with the version they were writ
     return { form, box, save, querySelector: () => box, querySelectorAll: () => [box] };
   };
   const old = drawing('ch-text', 'first', 'v1', 'mine'), next = drawing('ch-text', 'newer', 'v2');
-  keepTyped(old, next);
+  redraw(old, next);
   assert.equal(next.box.value, 'mine');
   assert.equal(next.form.dataset.v, 'v1', 'a save or approval now is refused');
   assert.equal(next.form.dataset.next, 'v2');
   assert.equal(next.save.disabled, false);
   const third = drawing('ch-text', 'newest', 'v3');
-  keepTyped(next, third);
+  redraw(next, third);
   assert.equal(third.form.dataset.v, 'v1');
   // The box shows what is now saved (their own save landed): the new version.
   const saved = drawing('ch-text', 'mine', 'v4');
-  keepTyped(third, saved);
+  redraw(third, saved);
   assert.equal(saved.form.dataset.v, 'v4');
   // Untouched, or another box beside a drawn text: the new drawing as it is.
   const quiet = drawing('ch-text', 'newer', 'v2');
-  keepTyped(drawing('ch-text', 'first', 'v1'), quiet);
+  redraw(drawing('ch-text', 'first', 'v1'), quiet);
   assert.deepEqual([quiet.box.value, quiet.form.dataset.v], ['newer', 'v2']);
   const note = drawing('ch-q', '', 'v2');
-  keepTyped(drawing('ch-q', '', 'v1', 'yes'), note);
+  redraw(drawing('ch-q', '', 'v1', 'yes'), note);
   assert.deepEqual([note.box.value, note.form.dataset.v], ['yes', 'v2']);
 });

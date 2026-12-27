@@ -3540,21 +3540,6 @@ function keepHeight(old, el) {
     n.style.containIntrinsicBlockSize = `auto ${o.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)}px`;
   });
 }
-// What the owner typed stays through a redraw. The charter box is also the thing saved and approved: while it shows their
-// words and not the new text, its form keeps the version those words were written over, or the save would pass the
-// server's check and lose text they never saw. `next` holds the new version until that refusal has been said.
-function keepTyped(old, el) {
-  old.querySelectorAll('textarea[id]').forEach(t => {
-    const n = el.querySelector(`#${CSS.escape(t.id)}`);
-    if (!n || t.value === t.defaultValue) return;
-    const theirs = t.id === 'ch-text' && t.value !== n.defaultValue;
-    n.value = t.value;
-    if (!theirs) return;
-    const was = t.closest('form'), now = n.closest('form');
-    if (was.dataset.v) { now.dataset.next = now.dataset.v; now.dataset.v = was.dataset.v; }
-    now.querySelector('[data-ch-save]').disabled = false;
-  });
-}
 function patchRegions(root, regions, parts, fill) {
   keepPlace(() => {
     for (const [r, html] of regions) {
@@ -3566,7 +3551,20 @@ function patchRegions(root, regions, parts, fill) {
       const tpl = document.createElement('template'); tpl.innerHTML = html;
       const el = tpl.content.firstElementChild;
       old.querySelectorAll('details[data-key]').forEach(d => { const n = el.querySelector(`details[data-key="${CSS.escape(d.dataset.key)}"]`); if (n) n.open = d.open; });
-      keepTyped(old, el);
+      // What the owner typed stays through a redraw. The charter box is also the thing saved and approved: while it
+      // shows their words and not the new text, its form keeps the version those words were written over, or the save
+      // would pass the server's check and lose text they never saw. `next` holds the new version until that refusal has
+      // been said.
+      old.querySelectorAll('textarea[id]').forEach(t => {
+        const n = el.querySelector(`#${CSS.escape(t.id)}`);
+        if (!n || t.value === t.defaultValue) return;
+        const theirs = t.id === 'ch-text' && t.value !== n.defaultValue;
+        n.value = t.value;
+        if (!theirs) return;
+        const was = t.closest('form'), now = n.closest('form');
+        if (was.dataset.v) { now.dataset.next = now.dataset.v; now.dataset.v = was.dataset.v; }
+        now.querySelector('[data-ch-save]').disabled = false;
+      });
       old.querySelectorAll('input[type="radio"]:checked').forEach(i => { const n = el.querySelector(`input[name="${CSS.escape(i.name)}"][value="${CSS.escape(i.value)}"]`); if (n && n.parentElement.textContent === i.parentElement.textContent) n.checked = true; });
       fill?.(el);
       keepHeight(old, el);
