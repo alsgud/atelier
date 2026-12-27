@@ -396,7 +396,7 @@ test('history kept from an earlier commit gives the same map as walking it all a
   // A renamed paper keeps its first day; a new paper and a new decision get theirs.
   git(repo, 'mv', 'research/배달 길.md', 'research/road.md');
   put(path.join(repo, 'research/new.md'), '# A new one\n');
-  put(path.join(repo, 'atelier/RULINGS.md'), `${RULINGS}\n## R-3: The shop vans are painted green from now on.\n_2026-03-05 · owner_\n`);
+  put(path.join(repo, 'atelier/RULINGS.md'), `${RULINGS}\n## R-3: Vans are painted green from now on.\n_2026-03-05 · owner_\n`);
   save('later', '2026-03-05');
   const onward = refresh();
   assert.equal(onward['d:research/road.md'], Date.parse('2026-03-02T12:00:00Z'));
