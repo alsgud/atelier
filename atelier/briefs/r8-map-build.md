@@ -70,7 +70,10 @@ Files: `dashboard/app.js`, `dashboard/index.html`, `dashboard/map/**`, `dashboar
 - "Talk about this" opens the conversation with that project's lead with the thing named in the message box. It sends nothing by itself.
 - Copy the seed names for the voice and visual projects in on first start, only where there is no names file.
 - Nothing else on the project page changes: the tidied pages are a later line.
-- Proof on a copy of the real projects: opening the tab, a task starting and finishing while it is open, search, story, both views, both sizes, and timings with the full history.
+- **Safety, for the builder and the reviewer; this wins over the words on the card (27 Dec):** that morning a test on a copy of the real data pressed Approve, and the owner's real command ran. So before the dashboard starts on a copy: set ATELIER_NO_TICK=1, leave out every Inbox item, waiting approval and gate (copy only what the map and the task list read), leave out tokens, sessions and passkeys, and point every project at a throwaway clone with no remote, never the real repo. Never press approve, answer, merge, start, stop or send there. Anything that needs a press is tested on made-up projects. A stub in the browser is not protection.
+- `load` must fail, not hang: give the request a time limit, or the map stays on "Opening the map". Each `onOpen` item needs `a` (the project), or `cover()` in `dashboard/talk.js` won't offer "Talk about this". Mounting notes: the header of `dashboard/map/map.js`.
+- Run `still` and `read` on real `readMap` answers (`C:/Users/oiyew/.atelier/runs/a559/review-evidence/round2.mjs` does it). Three small faults to fix on the way are under Follow-ups in `runs/a559/REVIEW.md`: a story step with no room on a phone, one short line at 1440, and the focus lost on "Try again".
+- Proof on such a copy of the real projects: opening the tab, a task starting and finishing while it is open, search, story, both views, both sizes, and timings with the full history.
 
 ## Piece 4: names that keep themselves (backend, after 3)
 Files: `lib/project-map-names.mjs`, `lib/project-map.mjs`, `test/project-map-names.test.mjs`.
