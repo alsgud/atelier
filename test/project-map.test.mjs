@@ -13,6 +13,7 @@ process.env.ATELIER_HOME = path.join(tmp, 'home');
 process.env.ATELIER_NO_TICK = '1';
 const HOME = process.env.ATELIER_HOME;
 const map = await import('../lib/project-map.mjs');
+const { readFiles } = map; // moves to lib/git.mjs (TEMPORARY in project-map.mjs)
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof text === 'string' || Buffer.isBuffer(text) ? text : JSON.stringify(text)); };
@@ -323,6 +324,71 @@ test('unnamed subjects stay as first drawn when folders grow, a new folder is ad
   assert.equal(nodesBy(b).ef56, undefined);
   assert.deepEqual(subs(b), [...subs(a), 's-bikes'].sort());
   for (const id of Object.keys(a.places.pc)) if (b.places.pc[id]) assert.deepEqual(b.places.pc[id].slice(0, 2), a.places.pc[id].slice(0, 2), id);
+});
+
+// Papers whose names and contents are the awkward cases for reading many files from git at once: a space, letters that
+// aren't English, an empty file, and (in the second project) no rulings file at all. Dates are fixed so the map comes out
+// the same every time.
+const PAPERS = {
+  'atelier/research/two words.md': '# Two words in a name\n\nThe vans can still find this paper although its name has a space.\n',
+  'docs/research/café tour.md': '# Café tour\r\n\r\nEvery café on the round gets its box before the doors open.\r\n',
+  'docs/research/stops.md': '# Where the vans stop\n\nThe van waits two minutes at each door and then moves on to the next.\n',
+  'research/배달 길.md':'# 배달 길\n\nThe delivery road goes past the school and the old market every day.\n',
+  'research/empty.md': '',
+};
+function awkward(alias) {
+  const had = { ...process.env };
+  process.env.GIT_AUTHOR_DATE = process.env.GIT_COMMITTER_DATE = '2026-03-02T12:00:00Z';
+  try {
+    const repo = project(alias);
+    for (const [f, text] of Object.entries(PAPERS)) put(path.join(repo, f), text);
+    git(repo, '-c', 'core.autocrlf=false', 'add', '-A'); git(repo, 'commit', '-qm', 'papers'); git(repo, 'branch', '-f', 'v2');
+    return repo;
+  } finally {
+    for (const k of ['GIT_AUTHOR_DATE', 'GIT_COMMITTER_DATE']) if (had[k] === undefined) delete process.env[k]; else process.env[k] = had[k];
+  }
+}
+const NOW = Date.parse('2026-03-07T00:00:00Z');
+
+test('the map is the same as when each file was read on its own', () => {
+  awkward('same');
+  assert.equal(map.refreshMapNow('same', { now: NOW }), true, map.mapState('same').problem);
+  const m = map.readMap('same'), n = nodesBy(m);
+  for (const f of Object.keys(PAPERS)) assert.ok(n[`d:${f}`], f);
+  assert.match(n['d:docs/research/café tour.md'].line, /gets its box/);
+  assert.equal(n['d:research/empty.md'].line, '');
+  // Worked out by the code that ran one `git show` per file. A deliberate change to what a map says moves it: then take
+  // the new value.
+  assert.equal(m.v, '9f969c0ec4ece80e');
+});
+
+test('git starts five times for a map, however many files it reads', () => {
+  const trace = path.join(tmp, 'git-trace.jsonl');
+  const starts = (alias) => {
+    fs.rmSync(trace, { force: true });
+    process.env.GIT_TRACE2_EVENT = trace;
+    try { map.refreshMapNow(alias, { force: true, now: NOW }); } finally { delete process.env.GIT_TRACE2_EVENT; }
+    assert.equal(map.mapState(alias).problem, undefined);
+    return fs.readFileSync(trace, 'utf8').split('\n').filter((l) => l.includes('"event":"start"')).length;
+  };
+  // for-each-ref, ls-tree, the papers' first days, every file in one cat-file, the rulings' first days.
+  assert.equal(starts('same'), 5);
+  const repo = awkward('many');
+  for (let i = 0; i < 30; i++) put(path.join(repo, `research/paper ${i}.md`), `# Paper ${i}\n`);
+  git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'many'); git(repo, 'branch', '-f', 'v2');
+  assert.equal(starts('many'), 5);
+  assert.ok(map.readMap('many').nodes.filter((x) => x.kind === 'doc').length > 30);
+});
+
+test('many files are read as git show reads each one, and a missing one is left out', () => {
+  const repo = awkward('files');
+  const asked = [...Object.keys(PAPERS), 'atelier/RULINGS.md', 'research/not there.md', 'research'];
+  const got = readFiles(repo, 'v2', asked);
+  for (const f of [...Object.keys(PAPERS), 'atelier/RULINGS.md']) {
+    assert.equal(got.get(f), spawnSync('git', ['show', `v2:${f}`], { cwd: repo, encoding: 'utf8' }).stdout, f);
+  }
+  assert.equal(got.size, 6, 'no entry for a missing file or a folder');
+  assert.equal(readFiles(path.join(tmp, 'nowhere'), 'v2', ['a']), null);
 });
 
 test('a picture’s shape is read from its own header', () => {
