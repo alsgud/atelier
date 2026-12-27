@@ -36,7 +36,7 @@ const after = (a, f) => { if (a) a.onfinish = f; else f(); };
 /* Who stands where. was: the ids as they stood, null for an empty frame. now: the ids to show, newest first. Whoever is
    still there stays; the others take the free frames, the first ones first. */
 export function seats(was, now, most = FRAMES) {
-  const l = now.slice(0, most), out = Array.from({ length: most }, (_, i) => (l.includes(was[i]) ? was[i] : null)), come = l.filter((id) => !out.includes(id));
+  const out = Array.from({ length: most }, (_, i) => (now.includes(was[i]) ? was[i] : null)), come = now.filter((id) => !out.includes(id));
   return out.map((id) => id ?? come.shift() ?? null);
 }
 export function ago(t, now = Date.now()) {
@@ -141,13 +141,13 @@ export const Area = {
   fill(r, f, first) {
     const by = album(), set = (s, p, line, large) => { s.pic = p?.id || null; picture(s.frame, p, { large, first }); put(s.b, p?.name || ''); put(s.small, line); s.disabled = !p; s.setAttribute('aria-label', p ? `${p.name}. ${line}. See it full screen` : 'No picture yet'); };
     put(r.line, f.a.line || 'Nothing is open here right now'); this.waits(r, f.waiting); r.empty.hidden = !!f.current; set(r.now, f.current, f.current ? `The design now, ${ago(f.current.t) || 'day not known'}` : '', 1);
-    r.workers = seats(r.workers, f.work.map((n) => n.id), r.places); const stuck = f.work.filter((n) => n.state === 'stuck').length; put(r.working.head, f.work.length <= r.places ? 'Being worked on' : `Being worked on: ${f.work.length - stuck}${stuck ? `, stuck: ${stuck}` : ''}`); r.idle.hidden = !!f.work.length;
+    const active = f.work.filter((n) => n.state !== 'stuck'); r.workers = seats(r.workers, (active.length < r.places ? f.work : active).map((n) => n.id), r.places); const stuck = f.work.filter((n) => n.state === 'stuck').length; put(r.working.head, f.work.length <= r.places ? 'Being worked on' : `Being worked on: ${f.work.length - stuck}${stuck ? `, stuck: ${stuck}` : ''}`); r.idle.hidden = !!f.work.length;
     r.work.forEach((s, i) => {
       const n = r.workers[i] && f.work.find((x) => x.id === r.workers[i]), o = n && V.P.by[n.id], p = o && look(o).find((x) => x.n.sub === r.id); s.hidden = !n && !f.work.length && i === 0; s.classList.toggle('pm-ar-free', !n); s.disabled = !n; s.task = n?.id || null; if (!n) return;
       const stuck = n.state === 'stuck', from = (n.life || []).find(([, k]) => k === 'working')?.[0]; s.classList.toggle('pm-ar-lit', !stuck); picture(s.frame, p ? by.get(p.id) || p.n : null, { first }); s.frame.classList.toggle('pm-ar-dark', !p); put(s.b, n.name); put(s.small, `${role({ n })}. ${stuck ? 'Stuck' : n.state === 'review' ? 'Being checked' : from ? `Started ${ago(from)}` : 'Working on it'}`); s.setAttribute('aria-label', `${n.name}. ${s.small.textContent}`);
     });
     const [a, b, c] = $$('p', r.idle); put(a, 'Nobody is here right now.'); put(b, f.done ? `Last finished ${ago(f.done.t)}: ${f.done.name}` : ''); put(c, f.next[0] ? `Next: ${f.next[0].name}${f.next.length > 1 ? `, and ${f.next.length - 1} more` : ''}` : '');
-    r.words = seats(r.words, f.said.map((n) => n.id), r.said.length);
+    r.words = seats(r.words, f.said.slice(0, r.said.length).map((n) => n.id), r.said.length);
     r.said.forEach((e, i) => { const n = f.said.find((x) => x.id === r.words[i]), [q, t] = e.children; e.word = n?.id; e.classList.toggle('pm-ar-free', !n); if (!n) return; const own = n.said || n.kind === 'said'; q.className = own ? 'pm-hand' : 'pm-ar-print'; put(q, own ? `“${clip(n.words, 220)}”` : clip(n.plain || n.name, 220)); put(t, upper(n.t ? day(n.t, Date.now()) : 'day not known')); });
     r.seat = seats(r.seat, f.pics); remember(r.id, r.seat); const last = r.seat.findLastIndex(Boolean); r.around.hidden = last < 0 && !f.older.length; r.frames.forEach((s, i) => { const p = by.get(r.seat[i]) || null; s.hidden = i > last; s.classList.toggle('pm-ar-free', !p); set(s, p, p ? ago(p.t) : ''); });
     r.fold.hidden = !f.older.length; if (f.older.length) { put(r.fold.children[1], `${f.older.length} older`); r.fold.setAttribute('aria-label', `See ${f.older.length} older ${f.older.length > 1 ? 'pictures' : 'picture'}`); $$('.pm-frame', r.fold).forEach((e, i) => { e.hidden = !f.older[i]; picture(e, by.get(f.older[i]) || null, { first }); }); }
