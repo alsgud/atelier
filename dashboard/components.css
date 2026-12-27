@@ -299,17 +299,17 @@ p.dock-msg { margin: 0; }
 /* A note is typed on something that would run a command or start plans (C-68): Not yet weighs the same as Approve. */
 .dock.is-starting:has(#note:not(:placeholder-shown)) .btn-primary:not(:disabled) { background: var(--surface); color: var(--text); border-color: var(--border-strong); box-shadow: var(--shadow-1); }
 .dock.is-starting:has(#note:not(:placeholder-shown)) .btn-primary:not(:disabled):hover { background: var(--surface-hover); }
-/* ...and Approve then asks here. The dock sticks to the foot of the screen, so a long note or command is kept short
-   enough for both choices to stay on it; the whole command is also in the item above. */
+/* ...and Approve then asks here. The dock sticks to the foot of the screen, so on the phone a long note or list of plans is
+   kept short enough for both choices to stay on it, as commands are (project.css). On a PC nothing scrolls by itself. */
 .focus .dock-ask { padding: var(--space-3); }
 .dock-ask .dock-face { padding: 0; }
 .dock-ask-t { margin: 0; font-weight: var(--weight-semibold); }
 .dock-ask-t:focus { outline: none; }
-.dock-ask-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); max-height: 15vh; overflow-y: auto; }
-.dock-ask .m-cmd { max-height: 25vh; overflow-y: auto; }
-.dock-ask .m-run { min-width: 0; }
+.dock-ask-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+@media (max-width: 767px) { .dock-ask-note { max-height: 15vh; overflow-y: auto; } .dock-ask .m-cmd, .dock-ask-plans { max-height: 25vh; overflow-y: auto; } }
+.dock-ask .m-run, .dock-ask .m-you { min-width: 0; max-width: none; }
 .dock-ask .m-run .section-label { overflow-wrap: anywhere; }
-.dock-ask-plans { margin: 0; padding: 0 var(--space-1) 0 var(--space-5); display: grid; gap: var(--space-1); max-height: 25vh; overflow-y: auto; }
+.dock-ask-plans { margin: 0; padding: 0 var(--space-1) 0 var(--space-5); display: grid; gap: var(--space-1); }
 .dock-ask .dock-row .btn-secondary { flex: 1 1 0; }
 
 /* ── Toast ────────────────────────────────────────────────────────── */
