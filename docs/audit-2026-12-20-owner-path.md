@@ -73,3 +73,26 @@ On one Windows account, **any agent with a shell can act as the owner today**. `
 **Phone flow**
 - [ ] The stale-link fix (4), version checks (5), per-device sessions (12), HTTPS via `tailscale serve`, and passkey-signed owner actions (1–2).
 - [ ] Tests for `assertOwner`, `/api/action` auth and the header check, and the stale-link behaviour.
+
+## Where it stands (2026-12-27)
+
+Judged from the code and tests on this date. The findings above are unchanged. "Closed by the agents' account" means that only running agents under their own Windows account (`docs/agent-account.md`) closes it: it protects nothing until the owner has switched that on.
+
+1. **Closed by the agents' account.** Sessions are now random and per device, the key is not printed at startup, `atelier open` shows it only in a real terminal, and risky decisions take Face ID once a passkey is added. The key is still a plain file that any program running as the owner can read and sign in with, and it is never changed. A sign-in without Face ID still covers the everyday decisions (for example checklist rounds and lines, screen requests, rulings, budgets).
+2. **Closed by the agents' account.** `assertOwner` still trusts a terminal and environment variables (it does refuse the agent account), the state files can still be written by the same user, and no reader checks signed owner records. The watch says "OWNER DECIDED" only for events recorded as the owner's, which a forged line can also claim.
+3. **Fixed.** Reopening a gate, the hidden tests, and changes to setup, test, run settings and roles wait for the owner; CLI answers carry the caller's role. Not in the original list: `atelier ruling <project> add` still has no owner check.
+4. **Fixed.** An unknown or decided link shows the notice with no buttons, and stays there through refreshes.
+5. **Left in part.** Gates, commands and most Inbox decisions are refused without the version the owner saw. Answers, plan approval, charter approval, findings, the dials and the Face ID window are checked only when a version is sent, because some of the screens that send them have none to send.
+6. **Fixed.** The connector marks agent-written text as untrusted, a task's role and pull request included.
+7. **Left.** There are still no phone notifications: a new feature, for the owner to choose.
+8. **Left in part.** Events carry their version, project, actor and key, with an offset cursor and rotation. Types are still loose ("answered" and "ask-answered"), some meaning is still read from the message text, and full-history reads still read every file. Nothing depends on the rest.
+9. **Fixed.** One queue (`lib/inbox.mjs`) serves the dashboard, the digest and the connector, with a test that they agree.
+10. **Fixed.** "Decided today" counts the owner's decisions, now including the lead model, agents at once, the Face ID window and the agent account.
+11. **Fixed except one label.** Project cost is one meter (`budget.total`), the lead's share counts audits and unfinished tasks, and the journal says its totals are task runs. A checklist round's "so far" on the project page is its tasks only and does not yet say so; that label lands with task bn4u.
+12. **Fixed.** Sessions are per device, expire and can be ended, and file links expire within a day. Links are signed per task or project rather than per file (left: nothing depends on it), and ending a device does not cancel links it already holds.
+13. **Left.** Links still open in Safari, which signs in separately: a new feature, for the owner to choose. A pairing code and Face ID sign-in make the second sign-in quicker.
+14. **Left in part.** Every write this finding names now goes to a temporary file first. Other modules still write some shared files directly, among them the hidden-test store (`lib/owner.mjs`), the model limits, pass cache, Claude app state and lead restart logs, and several small marker files in `bin/atelier.mjs`. A process stopped mid-write can still leave a `.tmp` file behind.
+15. **Fixed.** An id that could be a path is refused before it reaches the file system, and reading a task creates no folder.
+16. **Fixed.** `asOwner` refuses an action that returns a promise, with a test.
+17. **Fixed.** A checkout branch that is simply ahead is pushed, in projects where Atelier merges by itself.
+18. **Fixed.** Cancelling a task commits what is left in its folder; if that fails, the folder is kept and an event says so.

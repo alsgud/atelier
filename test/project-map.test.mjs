@@ -159,6 +159,58 @@ test('untrusted text stays plain text; keys, addresses and folders are taken out
   assert.equal(map.scrub('it is in D:\\stuff now. Make the call answer in one second and show pictures w/ sound'), 'it is in a folder on your PC now. Make the call answer in one second and show pictures w/ sound');
 });
 
+// Every secret here is made up.
+const SLASHED = 'wQ7rTzK9mXb2/Lp4NvC8sHd1+YfG6jUe3AoRi5Bk';
+
+test('a key with slashes and a password said in a sentence are hidden', () => {
+  for (const key of [SLASHED, 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', `${SLASHED.slice(0, 38)}==`]) {
+    assert.equal(map.scrub(`the key ${key} is for vans`), 'the key (a key, hidden) is for vans', key);
+  }
+  assert.equal(map.scrub('my password is hunter2, so log in'), 'my password is (hidden), so log in');
+  assert.equal(map.scrub('The Wi-Fi password for the shop is "Tr0ub4dor&3".'), 'The Wi-Fi password for the shop is "(hidden)".');
+  assert.equal(map.scrub('the pin was 4821.'), 'the pin was (hidden).');
+  assert.equal(map.scrub('his secret’s now p@ssword!'), 'his secret’s now (hidden)');
+  assert.equal(map.scrub('pin: 4821 and token=abc123def'), 'pin: (hidden) and token=(hidden)');
+  assert.equal(map.scrub('password: swordfish'), 'password: (hidden)');
+});
+
+test('a colon or an extra word before the password doesn’t let it through', () => {
+  for (const lead of [
+    'my password is: ', 'my password is : ', 'my password is:', 'the password was = ', 'my password is - ', 'my password is just ',
+    'the password is currently ', 'the password is now set to: ', 'I changed the password to ', 'the password for my home wifi network is ',
+  ]) assert.equal(map.scrub(`${lead}hunter2`), `${lead}(hidden)`, lead);
+  assert.equal(map.scrub('the pin is: 4821'), 'the pin is: (hidden)');
+  assert.equal(map.scrub('the password: is hunter2'), 'the password: is (hidden)');
+  for (const plain of ['the password is: wrong', 'the password is just wrong', 'the pin is: 4 digits', 'the password is set to expire', 'I changed the password to something longer']) {
+    assert.equal(map.scrub(plain), plain);
+  }
+});
+
+test('ordinary words about passwords, tokens and paths stay readable', () => {
+  for (const plain of [
+    'token: keep and pin: 4 digits', 'the password is wrong', 'my pin is 4 digits long', 'the password is 8-character at least',
+    'the token is base64 encoded', 'the secret is in the sauce', 'pin: the card to the board',
+    'see src/components/V2/UserProfileCard3/index for it', 'docs/Phase2/DesignReviewNotes/FinalDraft',
+  ]) assert.equal(map.scrub(plain), plain);
+  for (const path of ['D:\\stuff', 'C:\\Users\\Ann Smith\\shop', 'C:/Users/Ann Smith/shop', '~/notes']) {
+    assert.equal(map.scrub(`it is in ${path} now and/or later, w/ sound`), 'it is in a folder on your PC now and/or later, w/ sound', path);
+  }
+});
+
+test('those secrets don’t reach the stored map', () => {
+  project('pasted');
+  put(path.join(HOME, 'projects', 'pasted', 'chat.jsonl'), [
+    { id: 't1', at: '2026-03-06T00:00:00Z', from: 'owner', text: 'For the vans my password is hunter2, keep it safe.', files: [], about: { id: 'C-2' } },
+    { id: 't2', at: '2026-03-06T01:00:00Z', from: 'owner', text: `The vans upload with ${SLASHED} every night.`, files: [], about: { id: 'C-2' } },
+    { id: 't3', at: '2026-03-06T02:00:00Z', from: 'owner', text: 'Depot side: my password is: hunter3, do not lose it.', files: [], about: { id: 'C-2' } },
+  ].map((m) => JSON.stringify(m)).join('\n') + '\n');
+  card('pasted', 'pw12', { title: 'Vans password is hunter2' });
+  assert.equal(map.refreshMapNow('pasted'), true, map.mapState('pasted').problem);
+  const stored = read('pasted', 'map.json');
+  assert.ok(stored.includes('keep it safe') && stored.includes('every night') && stored.includes('do not lose it'));
+  assert.ok(!stored.includes('hunter2') && !stored.includes('hunter3') && !stored.includes(SLASHED.slice(0, 12)) && !stored.includes(SLASHED.slice(-12)));
+});
+
 test('an edited card is noticed, and a worker that dies says so rather than building for ever', async () => {
   project('edit'); card('edit', 'gh78', {}, 'Plain.');
   assert.equal(map.refreshMapNow('edit'), true);
