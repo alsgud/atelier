@@ -776,6 +776,7 @@ const Talk = (() => {
     fill(el('tkMenu'), menu ? `<div class="tk-list">${rows()}</div>` : '');
     fill(el('tkSide'), isFull ? `<h2>Leads</h2><div class="tk-list" style="padding:0">${rows()}</div>` : '');
     el('tk').setAttribute('aria-label', `Talk with the ${c.alias} lead`);
+    glow();
   }
 
   function drawFoot() {
@@ -1097,6 +1098,7 @@ const Talk = (() => {
       labelled(row, n);
       mark(name, n);
     });
+    glow();
   }
 
   // ---------- the marks for an unread message ----------
@@ -1144,56 +1146,45 @@ const Talk = (() => {
     dress();
     titled(n);
     arrivals();
-    ring();
     if (mode !== 'closed') drawHead();
+    glow();
   }
 
-  // ---------- three rings for something new ----------
-  // Only what arrived: this device keeps the newest message it rang for and the items that are red now, so a reload or
-  // another screen rings nothing. An item that clears is forgotten, because the same key comes back (today's budget, a
-  // gate asked for again); an undone decision never leaves the queue. A hidden tab keeps nothing, so it rings when you
-  // come back.
-  const RUNG = 'atelier-marks-rung', RED = ' red'; // no project can be named with a space
-  const rings = new Map(); // project (or RED) → when its rings started
-  let rung = ''; // the same as stored, for a browser that blocks storage: every screen switch would ring again
+  // ---------- the light behind a mark that waits (R-32) ----------
+  // talk.css draws it, for as long as the mark is there. The pages and bars are drawn again on every screen and refresh,
+  // so each new mark is told how far into the breath it is: by the clock, the same for all of them and after a reload.
+  const GLOWS = '.tk-bub, .nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n';
+  function glow() {
+    const breath = ms('--dur-pulse'), at = breath ? `${-(Date.now() % breath)}ms` : ''; // 0 with reduced motion: a steady light
+    document.querySelectorAll(GLOWS).forEach(m => {
+      const len = String(m.textContent.length); // its width in whole pixels (talk.css)
+      if (m.dataset.len !== len) m.dataset.len = len;
+      // Kept on the mark too: fill() drops a style it did not write, and a second answer would make it jump.
+      m._glow ||= at;
+      if (m._glow && m.style.getPropertyValue('--glow-at') !== m._glow) m.style.setProperty('--glow-at', m._glow);
+    });
+  }
+  // Says a new message to a screen reader, once: this device keeps the newest one it spoke of, so a reload or another
+  // screen says nothing. A hidden tab keeps nothing, so it speaks when you come back.
+  const TOLD = 'atelier-marks-rung';
+  let told = ''; // the same as stored, for a browser that blocks storage: every screen switch would say it again
   function arrivals() {
     if (!state?.queue || document.hidden) return;
     let kept = {};
-    try { kept = JSON.parse(store.get(RUNG) || rung) || {}; } catch { /* nothing kept */ }
-    const newest = { ...kept.msg }, known = new Set(kept.red), at = Date.now();
+    try { kept = JSON.parse(store.get(TOLD) || told) || {}; } catch { /* nothing kept */ }
+    const newest = { ...kept.msg };
     let message = false;
     for (const { alias } of leads()) {
       const id = num(state.chatNewest?.[alias]);
       if (id <= (newest[alias] || 0)) continue;
       newest[alias] = id;
-      if (unread(alias)) { rings.set(alias, at); message = true; }
+      if (unread(alias)) message = true;
     }
-    const red = state.queue.filter(q => q.needs).map(q => q.key);
-    if (red.some(k => !known.has(k))) rings.set(RED, at);
-    rung = JSON.stringify({ msg: newest, red });
-    store.set(RUNG, rung);
+    told = JSON.stringify({ msg: newest });
+    store.set(TOLD, told);
     const live = el('msgLive');
     if (live && message) live.textContent = `${unreadWords(total())} from your leads`;
     else if (live && !total()) live.textContent = '';
-  }
-  // app.js draws the bars again on every screen, so a ring under way carries on from where it was, never from the start.
-  function ring() {
-    const v = String(getComputedStyle(root()).getPropertyValue('--dur-pulse')).trim();
-    const all = 3 * (v ? parseFloat(v) * (v.endsWith('ms') ? 1 : 1000) : 2400), now = Date.now(); // 0 with reduced motion
-    const on = (node, from) => {
-      const left = from + all - now;
-      if (!node || !(left > 0) || node.classList.contains('is-ringing')) return;
-      node.style.setProperty('--ring-at', `${from - now}ms`);
-      node.classList.add('is-ringing');
-      setTimeout(() => node.classList.remove('is-ringing'), left);
-    };
-    for (const { alias } of leads()) for (const bar of ['side', 'rail']) on(el(bar)?.querySelector(`a[href="#/p/${alias}/overview"]`)?.querySelector('.tk-bub'), rings.get(alias));
-    on(el('tabs')?.querySelector('.tk-tab')?.querySelector('.tk-bub'), Math.max(0, ...[...rings].filter(([k]) => k !== RED).map(([, t]) => t)));
-    // Through the count, not the first link to the Inbox: on the side bar and the rail that is the logo.
-    for (const [bar, count] of [['side', '.count.is-needs'], ['rail', '.rc.is-needs'], ['tabs', '.badge-n']]) {
-      const node = el(bar)?.querySelector(`a[href="#/inbox"] ${count}`);
-      if (!node?.classList.contains('is-quiet')) on(node, rings.get(RED));
-    }
   }
 
   // ---------- hands ----------

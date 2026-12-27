@@ -165,7 +165,7 @@ textarea.input { min-height: 64px; display: block; }
 .tabbar a { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: var(--size-control-lg); color: var(--text-3); font-size: 11px; line-height: 14px; font-weight: var(--weight-medium); position: relative; }
 .tabbar a .icon { width: 22px; height: 22px; }
 .tabbar a[aria-current="page"] { color: var(--text); }
-.tabbar a .badge-n { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-full); background: var(--needs); color: var(--text-on-needs); font-size: 10px; line-height: 16px; font-weight: var(--weight-semibold); text-align: center; }
+.tabbar a .badge-n { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-full); background: var(--needs); color: var(--text-on-needs); font-size: 11px; line-height: 16px; font-weight: var(--weight-semibold); text-align: center; }
 .tabbar a .badge-n.is-quiet { background: var(--text-2); color: var(--surface); }
 
 /* ── Queue (the quiet side column) ────────────────────────────────── */
