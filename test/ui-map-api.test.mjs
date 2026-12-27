@@ -117,6 +117,21 @@ test('a change that comes while a refresh is under way is told too', async () =>
   } finally { on = false; await looking; fs.rmSync(path.join(HOME, 'board', 'mid1.md')); }
 });
 
+// The same while a map is made that this dashboard has not looked at yet: its first look used to trust that map's word that
+// nothing had changed since. A long board (another project's cards) makes the last moment of a refresh long enough to hit.
+test('a change that comes while the first map is being finished is told too', async () => {
+  const a = 'voice-assistant', file = path.join(HOME, 'projects', a, 'map', 'map.json'), state = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')).nodes.find(n => n.id === 'mid2')?.state; } catch { return undefined; } };
+  assert.ok(!fs.existsSync(file), 'nobody has opened this one yet');
+  const other = Array.from({ length: 900 }, (_, i) => `a${String(i).padStart(4, '0')}`), mid = status => card('mid2', { project: a, files: 'shop/**', status }); for (const id of other) card(id, { project: 'elsewhere', status: 'done' });
+  let on = true, looking; mid('running');
+  try {
+    let made = false; const first = map.refreshMap(a).then(() => { made = true; }); while (state() !== 'working' && !made) await sleep(2);
+    mid('done'); await first; for (const id of other) fs.rmSync(path.join(HOME, 'board', `${id}.md`)); other.length = 0;
+    looking = (async () => { while (on) { await S.map('', a); await sleep(500); } })(); // now the tab is opened
+    await until(() => state() === 'done', 'the finish to be told', 25_000);
+  } finally { on = false; await looking; for (const id of [...other, 'mid2']) fs.rmSync(path.join(HOME, 'board', `${id}.md`), { force: true }); }
+});
+
 test('the ready names go in once, and never over names that are there', () => {
   const name = a => JSON.parse(fs.readFileSync(path.join(HOME, 'projects', a, 'map', 'names.json'), 'utf8')).subjects[0].name;
   assert.equal(name('voice-assistant'), 'Seeded voice'); assert.equal(name('tuesday-opt-visual'), 'Corrected by hand');
