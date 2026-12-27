@@ -278,3 +278,19 @@ test('the mic never un-sticks the task page’s answer box', () => {
   }
   assert.equal(won.position, 'sticky', `${won.f}: ${won.s} wins`);
 });
+
+// ---------- the question has no scroll of its own ----------
+test('the question shows the whole note and every plan, with no scroll inside it', () => {
+  // On a phone the note and the plans once sat in small scrolling boxes: "Start the 10 plans anyway?" listed nine.
+  // Only the command keeps the scroll it has everywhere (.m-cmd in project.css).
+  let seen = 0;
+  for (const [, f] of read('index.html').matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) {
+    const css = read(f).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/\.dock-ask|\.m-you\b/.test(selectors)) continue;
+      seen++;
+      assert.doesNotMatch(body, /(?:^|[;\s])(?:max-height|max-block-size|height|overflow(?:-y)?|-webkit-line-clamp)\s*:/, `${f}: ${selectors.trim()}`);
+    }
+  }
+  assert.ok(seen > 5, 'the question’s rules were found');
+});
