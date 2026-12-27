@@ -50,6 +50,15 @@ A note, stored by `lib/picture-notes.mjs` in `~/.atelier/projects/<alias>/pictur
 - Functions: `list(alias)`, `add(alias, {...})` (the signed-in owner only), `working(alias, id, task)`, `changed(alias, id, { file, text })` (lead), `again(alias, id, text)` and `close(alias, id)` (owner only, version checked as other decisions are).
 - HTTP, wired by piece 4: `GET /api/picture-notes/<alias>`; actions `picture-note`, `picture-note-again`, `picture-note-close` on `/api/action`. Its pictures are served by signed address, and only files the note itself names.
 
+Added by piece 2 as built (jtvf, 28 Dec; exact functions in C:/Users/oiyew/.atelier/runs/jtvf/PROGRESS.md):
+- `pictureSeen(alias, pictureId)` gives a string (or null) for the picture as it is now. The page takes it **when the picture is put on screen** and sends it as `seen` with `picture-note`. Without the current value `add` refuses (409, code `changed`), so a retaken picture can't get a note meant for the old one.
+- `picture` is a map node id listed in that area, never a path.
+- A note's `version` is a string. `again` and `close` need it: wrong or missing is 409 `changed`, a closed or unknown note is `gone`.
+- `add`, `again` and `close` are synchronous and are called inside `owner.asOwner`. `close` also works before anything changed (the owner takes a note back). Closed is final.
+- `before` and `after` are file names; only `noteFile(alias, id, 'before'|'after'|'closeUp')` turns them into a path, and only those may be served.
+- `working` and `changed` don't check who calls. The commands in piece 5 must: only this project's lead (`chat.isLead`).
+- A note and an "again" reach the lead as the event `owner-note`; closing writes `picture-note-closed`, a new event that needs its plain sentence in Activity (piece 4).
+
 If a piece has to differ, it writes the difference here first, in the same commit.
 
 ## Piece 1: areas data (backend)
@@ -81,10 +90,15 @@ Files: `dashboard/map/**`, `dashboard/app.js`, `lib/dashboard.mjs`, `test/ui-pic
 - Before and after side by side, cropped to the same spot; hold a button to flip them in one place. "Not yet" with words sends it again; "Close" ends it.
 - The note's state shows on the picture and in its area. A changed note waits for the owner: red words, and nothing else red.
 - The keyboard on a phone must not cover the box being written in.
+- Send `seen` with every new note and the note's `version` with again and close. When the server says the picture changed, show the new one in plain words and keep what was written.
+- Activity says `picture-note-closed` in a plain sentence.
 - `mapSources()` in `lib/dashboard.mjs` also lists `map/areas.json`, so a line or current picture the lead sets shows at once instead of after about a minute. With a test.
 
 ## Piece 5: what the lead does (backend, after 1, 2 and the no-dates task)
-Files: `bin/atelier.mjs`, `lib/ingest.mjs`, `roles/lead.md`, `test/area-commands.test.mjs`, `test/ingest.test.mjs`.
+Files: `bin/atelier.mjs`, `lib/ingest.mjs`, `lib/view.mjs`, `roles/lead.md`, `test/area-commands.test.mjs`, `test/ingest.test.mjs`.
+- `lib/view.mjs`: a lead under the agents' own Windows account can read its project's notes and their kept pictures, copied into the read-only view the way `publishChat` copies the conversation. Only that project's notes, and removed from the view when gone. Test it in `test/area-commands.test.mjs`.
 - Commands to set an area's line and its current picture, to list notes, mark one as being worked on for a task, and send back the changed picture. They work for a lead running under the agents' own Windows account too (`lib/ingest.mjs`).
 - `roles/lead.md`: a few lines, no more. When a note arrives: hand it to the right specialist with the picture, the close-up and the owner's words; send back the changed picture; a point that will last goes in TASTE.md.
+- Check that `changed` accepts a picture from a task's worktree when the agents run under their own account: `ownPicture` in `lib/picture-notes.mjs` may refuse those folders. If that file has to change, ask the lead first.
+- Facts only the lead needs go inside the `(details: ...)` tail of an event: the dashboard cuts it for the owner.
 - Commands an agent may never have: adding a note as the owner, "again", close.
