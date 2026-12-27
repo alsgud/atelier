@@ -19,6 +19,7 @@
 //   map.update(answer)            a later answer, whole: new states, words and things come in where they belong and
 //                  nothing else moves. { offline: true } or { offline: false } changes only the notice. While it is
 //                  up the map asks by itself, as after a failed ask, so what the notice promises is true.
+//   One subject, stood in, is area.js. It keeps its place in the address by itself (#/p/<project>/map/<subject>).
 //   map.unmount()  when the tab is left: every listener, timer and picture goes.
 //
 // ── Two views, one map ──
@@ -35,6 +36,7 @@ import { Full, team, moved, spread, wipe, fade as fadeFull, day26 } from './full
 import { Simple, Room, fade as fadeSimple } from './simple.js';
 import { Story } from './story.js';
 import { open, close, enlarge, lists, openList, shutList } from './sheet.js';
+import { Area } from './area.js';
 
 const REMEMBER = 'atelier.map.view', full = () => V.view === 'full', asking = () => !!(V.query || V.group);
 
@@ -44,11 +46,12 @@ export function mount(element, opts = {}) {
   Object.assign(V, {
     root, opts, off, m: null, P: null, views: {}, view: remembered(), images: new Map(), cam: { x: 0, y: 0, k: 1 }, w: 0, h: 0, dpr: 1, phone: false, near: 9, col: {}, lines: [], lineIn: 0, focus: null, trail: null, hover: null, sel: null, pick: null,
     query: '', hits: [], group: null, kept: null, held: null, tween: null, glide: null, fingers: new Map(), moving: false, zooming: false, touch: matchMedia('(pointer: coarse)').matches, opened: null, path: [], peek: null, pops: [], marks: new Map(), stands: {}, time: 0, offline: false, failed: false, misses: 0, ask: null, asked: false, frame, dt: 16, last: 0, settled: false, spreadKey: '',
+    area: null, album: null, backing: false, wants: null, minute: 0, deaf: 0, closer: null,
   });
   Room.reset(); Story.now = Story.at = null; page(root); element.append(root); colours(); size(); listen(off.signal); state(); refresh();
 }
 export function unmount() {
-  if (!V.root) return; V.off.abort(); V.watch?.disconnect(); V.themes?.disconnect(); cancelAnimationFrame(V.raf); for (const t of ['peekTimer', 'askTimer', 'popTimer', 'spare', 'sharp', 'again', 'slow', 'tick']) clearTimeout(V[t]); clearInterval(V.tick);
+  if (!V.root) return; V.off.abort(); V.watch?.disconnect(); V.themes?.disconnect(); cancelAnimationFrame(V.raf); for (const t of ['peekTimer', 'askTimer', 'popTimer', 'spare', 'sharp', 'again', 'slow', 'tick', 'minute']) clearTimeout(V[t]); clearInterval(V.tick);
   for (const i of V.images?.values() || []) i.onload = i.onerror = null; V.root.remove(); for (const k of Object.keys(V)) delete V[k];
 }
 function remembered() { try { return localStorage.getItem(REMEMBER) === 'simple' ? 'simple' : 'full'; } catch { return 'full'; } }
@@ -73,12 +76,12 @@ export function update(m) {
   if (!V.root || !m) return; if (!m.nodes && !m.same) { if (m.offline && !V.offline) lost(); else if (m.offline === false && V.offline) { V.offline = false; V.misses = 0; state(); status(); refresh(); } return; }
   if (m.same && !V.m) return; reached(); if (m.same) return status(); V.ask = null; clearTimeout(V.slow); if (m.building && !m.nodes.length) V.again = setTimeout(refresh, 3000);
   if (!m.nodes.some((n) => n.main)) { V.empty = m; if (V.m) V.m = { ...V.m, problem: m.problem }; state(); return status(); }
-  V.empty = null; const first = !V.m; V.m = m; if (first) { state(); begin(V.view); if (V.pressed && (!document.activeElement || document.activeElement === document.body)) V.ui.box.focus({ preventScroll: true }); V.pressed = false; return; }
+  V.empty = null; const first = !V.m; V.m = m; if (first) { state(); begin(V.view); Area.sync(); if (V.pressed && (!document.activeElement || document.activeElement === document.body)) V.ui.box.focus({ preventScroll: true }); V.pressed = false; return; }
   for (const P of Object.values(V.views)) merge(P, m); const { P } = V, here = (o) => o && P.by[o.id] === o;
   V.hits = V.hits.filter(here); for (const k of ['hover', 'sel', 'pick']) if (V[k] && !here(V[k])) V[k] = null; if (P.view === 'simple' && !V.pick && Story.now?.of?.main && !here(Story.now.of)) Story.hide(); if (V.peek && !here(V.peek.o)) unpeek(); for (const p of V.pops) if (!here(p.o)) p.e.remove(); V.pops = V.pops.filter((p) => here(p.o));
   if (full()) { Full.setup(P); team(); Full.spare(); } else Room.arrive(P.fresh);
   Story.renew(); light(); if (!V.ui.list.hidden) { const y = V.ui.list.scrollTop, f = document.activeElement?.dataset.id; lists(); V.ui.list.scrollTop = y; if (f) $$('.pm-to', V.ui.list).find((b) => b.dataset.id === f)?.focus({ preventScroll: true }); }
-  status(); label(); need();
+  Area.update(); status(); label(); need();
 }
 
 function begin(view) {
@@ -128,7 +131,7 @@ function state(as) {
 }
 /* Who is stuck, at work, just finished: each one lights its things. When the map may be old, it says that instead. */
 function status() {
-  const s = V.ui.status, { P } = V; if (!P || !V.m) { s.hidden = true; return; } s.hidden = false; const held = s.contains(document.activeElement) && document.activeElement.dataset.key; s.textContent = '';
+  Area.note(); const s = V.ui.status, { P } = V; if (!P || !V.m) { s.hidden = true; return; } s.hidden = false; const held = s.contains(document.activeElement) && document.activeElement.dataset.key; s.textContent = '';
   const b = (cls, icon, text, name, f, key) => { const x = el('button', 'btn', el('span', `sign ${cls}`, icon), text); x.type = 'button'; if (name) x.setAttribute('aria-label', name); if (key) { x.dataset.key = key; x.setAttribute('aria-pressed', V.group?.key === key); } x.onclick = f; s.append(x); return x; };
   const old = V.offline ? ['Offline', `You are offline. This is the map as it was at ${new Date(V.m.at || V.m.now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. It catches up by itself when the connection is back.`] : V.m.problem ? [V.phone ? 'Old' : 'Not up to date', V.m.problem] : null; if (!old) V.ui.why.hidden = true; else { V.ui.why.textContent = old[1]; const x = b('o', svg(ICON.off), old[0], null, () => { V.ui.why.hidden = !V.ui.why.hidden; x.setAttribute('aria-expanded', !V.ui.why.hidden); }); x.setAttribute('aria-expanded', !V.ui.why.hidden); }
   if (!V.offline) for (const [c, f, text, long] of [['s', (o) => o.state === 'stuck', 'stuck', 'Stuck'], ['w', (o) => ['working', 'review'].includes(o.state), 'working', 'Working now'], ['d', isFresh, 'finished today', 'Finished in the last day']]) {
@@ -251,6 +254,7 @@ export function leave() {
 export function settle() { if (!full() || !V.hits.length || Story.now || V.opened) return; clearTimeout(V.popTimer); V.popTimer = setTimeout(() => { if (V.root && V.hits.length && asking() && !Story.now && !V.opened) spread(); }, V.tween ? 640 : 0); }
 /* From the list or the opened thing back to the map. came: with its own story, not its subject's. */
 export function show(o, came) {
+  Area.out(1);
   if (full()) { V.held ||= here(); const k = Math.max(clamp(V.cam.k, 0.42, 1.6), limits()[0]); if (Story.now) Story.hide(); const [t, r, b, l] = pad(true); fly({ k, x: o.x + (r - l) / 2 / k, y: o.y + (b - t) / 2 / k }); return choose(o); }
   const s = V.P.by[o.sub]; if (V.pick !== s) pick(s, o); else if (!o.main) Story.go(o); if (came) { Story.show(Story.thing(o), 1); light(); }
 }
@@ -311,7 +315,9 @@ export function moment(i) {
 const under = (x, y) => (V.P ? (full() ? Full.under(...toMap(x, y), (V.touch ? 20 : 9) / V.cam.k) : Simple.under(x, y)) : null);
 function listen(signal) {
   const { root, ui } = V, { box } = ui, F = V.fingers, on = (e, t, f, o = {}) => e.addEventListener(t, f, { signal, ...o }), at = (e) => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }; let grip = null, trace = [];
-  on(box, 'pointerdown', (e) => { if (e.button) return; V.touch = e.pointerType !== 'mouse'; try { box.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ } const p = at(e); F.set(e.pointerId, p); V.tween = V.glide = null; trace = [[e.timeStamp, ...p]]; grip = { x: p[0], y: p[1], moved: F.size > 1 }; if (document.activeElement === ui.q) ui.q.blur(); });
+  /* One movement closer, with two fingers or the wheel: how much, and how the view was before it (Area.into). */
+  const before = () => ({ cam: { ...V.cam }, held: V.held }), apart = () => { const [a, b] = [...F.values()]; return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])); };
+  on(box, 'pointerdown', (e) => { if (e.button) return; V.touch = e.pointerType !== 'mouse'; try { box.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ } const p = at(e); F.set(e.pointerId, p); V.tween = V.glide = null; if (F.size === 2) V.closer = { from: before(), wide: apart() }; trace = [[e.timeStamp, ...p]]; grip = { x: p[0], y: p[1], moved: F.size > 1 }; if (document.activeElement === ui.q) ui.q.blur(); });
   on(box, 'pointermove', (e) => {
     if (e.pointerType === 'mouse') V.touch = false; const f = F.get(e.pointerId), to = at(e); if (!f) { if (e.pointerType === 'mouse' && !V.tween) point(under(...to)); return; }
     if (F.size === 1) { if (!grip.moved && Math.hypot(to[0] - grip.x, to[1] - grip.y) < (V.touch ? 9 : 4)) return; if (!grip.moved) { grip.moved = V.moving = true; box.classList.add('pm-drag'); if (!V.touch) point(null, 1); } V.cam.x -= (to[0] - f[0]) / V.cam.k; V.cam.y -= (to[1] - f[1]) / V.cam.k; trace.push([e.timeStamp, ...to]); F.set(e.pointerId, to); }
@@ -319,14 +325,18 @@ function listen(signal) {
     byHand(); moved(); if (V.peek) peekAt(); need();
   });
   const lift = (e) => {
+    if (F.size === 2 && F.has(e.pointerId) && V.closer?.wide) { const { from, wide } = V.closer, [a, b] = [...F.values()], by = apart() / wide; V.closer = null; if (e.type !== 'pointercancel' && Area.into(by, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, from)) { F.clear(); V.moving = false; box.classList.remove('pm-drag'); return; } }
     if (!F.delete(e.pointerId)) return; need(); if (F.size) { grip.moved = true; return; } V.moving = false; box.classList.remove('pm-drag');
     if (grip.moved) { const a = trace.find((t) => e.timeStamp - t[0] < 90), b = trace.at(-1); if (a && b && b[0] > a[0] && !calm() && e.timeStamp - b[0] < 60) { V.glide = { x: (b[1] - a[1]) / (b[0] - a[0]), y: (b[2] - a[2]) / (b[0] - a[0]) }; need(); } return; }
     if (e.type !== 'pointercancel' && V.P) tapped(under(...at(e)));
   };
   on(box, 'pointerup', lift); on(box, 'pointercancel', lift); on(box, 'pointerleave', (e) => { if (e.pointerType === 'mouse' && !F.size && !e.relatedTarget?.closest?.('.pm-live, .pm-pop')) point(null); });
-  on(box, 'wheel', (e) => { e.preventDefault(); if (!V.P) return; const sideways = e.shiftKey || (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey); if (sideways) { V.tween = null; V.cam.x += (e.deltaX || e.deltaY) / V.cam.k; moved(); need(); } else { if (!full()) unpeek(); const [x, y] = at(e); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0019)), x, y, Math.abs(e.deltaY) >= 80 && !e.ctrlKey); } byHand(); if (V.peek) peekAt(); }, { passive: false });
+  on(box, 'wheel', (e) => { e.preventDefault(); if (!V.P) return; const now = performance.now(); if (now < V.deaf) { V.deaf = now + 150; return; } const sideways = e.shiftKey || (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey); if (sideways) { V.tween = null; V.cam.x += (e.deltaX || e.deltaY) / V.cam.k; moved(); need(); } else {
+      if (!full()) unpeek(); const [x, y] = at(e), c = V.closer; if (!c?.at || now - c.at > 400 || (e.deltaY > 0) !== (c.sum > 0)) V.closer = { from: before(), sum: 0 }; V.closer.at = now; V.closer.sum += e.deltaY * (e.ctrlKey ? 0.01 : 0.0019);
+      if (V.closer.sum < -0.8 && Area.into(Math.exp(-V.closer.sum), x, y, V.closer.from)) { V.closer = null; return; } zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0019)), x, y, Math.abs(e.deltaY) >= 80 && !e.ctrlKey); } byHand(); if (V.peek) peekAt(); }, { passive: false });
   for (const t of ['gesturestart', 'gesturechange', 'dragstart', 'contextmenu']) on(root, t, (e) => { if (!e.target.closest?.('input,textarea,.pm-txt')) e.preventDefault(); });
-  on(root, 'keydown', (e) => { if (keys(e)) { e.preventDefault(); e.stopPropagation(); } }); on(document, 'keydown', (e) => { if (e.target === document.body && !e.defaultPrevented && (e.key === '/' || e.key === 'Escape') && keys(e)) e.preventDefault(); });
+  on(root, 'keydown', (e) => { if (keys(e)) { e.preventDefault(); e.stopPropagation(); } }); on(document, 'keydown', (e) => { if (e.target === document.body && !e.defaultPrevented && (e.key === '/' || e.key === 'Escape' || (Area.on && /^Arrow(Left|Right)$/.test(e.key))) && keys(e)) e.preventDefault(); });
+  on(window, 'popstate', () => Area.sync()); on(window, 'hashchange', () => Area.sync());
   on(window, 'online', () => { V.misses = 0; refresh(); }); on(window, 'offline', () => refresh()); // on the PC Atelier is still there without a network: ask, don't assume
   /* A box can get its first size after it is there, and grows with the window: so watch the box, not the window. */
   V.watch = new ResizeObserver(() => { resized(); if (V.root) fitLow(); }); V.watch.observe(root); V.watch.observe(V.ui.low); V.themes = new MutationObserver(() => { colours(); need(); }); V.themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -344,6 +354,7 @@ function walk(dx, dy) {
 }
 function keys(e) {
   const { ui } = V, k = e.key, t = e.target, typing = t.matches?.('input:not([type=range]),textarea'), only = !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (Area.on && !V.opened) return Area.key(k, only);
   if (k === 'Escape') { if (V.opened) return close(), true; if (!V.P) return false; if (!ui.list.hidden) return shutList(), true; if (!ui.replay.hidden) return replay(false), true; if (Story.now?.back) return Story.back(), true; if (Story.now) return leave(), true; if (V.sel) { V.sel = null; point(null, 1); settle(); return true; } if (asking()) return clear(), true; return false; }
   if (!V.P) return false;
   if (V.opened) { if (k === 'Tab') { const f = $$('button:not([disabled]),summary', ui.sheet).filter((x) => x.offsetParent), a = document.activeElement; if (e.shiftKey ? a === f[0] || !f.includes(a) : a === f.at(-1)) { f.at(e.shiftKey ? -1 : 0).focus(); return true; } } else if (only && (k === 'ArrowRight' || k === 'ArrowLeft') && V.walkPics) { V.walkPics(k === 'ArrowRight' ? 1 : -1); return true; } return false; }
