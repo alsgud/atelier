@@ -2,8 +2,9 @@
 // looked (audit 2026-12-20, finding 5; task 6xg7). Those screens used to send no version, so the server let a decision
 // through unchecked. For each action, on a real dashboard with a made-up project: no version is refused, an old one is
 // refused and changes nothing, the one the screen was drawn with works. Also that faceRisky() in the page knows the
-// dials and hidden tests the server asks Face ID for. A throwaway ATELIER_HOME; the scheduler's lock is held by this
-// process, so approvals and answers never start an agent.
+// dials and hidden tests the server asks Face ID for, and that a Settings save never sends a version taken from an
+// earlier save of another project or one already finished. A throwaway ATELIER_HOME; the scheduler's lock is held by
+// this process, so approvals and answers never start an agent.
 //   node --test test/ui-versions.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +27,7 @@ const inbox = await import('../lib/inbox.mjs');
 const gitx = await import('../lib/git.mjs');
 const dashboard = await import('../lib/dashboard.mjs');
 
-const ALIAS = 'madeup';
+const ALIAS = 'madeup', OTHER = 'second';
 const repo = path.join(root, 'repo');
 const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), text); };
 const charterFile = () => fs.readFileSync(path.join(repo, 'atelier', 'CHARTER.md'), 'utf8');
@@ -57,8 +58,13 @@ before(async () => {
   gitx.must(repo, 'add', '-A');
   gitx.must(repo, 'commit', '-q', '-m', 'charter');
   fs.mkdirSync(paths.board, { recursive: true });
-  writeJson(paths.repos, { [ALIAS]: repo });
+  const second = path.join(root, 'repo2'); // a second project, for saves that follow one another across projects
+  fs.mkdirSync(second);
+  gitx.must(second, 'init', '-q', '-b', 'main');
+  gitx.must(second, 'commit', '-q', '--allow-empty', '-m', 'start');
+  writeJson(paths.repos, { [ALIAS]: repo, [OTHER]: second });
   project.init(ALIAS);
+  project.init(OTHER);
   fs.writeFileSync(paths.tickLock, String(process.pid));
   cards.save({ meta: { id: 'qu1', title: 'Asks a question', status: 'needs-you', project: ALIAS, role: 'builder', iterations: '3', hours: '1' }, body: 'x' });
   question('qu1', 'Red or blue?');
@@ -255,4 +261,147 @@ test('a redraw keeps the owner’s charter words with the version they were writ
   const note = drawing('ch-q', '', 'v2');
   redraw(drawing('ch-q', '', 'v1', 'yes'), note);
   assert.deepEqual([note.box.value, note.form.dataset.v], ['yes', 'v2']);
+});
+
+// The page's own Settings saving, cut out of dashboard/app.js, posting to the real server. One page: `show` puts a
+// project's Settings on screen with the version drawn from the overview; `choose` is what picking a value there does.
+function settingsPage() {
+  const screen = { project: '', controls: [], said: [], reply: null }; // `reply`: a promise that keeps replies waiting
+  const post = async (body, opts = {}) => {
+    const r = await act(body);
+    await screen.reply;
+    if (r.status !== 200) throw Object.assign(new Error(r.body.error), { status: r.status, code: r.body.code });
+    opts.reply?.(r.body);
+  };
+  const page = vm.createContext({
+    post, A: () => screen.project, hold: () => {}, stale: () => {}, redraw: () => {}, fail: e => e.message, CSS: { escape: String },
+    toast: t => screen.said.push(t), isChanged: e => e.status === 409 && (e.code === 'changed' || e.code === 'gone'), saidChanged: e => e.code,
+    document: { querySelectorAll: () => screen.controls },
+  });
+  vm.runInContext(cut(/^ {2}const sending = \{\};[\s\S]*?(?=^ {2}const DIAL_SEC)/m), page);
+  return {
+    screen,
+    show: async (alias, dial) => {
+      await act({ action: 'run-change-seen', project: alias, id: 'nothing', version: 'x' }); // the next read is fresh
+      const drawnNow = (await get('overview?wait')).projects.find(p => p.alias === alias);
+      screen.project = alias;
+      screen.controls = [{ name: dial, dataset: { v: drawnNow.versions[dial] } }];
+      return screen.controls[0];
+    },
+    choose: (el, value) => page.save(el, { action: 'dial', project: screen.project, dial: el.name, value, version: el.dataset.v }, () => {}),
+  };
+}
+const setTrust = (alias, trust) => { const p = project.load(alias); p.trust = trust; project.save(p); };
+const trust = alias => project.load(alias).trust;
+
+test('the same dial on two projects in a row: the second is saved at the version it drew', async () => {
+  setTrust(ALIAS, 'strict'); setTrust(OTHER, 'strict');
+  const page = settingsPage();
+  assert.ok(await page.choose(await page.show(ALIAS, 'trust'), 'standard'));
+  assert.ok(await page.choose(await page.show(OTHER, 'trust'), 'standard'), page.screen.said.join());
+  assert.deepEqual([trust(ALIAS), trust(OTHER)], ['standard', 'standard']);
+});
+
+test('an old screen of the second project is refused after a save on the first, and changes nothing', async () => {
+  setTrust(ALIAS, 'strict'); setTrust(OTHER, 'strict');
+  const page = settingsPage();
+  await page.choose(await page.show(ALIAS, 'trust'), 'standard');
+  const old = await page.show(OTHER, 'trust');
+  setTrust(OTHER, 'standard'); // changed elsewhere, to the value the first project now has
+  assert.equal(await page.choose(old, 'loose'), null);
+  assert.equal(trust(OTHER), 'standard');
+});
+
+test('a finished save is forgotten: the next choice goes at the version on its screen, whatever that is', async () => {
+  setTrust(ALIAS, 'strict');
+  const page = settingsPage();
+  const el = await page.show(ALIAS, 'trust'), strict = el.dataset.v;
+  await page.choose(el, 'standard'); // the control now says the version of Standard
+  setTrust(ALIAS, 'strict'); // set back elsewhere
+  assert.equal(await page.choose(el, 'loose'), null, 'the old screen, still showing Standard, is refused');
+  assert.equal(trust(ALIAS), 'strict');
+  el.dataset.v = strict; // redrawn: it shows Strict again, which is what is stored
+  assert.ok(await page.choose(el, 'standard'), page.screen.said.join());
+  el.dataset.v = strict; // another window, drawn before that save and still showing Strict
+  assert.equal(await page.choose(el, 'loose'), null);
+  assert.equal(trust(ALIAS), 'standard');
+});
+
+test('quick choices on one dial, made before the first comes back, all work', async () => {
+  setTrust(ALIAS, 'strict');
+  const page = settingsPage();
+  const el = await page.show(ALIAS, 'trust');
+  const two = [page.choose(el, 'standard'), page.choose(el, 'loose')];
+  assert.ok((await Promise.all(two)).every(Boolean), page.screen.said.join());
+  assert.equal(trust(ALIAS), 'loose');
+  // A third, made once the first is back (its control now says the version the first made) with the second still out.
+  const first = page.choose(el, 'strict'), second = page.choose(el, 'standard');
+  await first;
+  assert.ok(await page.choose(el, 'loose'), page.screen.said.join());
+  assert.ok(await second);
+  assert.equal(trust(ALIAS), 'loose');
+});
+
+test('a save that comes back after another project is on screen leaves that project’s controls alone', async () => {
+  setTrust(ALIAS, 'strict'); setTrust(OTHER, 'strict');
+  const page = settingsPage();
+  let back;
+  page.screen.reply = new Promise(r => { back = r; });
+  const going = page.choose(await page.show(ALIAS, 'trust'), 'standard');
+  const theirs = await page.show(OTHER, 'trust'), drawnAt = theirs.dataset.v;
+  back();
+  await going;
+  assert.equal(theirs.dataset.v, drawnAt);
+});
+
+// Amounts save by another road (on Enter or leaving the box), so they are tried through it: amountSave, on fake boxes.
+function amountPage() {
+  const screen = { project: ALIAS, box: null, said: [], shown: [] };
+  const box = (version, was) => {
+    const fld = { querySelector: s => (s === '.f-saved' ? { classList: { add: () => {}, remove: () => {} } } : null) };
+    const section = { contains: () => false };
+    return {
+      id: 's-budgetDay', value: was, dataset: { amount: 'budgetDay', v: version, was }, removeAttribute: () => {}, setAttribute: () => {}, blur: () => {},
+      closest: s => (s === '.field' ? fld : s === '[data-r]' ? section : { insertAdjacentHTML: (_, h) => screen.shown.push(h) }),
+    };
+  };
+  const post = async (body, opts = {}) => {
+    const r = await act(body);
+    if (r.status !== 200) throw Object.assign(new Error(r.body.error), { status: r.status, code: r.body.code });
+    opts.reply?.(r.body);
+  };
+  const page = vm.createContext({
+    post, A: () => screen.project, $: () => screen.box, hold: () => {}, stale: () => {}, redraw: async () => {}, fail: e => e.message,
+    toast: t => screen.said.push(t), isChanged: e => e.status === 409 && (e.code === 'changed' || e.code === 'gone'), saidChanged: e => e.code,
+    proj: () => ({ budget: { day: 25 } }), I: () => '', esc: String, document: { activeElement: null, querySelectorAll: () => [] }, setTimeout, clearTimeout,
+  });
+  vm.runInContext(cut(/^ {2}const sending = \{\};[\s\S]*?(?=^ {2}async function save)/m), page);
+  vm.runInContext(cut(/^ {2}async function amountSave\([\s\S]*?^ {2}}$/m), page);
+  return { screen, box, save: el => page.amountSave(el) };
+}
+const dayBudget = () => project.dials(project.load(ALIAS)).budget.day;
+const dayVersion = async () => { await act({ action: 'run-change-seen', project: ALIAS, id: 'nothing', version: 'x' }); return (await drawn()).versions.budgetDay; };
+
+test('two figures entered before the first is saved both work', async () => {
+  const page = amountPage();
+  const el = page.screen.box = page.box(await dayVersion(), String(dayBudget()));
+  el.value = '41';
+  const first = page.save(el);
+  el.value = '42';
+  await Promise.all([first, page.save(el)]);
+  assert.deepEqual(page.screen.shown, []);
+  assert.equal(dayBudget(), 42);
+});
+
+test('a refused figure is never put in another project’s box', async () => {
+  const page = amountPage();
+  const el = page.screen.box = page.box('an-older-version', String(dayBudget()));
+  el.value = '90';
+  const going = page.save(el);
+  page.screen.project = OTHER;
+  const theirs = page.screen.box = page.box('theirs', '15');
+  await going;
+  assert.equal(theirs.value, '15');
+  assert.deepEqual(page.screen.shown, []);
+  assert.match(page.screen.said.join(), /wasn’t saved/);
 });

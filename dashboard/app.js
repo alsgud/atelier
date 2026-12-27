@@ -3307,28 +3307,44 @@ const Settings = (() => {
   const stale = el => parts.delete(el.closest('[data-r]')?.dataset.r);
   // Send one setting, at the version it was drawn with; on failure put the control back and say why. -> { version } as
   // saved (what an Undo must name), or null.
+  // Saves still on their way, one per project and setting. A version is made from a setting's name and value only, so
+  // two projects at the same value share it: one remembered longer, or across projects, would send a version the owner
+  // was never shown, and get an old screen accepted (review of 6xg7).
   const sending = {};
-  async function save(el, body, putBack) {
-    const key = body.dial || body.action, before = sending[key];
+  const settingKey = body => `${body.project || ''} ${body.dial || body.action}`;
+  // A section stays held, not redrawn, while another save of the same setting is still to come back.
+  const release = (el, body) => { if (!sending[settingKey(body)]) hold(el, false); };
+  // Post one setting at the version drawn on its control. Only a choice made while the last save of the same setting is
+  // still on its way follows on from it: that control was drawn before the save could say its new version.
+  // -> { sent, to }: the version sent, and the one the server says it made.
+  function postSetting(body) {
+    const key = settingKey(body), before = sending[key];
     const mine = (async () => {
-      const last = await before;
-      // Chosen again before the last save came back: both were drawn with the version that save started from.
-      const version = last?.from === body.version ? last.to : body.version;
+      const last = await before?.catch(() => null);
+      const sent = last?.drawn.includes(body.version) ? last.to : body.version;
       let to;
-      hold(el, true);
-      try {
-        await post({ ...body, version }, { reply: j => { to = j.version; } });
-        if (to) document.querySelectorAll(`.sets [name="${CSS.escape(el.name)}"][data-v]`).forEach(x => { x.dataset.v = to; });
-        stale(el);
-        return { from: body.version, to, done: { version: to } };
-      } catch (e) {
-        putBack?.(); toast(isChanged(e) ? saidChanged(e) : fail(e), { error: true });
-        if (isChanged(e)) stale(el);
-        return { done: null };
-      } finally { hold(el, false); redraw(); }
+      await post({ ...body, version: sent }, { reply: j => { to = j.version; } });
+      // Every version this run of quick choices has drawn or made, so a third one is followed too.
+      return { sent, to, drawn: to ? [...(last?.drawn || []), body.version, to] : [] };
     })();
     sending[key] = mine;
-    return (await mine).done;
+    const forget = () => { if (sending[key] === mine) delete sending[key]; };
+    mine.then(forget, forget);
+    return mine;
+  }
+  async function save(el, body, putBack) {
+    hold(el, true);
+    try {
+      const { sent, to } = await postSetting(body);
+      // Only onto this setting's controls, and only if they are this project's: another may be on screen by now.
+      if (to && A() === (body.project || '')) document.querySelectorAll(`.sets [name="${CSS.escape(el.name)}"][data-v]`).forEach(x => { if (x.dataset.v === sent) x.dataset.v = to; });
+      stale(el);
+      return { version: to };
+    } catch (e) {
+      putBack?.(); toast(isChanged(e) ? saidChanged(e) : fail(e), { error: true });
+      if (isChanged(e)) stale(el);
+      return null;
+    } finally { release(el, body); redraw(); }
   }
   const DIAL_SEC = { trust: 'Gating', autonomy: 'Shipping', reporting: 'Reporting', summaryStyle: 'What you read' };
 
@@ -3422,7 +3438,8 @@ const Settings = (() => {
     const body = isMoney ? { action: 'dial', project: a, dial: k, value: String(n), version: inp.dataset.v } : { action: 'pace', [k]: n };
     hold(inp, true);
     try {
-      await post(body, { reply: j => { if (j.version) inp.dataset.v = j.version; } });
+      const { to } = await postSetting(body); // a second figure entered before this one is saved follows on from it
+      if (to) inp.dataset.v = to;
       stale(inp);
       inp.dataset.was = String(n); inp.value = String(n);
       const s = fld.querySelector('.f-saved'); s.classList.add('is-on'); clearTimeout(s.t); s.t = setTimeout(() => s.classList.remove('is-on'), 2400);
@@ -3437,10 +3454,12 @@ const Settings = (() => {
       await redraw();
       for (const x of [inp, other]) if (x) delete x.dataset.busy;
       const now = $(inp.id), cur = proj(a)?.budget?.[k === 'budgetDay' ? 'day' : 'task'];
+      // Another project's Settings may be on screen by now, with boxes of the same names: nothing is put in those.
+      if (A() !== a) return toast(`${a}’s budget changed to $${cur} since you opened it, so your figure wasn’t saved.`, { error: true });
       if (now) { now.value = inp.value; err(`This changed to $${cur} since you opened it, so your figure wasn’t saved.`, now); }
       const back = kept && $(kept.id);
       if (back) { back.value = kept.value; back.focus({ preventScroll: true }); }
-    } finally { hold(inp, false); redraw(); }
+    } finally { release(inp, body); redraw(); }
   }
   // Leaving the field, not 'change': after Enter saved, typing the old value back fires no change (it equals the value at focus).
   document.addEventListener('focusout', e => { if (e.target.closest?.('.sets') && e.target.dataset.amount) amountSave(e.target); });
@@ -4199,7 +4218,8 @@ const Project = (() => {
     const text = $('ch-text');
     // A save over a charter that changed meanwhile is refused; the words typed here stay in the box.
     // Once that has been said, the next press is made knowing it, at the newer version.
-    const told = () => { const fm = $('ch-text')?.closest('form'); if (fm?.dataset.next) { fm.dataset.v = fm.dataset.next; delete fm.dataset.next; } };
+    // Only this project's form: the owner may have opened another charter while the page read again.
+    const told = () => { const fm = pa() === a && $('ch-text')?.closest('form'); if (fm?.dataset.next) { fm.dataset.v = fm.dataset.next; delete fm.dataset.next; } };
     const kept = e => isChanged(e) && (toast('The charter changed since you opened it, so nothing was saved: your words are still here, and saving again replaces the newer text.', { error: true }), redraw().then(told), true);
     if (f.dataset.paForm === 'charter-approve' && text && (text.value !== text.defaultValue || text.hasAttribute('data-draft'))) {
       // What is approved is what was just saved, so its version comes from the save.
