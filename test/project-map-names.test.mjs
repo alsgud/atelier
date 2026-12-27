@@ -48,7 +48,9 @@ function git(cwd, ...args) {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
 }
-const DAY = 864e5, NOW = Date.now();
+// NOW is local midday, not the clock: the tests add up to 3 h and a day to it, and from about 21:00 a real NOW + 3 h
+// falls on the next local day, which turns "already done today" into a new call. Midday keeps every step on one day.
+const DAY = 864e5, NOW = new Date().setHours(12, 0, 0, 0);
 
 function project(alias, { files = ['shop/basket.js', 'shop/pay.js', 'vans/days.py', 'vans/map.py'], extra = {} } = {}) {
   const repo = path.join(tmp, 'repos', alias);
@@ -157,7 +159,7 @@ test('offline, over budget, or an unreadable answer: the plain names stay and it
   wishes('off', ['x', 'The shop remembers what I bought last week']);
   map.refreshMapNow('off');
   mode('offline');
-  let r = await nameNew('off');
+  let r = await nameNew('off', { now: NOW });
   assert.equal(r.ran, false);
   assert.equal(nodes('off')['C-2'].name, 'The shop remembers what');
   assert.equal((await nameNew('off', { now: NOW + 60_000 })).why, 'the last try failed; trying again later');
