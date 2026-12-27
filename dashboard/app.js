@@ -208,29 +208,40 @@ const typeOf = q => {
   return { gate: 'decide', charter: 'decide', 'charter-tampered': 'problem', criterion: 'decide', criteria: 'decide', plan: 'decide', dial: 'decide', screen: 'decide', checklist: 'decide',
     question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'agent-signin': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi', 'gate-reopen': 'decide', holdout: 'decide', 'run-change': 'fyi' }[q.kind] || 'fyi';
 };
-const shortDay = d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-const roundFacts = r => `<dl class="m-facts"><div><dt>Ready for you by</dt><dd>${esc(shortDay(r.by))}</dd></div><div><dt>Costs about</dt><dd class="num">$${esc(r.cost)}${r.spent ? ` · $${esc(r.spent)} so far on its tasks` : ''}</dd></div><div><dt>Whole project done by</dt><dd>${esc(shortDay(r.finish))}</dd></div></dl>`;
+// Lines still in the round: one dropped, or moved to the next, isn't counted anywhere.
+const roundLines = r => r.items.filter(i => i.status !== 'dropped' && i.status !== 'moved');
+const tokenWords = n => n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')} million tokens` : n >= 1000 ? `${Math.round(n / 1000)} thousand tokens` : `${n} tokens`;
+// How far along a round is and what it costs. Never a date (R-31), also for an old round that still carries some.
+function roundFacts(r) {
+  const L = roundLines(r), ok = L.filter(i => i.status === 'accepted').length, built = ok + L.filter(i => i.status === 'ready').length;
+  const used = [r.spent > 0 && money(r.spent), r.tokens > 0 && tokenWords(r.tokens)].filter(Boolean).join(' and ');
+  return `<dl class="m-facts"><div><dt>How far along</dt><dd class="num">${built} of ${L.length} built · ${ok} accepted</dd></div>
+    ${r.cost > 0 ? `<div><dt>${r.status === 'proposed' ? 'Costs about' : 'Cost agreed'}</dt><dd class="num">${r.status === 'proposed' ? '' : 'about '}${money(r.cost)}</dd></div>` : ''}${used ? `<div><dt>Spent so far</dt><dd class="num">${used}</dd></div>` : ''}</dl>`;
+}
 // The project's current round, at the top of its page: the one list the team is working from.
 const LINE_WORD = { open: 'To build', ready: 'Ready', accepted: 'Accepted', 'sent-back': 'Sent back', moved: 'Next round', dropped: 'Dropped' };
 function roundCard(p) {
   const r = p.checklist;
   if (!r) return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">Checklist</h2><p class="p-quiet">No checklist yet. The lead proposes a small one for you to approve; new work can’t start until you have.</p></section>`;
   const state = { proposed: 'Waiting for you to approve it', active: 'Being built', review: 'Ready for your review', done: 'Finished. The lead proposes the next one.' }[r.status] || r.status;
-  const done = r.items.filter(i => i.status === 'accepted').length, of = r.items.filter(i => i.status !== 'dropped').length;
-  return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">Checklist · round ${r.n}</h2><p class="m-goal">${esc(r.goal)}</p><p class="p-quiet" style="margin:0">${esc(state)} · ${done} of ${of} accepted</p>${roundFacts(r)}
+  return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">Checklist · round ${r.n}</h2><p class="m-goal">${esc(r.goal)}</p><p class="p-quiet" style="margin:0">${esc(state)}</p>${roundFacts(r)}
     <ul class="m-check">${r.items.map(i => `<li class="is-${esc(i.status)}"><span class="m-state">${esc(LINE_WORD[i.status] || i.status)}</span><span>${esc(i.text)}${i.feedback ? `<small>You said: ${esc(i.feedback)}</small>` : ''}</span></li>`).join('')}</ul>
     ${r.outside?.length ? `<p class="p-quiet">Outside this checklist: ${r.outside.map(o => `${esc(o.title)} ($${esc(o.cost.toFixed(2))}), because ${esc(o.why)}`).join('; ')}</p>` : ''}</section>`;
 }
 const ASK_KIND = { approval: 'Approval', question: 'Question', feedback: 'Feedback wanted', update: 'Update', note: 'You wrote' };
 // A command the lead wants run on this PC (atelier ask … --run): shown word for word before approving, its output after.
 const RUN_STATE = { waiting: 'Runs when you approve', running: 'Running now', done: 'Ran fine', failed: 'Ran, and it failed', 'not-run': 'Not run' };
-function askRun(a) {
+function askRun(a, says) {
   const r = a.run;
   if (!r) return '';
   const out = [r.error, (r.output || '').trim().split('\n').slice(-12).join('\n')].filter(Boolean).join('\n');
-  return `<div class="m-run"><p class="section-label" style="margin:0">${esc(RUN_STATE[r.state] || r.state)} · on this PC${r.cwd ? ` in ${esc(r.cwd)}` : ''} · ${esc(r.shell)}</p>
+  return `<div class="m-run"><p class="section-label" style="margin:0">${esc(says || RUN_STATE[r.state] || r.state)} · on this PC${r.cwd ? ` in ${esc(r.cwd)}` : ''} · ${esc(r.shell)}</p>
     <pre class="m-cmd"><code>${esc(r.command)}</code></pre>${out ? `<details class="details"><summary>What it printed</summary><pre class="m-cmd"><code>${esc(out)}</code></pre></details>` : ''}</div>`;
 }
+// Approving this runs a command or starts plans. With a note typed, the page asks first (C-68: a note beginning "no ..."
+// was sent with Approve, and the command ran). The server holds the same rule (lib/dashboard.mjs, 'note-first').
+const askStarts = a => !!a && a.kind === 'approval' && !a.reply && !!(a.run || a.plans?.length);
+const noteFirst = (b, a) => b.action === 'ask-answer' && b.verdict === 'approve' && !!b.text && askStarts(a);
 
 // The N1 mark (design/brand/r2/marks.js): the arched window and the patch of light it throws. Its small cut is used at 20 px and under.
 const markN1 = (size = 20) => {
@@ -1125,7 +1136,7 @@ const Inbox = (() => {
       }
       case 'checklist-item': {
         const r = q.round, it = q.item, done = r.items.filter(i => i.status === 'accepted').length;
-        const lines = r.items.filter(i => i.status !== 'dropped'); // a line the owner dropped isn't counted
+        const lines = roundLines(r);
         return { ...base, glyph: 'proof', kind: `Checklist review · round ${r.n}`, short: 'checklist review', todo: 'Try it, then accept it or send it back.',
           body: () => `<p class="p-quiet" style="margin:0">Line ${lines.findIndex(i => i.id === it.id) + 1} of ${lines.length} · ${done} accepted so far · ${esc(r.goal)}</p>${(it.said || []).length ? `<blockquote class="m-you"><span class="section-label">You already said, ${esc(longAgo(it.said.at(-1).at))}</span>${it.said.map(s => md(s.text)).join('')}<p class="faint" style="margin:0;font-size:var(--text-sm)">If that still holds, accept it.</p></blockquote>` : ''}${it.how ? `<section class="m-how"><h3 class="section-label">How to try it</h3><div class="doc">${md(it.how)}</div></section>` : ''}${askMedia(it)}`,
           dock: { note: 'If you send it back, say what’s wrong', rejectNeedsNote: true, primaryNoNote: true, required: 'Say what’s wrong so the team can fix it.', primary: 'Accept', secondary: 'Send back',
@@ -1223,6 +1234,8 @@ const Inbox = (() => {
     if (st === 'sent') return `<div class="dock is-sent" role="status"${vt('dock')}><div class="dock-row"><span class="dock-msg is-done"><span class="tick">${I('check')}</span>${esc((alt && d.alt || d).done)}</span></div></div>`;
     const offline = !!failedAt, invalid = st === 'invalid';
     const dis = offline ? ' disabled' : '';
+    const faceErr = S.faceErr && S.faceErr.id === x.id ? `<p class="dock-msg is-error" role="alert">${I('alert')}<span>${esc(S.faceErr.text)}</span></p>` : '';
+    if (st === 'confirm') return confirmDock((S.asked || x).q.ask, dis, faceErr);
     const field = d.note ? `<textarea class="input" id="note" rows="1" aria-label="${esc(d.note)}" placeholder="${esc(d.note)}"${invalid ? ' aria-invalid="true" aria-describedby="noteErr"' : ''}>${esc(S.note)}</textarea>` : '';
     const err = invalid ? `<span class="field-error" id="noteErr">${I('alert')}${esc(d.required || 'Say what’s wrong so the team can fix it.')}</span>` : '';
     const primary = d.primary ? `<button class="btn btn-primary" data-act="primary"${dis}><span class="lbl">${esc(d.primary)}</span></button>` : '';
@@ -1233,9 +1246,27 @@ const Inbox = (() => {
       : d.hint ? `<span class="dock-hint">${esc(d.hint)}</span>` : d.note ? `<span class="dock-hint"><span class="kbd">Ctrl</span><span class="kbd">↵</span> to send</span>` : '';
     // Face ID: what went wrong at the last tap, or (no passkey on this PC yet) a quiet pointer to adding one.
     const risky = !!d.send && ['primary', 'secondary'].some(w => (w === 'primary' ? d.primary : d.secondary) && [].concat(d.send(w, '', '')).some(b => faceRisky(b, x.q.ask)));
-    const face = S.faceErr && S.faceErr.id === x.id ? `<p class="dock-msg is-error" role="alert">${I('alert')}<span>${esc(S.faceErr.text)}</span></p>`
-      : risky && !faceOn() && !offline ? `<p class="dock-face">Protect approvals with Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>.</p>` : '';
-    return `<div class="dock" aria-label="Your decision" role="group"${vt('dock')}>${field ? `<div class="field">${field}${err}</div>` : ''}<div class="dock-row">${primary}${second}${ghost}${msg}</div>${face}</div>`;
+    const face = faceErr || (risky && !faceOn() && !offline ? `<p class="dock-face">Protect approvals with Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>.</p>` : '');
+    return `<div class="dock${x.q.kind === 'ask' && askStarts(x.q.ask) ? ' is-starting' : ''}" aria-label="Your decision" role="group"${vt('dock')}>${field ? `<div class="field">${field}${err}</div>` : ''}<div class="dock-row">${primary}${second}${ghost}${msg}</div>${face}</div>`;
+  }
+  // Approve pressed with a note typed: the note, what would start, and two equal choices, in the dock's own place.
+  function confirmDock(k, dis, faceErr) {
+    const plans = k.plans || [];
+    return `<div class="dock dock-ask" role="group" aria-labelledby="ask-first"${vt('dock')}>
+      <p class="dock-ask-t" id="ask-first" tabindex="-1">You wrote a note. ${k.run ? 'Run the command anyway?' : plans.length === 1 ? 'Start the plan anyway?' : `Start the ${plans.length} plans anyway?`}</p>
+      <blockquote class="m-you"><span class="section-label">Your note</span><p class="dock-ask-note">${esc(S.note)}</p></blockquote>
+      ${k.run ? askRun(k, 'What would run') : `<ul class="dock-ask-plans">${plans.map(p => `<li>${esc(titleWords(p.title))}</li>`).join('')}</ul>`}
+      <div class="dock-row"><button class="btn btn-secondary" data-act="primary"${dis}>Run it</button><button class="btn btn-secondary" data-act="secondary"${dis}>Don’t run it</button><button class="btn btn-ghost" data-act="edit-note">Edit note</button></div>
+      ${faceErr || '<p class="dock-face">Nothing has started. “Don’t run it” sends your note to the lead as Not yet.</p>'}</div>`;
+  }
+  function askFirst(x) {
+    S.dock = 'confirm'; S.asked = x; S.askedAt = Date.now(); S.faceErr = null;
+    render(); $('ask-first')?.focus({ preventScroll: true });
+  }
+  function editNote() {
+    if (deciding) return;
+    S.dock = 'ready'; S.faceErr = null; render();
+    const n = $('note'); if (n) { n.focus({ preventScroll: true }); n.setSelectionRange(n.value.length, n.value.length); }
   }
   function head() {
     const C = counts(), L = list(), n = C ? C.waiting : 0, u = C ? C.needsNow : 0;
@@ -1377,19 +1408,27 @@ const Inbox = (() => {
   // the toast with Undo. The action is sent when the toast closes (or you decide the next one, or leave). ──
   let last = null, deciding = false;
   async function decide(which) {
-    const x = list().find(y => y.id === S.open);
+    // Answering the question about a note: the item, note and version are the ones it showed, whatever a refresh brought.
+    const asking = S.dock === 'confirm';
+    const x = asking && S.asked?.id === S.open ? S.asked : list().find(y => y.id === S.open);
     if (!x || deciding || failedAt || !x.dock.send || (S.ghost && x.id === S.ghost.id)) return;
-    const note = $('note')?.value.trim() || '';
+    // Its buttons land where Approve was: the second tap of a double tap is not an answer.
+    if (asking && Date.now() - S.askedAt < 600) return;
+    const note = asking ? S.note : $('note')?.value.trim() || '';
     S.note = note;
     closeToast(true); // the previous decision's window closes: it is sent now
     const d = x.dock;
     if ((d.required && which === 'primary' && !d.primaryNoNote && !note && !(d.needsAnswer && S.choice !== '')) || (d.rejectNeedsNote && which === 'secondary' && !note)) {
       S.dock = 'invalid'; render(); $('note')?.focus(); return;
     }
+    let sent = d.send(which, note, S.choice);
+    if (noteFirst(sent, x.q.ask)) {
+      if (!asking) { askFirst(x); return; }
+      sent = { ...sent, confirmed: true };
+    }
     deciding = true;
     // The item's version goes with the decision: the server refuses it if the item changed since it was drawn.
     const v = x.q.version, stamp = b => v === undefined ? b : { ...b, version: v };
-    const sent = d.send(which, note, S.choice);
     let body = Array.isArray(sent) ? sent.map(stamp) : stamp(sent), done = false;
     // A risky decision asks for Face ID here, from the tap; the button stays as it is meanwhile.
     S.faceErr = null;
@@ -1401,9 +1440,11 @@ const Inbox = (() => {
       catch (e) {
         deciding = false;
         if (!S.active || S.open !== x.id) return;
+        // The server knows this starts something and the page didn't: ask now, on the item as it is.
+        if (e.code === 'note-first') { await refresh(true).catch(() => {}); if (S.active && S.open === x.id) { sync(); askFirst(list().find(y => y.id === x.id) || x); } return; }
         if (e.status === 409) S.choice = '';
         S.faceErr = { id: x.id, text: e.code === 'changed' || e.code === 'gone' ? (e.code === 'gone' ? e.message : 'This item changed since you opened it. Look at it again: nothing was done.') : e.message };
-        S.dock = 'ready'; render();
+        S.dock = asking && e.status !== 409 ? 'confirm' : 'ready'; render();
         if (e.status === 409) refresh(true).catch(() => {}).then(() => { if (S.active && S.open === x.id) { sync(); render(true); renderChrome(); } });
         document.querySelector(`.dock [data-act="${which}"]`)?.focus();
         return;
@@ -1470,7 +1511,8 @@ const Inbox = (() => {
           S.open = k; S.dock = 'ready'; S.note = h.note || ''; S.choice = '';
           if (S.active) setHash(k);
           (opts.keepalive ? Promise.resolve() : refresh(true)).catch(() => {}).then(() => {
-            if (S.active && S.open === k) { sync(); render(true); renderChrome(); focusTitle(); showToast(err.message, { error: true }); }
+            if (S.active && S.open === k && err.code === 'note-first') { sync(); renderChrome(); askFirst(list().find(y => y.id === k) || h.x); }
+            else if (S.active && S.open === k) { sync(); render(true); renderChrome(); focusTitle(); showToast(err.message, { error: true }); }
             else if (!opts.keepalive) { renderChrome(); toast(`${err.message} It’s back in your Inbox: ${h.x.title}`, { error: true }); }
           });
           return;
@@ -1506,6 +1548,7 @@ const Inbox = (() => {
     const act = a.dataset.act;
     if (act === 'primary' || act === 'secondary') decide(act);
     if (act === 'each') decideEach();
+    if (act === 'edit-note') editNote();
     if (act === 'toast-undo') undo();
     if (act === 'toast-retry') retry();
     if (act === 'show-all') { shownAll.add(a.dataset.for); const d = $(a.getAttribute('aria-controls')); a.remove(); d?.classList.remove('is-clamped'); d?.removeAttribute('hidden'); d?.focus({ preventScroll: true }); }
@@ -1515,6 +1558,7 @@ const Inbox = (() => {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('toasts').firstChild) { closeToast(); return; }
     if (!S.active) return;
+    if (e.key === 'Escape' && S.dock === 'confirm' && document.activeElement?.closest('.dock-ask')) { editNote(); return; }
     const typing = ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName);
     if (typing && e.key === 'Enter' && (e.ctrlKey || e.metaKey) && document.activeElement.id === 'note') { e.preventDefault(); decide('primary'); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -2414,7 +2458,8 @@ const NO_DETAILS = new Set(['iteration', 'pushed', 'gate', 'gate-request', 'crit
 const eventSay = (e, alias = e.project) => { const s = eventWords(e, alias), plain = { ...s, w: dropIds(s.w), text: s.text && dropIds(s.text), task: s.task && dropIds(s.task) }; return NO_DETAILS.has(e.type) ? { ...plain, raw: '' } : plain; };
 function eventWords(e, alias) {
   // Activity events carry their task's title (null for none); a project's or task's own events are looked up
-  const m = String(e.msg || ''), task = (e.task !== undefined ? e.task : (state?.projects || []).flatMap(p => p.tasks || []).find(t => t.id === e.id)?.title) || '';
+  // (an approved checklist's event from before R-31 ends with a target date: never shown)
+  const m = e.type === 'checklist-approved' ? String(e.msg || '').replace(/ by \d{4}-\d\d-\d\d\b/, '') : String(e.msg || ''), task = (e.task !== undefined ? e.task : (state?.projects || []).flatMap(p => p.tasks || []).find(t => t.id === e.id)?.title) || '';
   // `task` is the event's task in plain words: Activity shows it under the line, a project's Recent after it
   // a request's title is the first words of an agent's message, cut off: it gets a plain name instead
   const S = (w, text = '', raw = '') => ({ w, text: plainTitle(text), raw: raw && raw !== text ? raw : '', task: !task ? '' : /^Request\b.*…$/s.test(task) ? 'A request from the team' : titleWords(task) });

@@ -31,6 +31,7 @@
 .t-ask .choices { max-width: var(--measure); }
 .t-ask legend { margin-bottom: var(--space-2); }
 .t-dock { position: sticky; bottom: var(--space-5); z-index: 5; max-width: var(--size-focus-max); }
+.t-ask + .t-dock { margin-top: var(--space-4); }
 .t-dock .dock-msg .icon { width: 16px; height: 16px; }
 
 /* Proof: pictures large; two side by side, three as the hero layout; the log is monospace under a fold */
