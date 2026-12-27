@@ -92,6 +92,23 @@ test('Simple grown one thing at a time: nothing shown covers anything, in any su
   assert.ok(shown > 10, `the test adds things that show (${shown})`);
 });
 
+// A subject's name box widens with its first live task, to make room for the "working" mark beside it.
+test('Simple: a subject’s first live task, and what comes with it, keep clear of the wider name', () => {
+  for (const [subjects, each] of [[1, 0], [2, 2], [3, 2], [3, 3], [4, 2], [4, 3]]) {
+    const m = made(subjects, each);
+    for (const n of m.nodes) if (n.kind === 'task') n.state = 'done'; // no live work yet
+    const before = placeSimple(m).places;
+    const more = Array.from({ length: 12 }, (_, i) => ({ id: `live-${i}`, kind: i % 3 ? 'idea' : 'task', name: `Go ${i}`, key: `Go ${i}`, words: `Go ${i}`, sub: `s${i % subjects}`, t: NOW + i * H, open: 1, state: 'working' }));
+    const after = placeSimple({ ...m, nodes: [...m.nodes, ...more], links: [...m.links, ...more.map((n) => ({ a: n.id, b: n.sub, why: 'it is about it', n: 3 }))] }, before).places;
+    for (const form of ['wide', 'tall']) {
+      const where = `${form}, ${subjects} subjects of ${each}`;
+      assert.ok(Object.keys(after[form].mats).some((s) => after[form].at[s][2] > before[form].at[s][2]), `${where}: a name widened`);
+      assert.deepEqual(covered(after[form].at), [], where);
+      assert.deepEqual(moved(before[form].at, after[form].at), [], where);
+    }
+  }
+});
+
 test('a new subject finds free room and the others stay where they are', () => {
   const m = made(3), simple = placeSimple(m).places, full = placeFull(m).places;
   const more = made(4), simple2 = placeSimple(more, simple).places, full2 = placeFull(more, full).places;

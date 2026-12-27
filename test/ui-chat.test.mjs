@@ -128,7 +128,7 @@ function server() {
 }
 
 // ── One open tab. `kept` is this device's storage, so a second page over the same one is a reload ──
-async function page(s, kept = new Map()) {
+async function page(s, kept = new Map(), { phone = false } = {}) {
   const doc = { hidden: false, on: {} };
   Object.assign(doc, {
     documentElement: new Element_(doc, 'html'), createElement: t => new Element_(doc, t),
@@ -145,6 +145,7 @@ async function page(s, kept = new Map()) {
   const box = $('tkScroll');
   Object.defineProperties(box, { clientHeight: { value: 400 }, scrollHeight: { get: () => Math.max(400, $('tkThread').children.length * 100) }, scrollTop: { get: () => y, set: v => { y = Math.max(0, Math.min(v, box.scrollHeight - 400)); } } });
 
+  const win = {}; // the window's own listeners, for Back
   let now = 0, seq = 0; const timers = new Map(), toasts = [];
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
   const store = { get: k => kept.get(k) || '', set: (k, v) => { if (v) kept.set(k, v); else kept.delete(k); } };
@@ -155,7 +156,8 @@ async function page(s, kept = new Map()) {
     place: () => 'app', byRecent: l => [...l], titleWords: t => t, hhmm: () => '10:00', vport: p => p, I: n => `<svg class="icon" data-icon="${n}"></svg>`,
     location: { protocol: 'http:', hostname: 'pc', hash: '#/p/app/overview', href: 'http://pc/' }, history: { state: null, pushState() {}, back() {} },
     sessionStorage: { getItem: k => kept.get(`tab:${k}`) || null, setItem: (k, v) => kept.set(`tab:${k}`, v) },
-    matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), addEventListener() {}, requestAnimationFrame() {}, cancelAnimationFrame() {},
+    matchMedia: q => ({ matches: phone && q.includes('max-width'), addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    addEventListener: (t, f, o) => (win[t] ||= []).push({ f, once: !!o?.once }), requestAnimationFrame() {}, cancelAnimationFrame() {},
     MutationObserver: class { observe() {} }, crypto, URL, Promise, console, scrollY: 0, innerWidth: 1440, innerHeight: 900,
     setTimeout: (f, ms = 0) => { timers.set(++seq, { at: now + ms, f }); return seq; }, clearTimeout: id => timers.delete(id),
   };
@@ -165,8 +167,20 @@ async function page(s, kept = new Map()) {
   ctx.Talk.start(); ctx.Talk.resume();
   await settle();
   const fire = (n, type, more = {}) => { const e = { type, target: n, preventDefault() { e.stopped = true; }, stopPropagation() {}, ...more }; for (let p = n; p?.on; p = p.parentNode) (p.on[type] || []).forEach(f => f(e)); (doc.on[type] || []).forEach(f => f(e)); return e; };
+  // Back as a browser does it: it only asks; the step, and the popstate that tells of it, come later.
+  const past = () => {
+    const stack = [null]; let asked = 0;
+    ctx.history = { get state() { return stack.at(-1); }, pushState(x) { stack.push(x); }, replaceState(x) { stack[stack.length - 1] = x; }, back() { asked++; } };
+    return async () => {
+      for (; asked; asked--) {
+        stack.pop();
+        for (const l of [...(win.popstate || [])]) { if (l.once) win.popstate.splice(win.popstate.indexOf(l), 1); l.f({ state: stack.at(-1) }); }
+      }
+      await settle();
+    };
+  };
   return {
-    doc, $, ctx, toasts, box, fire, say: $('tkSay'), settle,
+    past, doc, $, ctx, toasts, box, fire, say: $('tkSay'), settle,
     async pass(ms) { const end = now + ms; for (;;) { const next = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0]; if (!next) break; now = next[1].at; timers.delete(next[0]); next[1].f(); await settle(); } now = end; },
     async click(n) { assert.ok(n, 'the button is there'); fire(n, 'click'); await settle(); },
     type(words, caret = words.length) { const t = $('tkSay'); t.focus(); t.value = words; t.selectionStart = t.selectionEnd = caret; fire(t, 'input'); },
@@ -576,6 +590,56 @@ test('an Inbox item’s pictures open the same way, a gate’s too, and its page
   assert.equal(over.querySelector('[data-zm="talk"]').hidden, true, 'the lead can’t be pointed at a gate’s file by name');
   p.fire(over, 'keydown', { key: 'Escape' });
   assert.ok(!press(all).stopped, 'a page is not a picture');
+});
+
+// ── Pictures on the project map (Talk.look): the map opens them as the conversation does ──
+async function map(opts) {
+  const s = server(), p = await page(s, new Map(), opts), back = p.past(), said = [];
+  p.doc.documentElement.dataset.motion = 'reduce';
+  p.$('view').innerHTML = '<div class="pm-canvas" tabindex="0"></div>';
+  const canvas = p.$('view').querySelector('.pm-canvas'), over = p.$('tkOver');
+  const item = (name, say) => ({ a: 'app', id: `A-1/${name}`, src: `http://pc:4999/view/ok/${name}`, title: name, on: 'map', ...(say && { say: () => say(name) }) });
+  const it = () => over.querySelectorAll('.zm-it').at(-1);
+  return { s, p, back, said, canvas, over, item, it, key: key => p.fire(over, 'keydown', { key }), talk: () => p.click(over.querySelector('[data-zm="talk"]')) };
+}
+
+test('the map opens its own list of pictures over the window, and closing returns the keyboard to the map', async () => {
+  const g = await map();
+  g.p.ctx.Talk.look([g.item('one.png'), g.item('two.png')], 0, { left: 10, top: 10, width: 100, height: 80 });
+  assert.equal(g.over.hidden, false);
+  assert.match(g.it().src, /one\.png$/);
+  g.key('ArrowRight');
+  assert.match(g.it().src, /two\.png$/);
+  g.key('Escape'); await g.back();
+  assert.equal(g.over.hidden, true);
+  assert.equal(g.p.doc.activeElement, g.canvas);
+});
+
+test('Talk about this on a picture with its own say: the picture closes first, then say runs, and its message box stays', async () => {
+  for (const phone of [false, true]) {
+    const g = await map({ phone });
+    const say = name => { g.said.push({ name, shut: g.over.hidden }); g.p.ctx.Talk.open('app'); if (phone) g.p.say.focus(); };
+    g.p.ctx.Talk.look([g.item('one.png', say), g.item('two.png', say)], 0, g.canvas);
+    g.key('ArrowRight');
+    await g.talk(); await g.talk(); // a second press before the picture has gone
+    assert.deepEqual(g.said, [], 'not while the picture is still there');
+    await g.back();
+    assert.deepEqual(g.said, [{ name: 'two.png', shut: true }], 'once, for the one on screen');
+    assert.equal(g.p.$('tk').hidden, false, `the talk stays open${phone ? ' on a phone' : ''}`);
+    assert.equal(g.p.doc.activeElement, g.p.say, 'the message box keeps the keyboard');
+    assert.equal(g.p.$('tkWith').textContent, '', 'say does the talking: nothing was added for it');
+    g.p.ctx.Talk.look([g.item('one.png', say)], 0, g.canvas);
+    g.key('Escape'); await g.back();
+    assert.equal(g.said.length, 1, 'closing it any other way says nothing');
+  }
+});
+
+test('a picture without a say of its own is still put into the message', async () => {
+  const g = await map();
+  g.p.ctx.Talk.look([g.item('one.png')], 0, g.canvas);
+  await g.talk(); await g.back();
+  assert.equal(g.over.hidden, true);
+  assert.match(g.p.$('tkWith').textContent, /one\.png/);
 });
 
 test('the page loads the talk before app.js, and writing in it does not stop the page’s own news', () => {

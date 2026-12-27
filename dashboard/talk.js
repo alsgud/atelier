@@ -930,7 +930,16 @@ const Talk = (() => {
     layers();
     Zoom.open(over, list.map(x => ({ src: x.src, title: x.title, video: kindOf(x.id) === 'video', talk: !!x.a })), i, {
       from: boxOf(from?.matches?.('.link') ? document.querySelector('#view [data-stage]') : from), at, onStep: set, onClose: closeView,
-      onTalk: n => about(list[n].a, { kind: 'picture', id: list[n].id, label: list[n].title }),
+      // An item with its own say() answers for itself. It runs once the picture's step in the history is really gone
+      // (added after Talk's own popstate, so that one closes it first): any sooner, a talk that say() opens on a phone
+      // would be closed by that same Back, and the focus returning would take the message box's.
+      onTalk: n => {
+        const x = list[n];
+        if (!x.say) return about(x.a, { kind: 'picture', id: x.id, label: x.title });
+        if (viewer.going) return; // pressed again before it had gone
+        addEventListener('popstate', () => x.say(), { once: true });
+        closeView();
+      },
       onFail: async n => { const x = list[n], at = await newLink(x.a, x.id); if (at) x.src = at; return at; },
     });
     over.focus({ preventScroll: true });
@@ -940,6 +949,7 @@ const Talk = (() => {
     chat: x => [...document.querySelectorAll('#tkThread [data-tk="file"], #tkThread [data-tk="about"]')].find(b => b.dataset.id === x.id),
     page: x => [...document.querySelectorAll('#view a.frame')].find(n => linked(n)?.id === x.id),
     stage: () => document.querySelector('#view [data-tk="zoom"]'),
+    map: () => document.querySelector('#view .pm-canvas'),
   };
   function look(a, id, t, from) {
     things.set(`${a}/${id}`, t);
@@ -1370,6 +1380,6 @@ const Talk = (() => {
     if (was && known(was.cur) && (!asScreen() || history.state?.tk === 'talk')) open(was.cur, { push: false, focus: false, as: was.mode === 'full' ? 'full' : 'panel' });
   }
 
-  return { start, resume, marks, open, button, about: thisBtn, show, // An open picture counts too: the page must not reload itself for a new version under it.
+  return { start, resume, marks, open, button, about: thisBtn, show, look: cover, // An open picture counts too: the page must not reload itself for a new version under it.
     holds: n => !!viewer || !!n?.closest?.('#tk') };
 })();
