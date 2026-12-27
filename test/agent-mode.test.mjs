@@ -351,7 +351,8 @@ test('the rest of the drop rows: gates, criteria, checklist, screen, audit, over
     [['criteria', 'alpha', 'retire', 'AC-3', '--note', 'superseded by AC-25'], { kind: 'criteria', action: 'retire', id: 'AC-3', note: 'superseded by AC-25' }, /AC-3 retired/],
     [['criteria', 'alpha', 'request'], { kind: 'criteria-request' }, /review the draft criteria/],
     [['checklist', 'alpha', 'propose', 'Inbox round', '--items', 'Inbox | Bell ', '--by', '2026-12-30', '--finish', '2027-01-31', '--cost', '40', '--no-research', 'known ground'],
-      { kind: 'checklist', action: 'propose', goal: 'Inbox round', items: ['Inbox', 'Bell'], by: '2026-12-30', finish: '2027-01-31', cost: 40, noResearch: 'known ground' }, /Round sent/],
+      // A lead on old instructions still passes dates: rounds have none (R-31), so they aren't sent and it's told once.
+      { kind: 'checklist', action: 'propose', goal: 'Inbox round', items: ['Inbox', 'Bell'], cost: 40, noResearch: 'known ground' }, /Rounds have no dates any more[^\n]*\nRound sent/],
     [['checklist', 'alpha', 'ready', 'C-1', '--how', 'Open the Inbox', '--attach', 'try.png=The Inbox'], { kind: 'checklist', action: 'ready', id: 'C-1', how: 'Open the Inbox', evidence: ['try.png=The Inbox'] }, /C-1 is in the owner's Inbox/],
     [['checklist', 'alpha', 'add', 'A bell', '--owner', 'add a bell'], { kind: 'checklist', action: 'add', text: 'A bell', owner: 'add a bell' }, /Added R-9/],
     [['checklist', 'alpha', 'move', 'C-2', '--owner', 'later'], { kind: 'checklist', action: 'move', id: 'C-2', owner: 'later' }, /C-2 moves/],

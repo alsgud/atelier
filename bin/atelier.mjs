@@ -499,7 +499,7 @@ function agentChecklist() {
   const [alias, action, ...words] = args;
   ownProject(alias);
   const said = {
-    propose: () => 'Round sent to the owner\'s Inbox. Nothing on it can start until they approve; their answer arrives on your watch.',
+    propose: () => `${datesGone()}Round sent to the owner's Inbox. Nothing on it can start until they approve; their answer arrives on your watch.`,
     ready: () => `${args[2]} is in the owner's Inbox to review now, with how to try it: don't also send them an ask to try it.`,
     add: ref => `Added ${ref || 'the line'}.`,
     move: () => `${args[2]} moves to the next round; it goes on your next checklist automatically.`,
@@ -508,7 +508,7 @@ function agentChecklist() {
   }[action];
   let body;
   if (action === 'propose') {
-    body = { goal: words.join(' ') || flagText('goal'), items: flagText('items').split('|').map(s => s.trim()).filter(Boolean), by: flagText('by'), finish: flagText('finish'), cost: flagNum('cost'), why: flagText('why'), research: flagText('research'), noResearch: flagText('no-research') };
+    body = { goal: words.join(' ') || flagText('goal'), items: flagText('items').split('|').map(s => s.trim()).filter(Boolean), cost: flagNum('cost'), why: flagText('why'), research: flagText('research'), noResearch: flagText('no-research') };
   } else if (action === 'ready') {
     body = { id: need(2, 'C-n'), how: flagText('how'), evidence: runFiles(alias), task: flagText('task'), links: commaList('link') };
   } else if (action === 'add') {
@@ -1494,14 +1494,19 @@ function askCmd() {
   console.log(`sent ${a.id} to the owner's Inbox${a.files.length ? ` with ${a.files.length} attachment(s)` : ''}. ${a.run ? `When they approve, the dashboard runs it on their PC (${a.run.shell}, in ${a.run.cwd || 'their home folder'}) and the result arrives on your watch as ask-answered.` : a.kind === 'update' ? 'Nothing waits on it.' : 'Their answer arrives on your watch as ask-answered; keep working on what doesn\'t depend on it.'}`);
 }
 
+// The line a lead on old instructions reads when it still passes --by or --finish: said once, and the round goes on.
+function datesGone() {
+  return flags.by !== undefined || flags.finish !== undefined ? `${checklist.DATES_GONE}\n` : '';
+}
+
 function checklistCmd() {
   const [alias, verb, ...words] = args;
-  if (!alias) throw new Error('usage: atelier checklist <alias>   (what is on the current round)\n       atelier checklist <alias> propose "<goal>" --items "a | b | c" --by YYYY-MM-DD --finish YYYY-MM-DD --cost <dollars> --research atelier/research/x.md | --no-research "<why>" [--why "..."]\n       atelier checklist <alias> ready <C-n> --how "<how the owner tries it>" [--attach "a.png=What it shows | ..."] [--task <id>] [--link url]\n       atelier checklist <alias> add "<line>" --owner "<their words>"\n       atelier checklist <alias> move <C-n> --owner "<their words>"   (to the next round)\n       atelier checklist <alias> drop <C-n> --owner "<their words>"   (for good: never carried to a new round)\n       atelier checklist <alias> withdraw');
+  if (!alias) throw new Error('usage: atelier checklist <alias>   (what is on the current round)\n       atelier checklist <alias> propose "<goal>" --items "a | b | c" --cost <dollars> --research atelier/research/x.md | --no-research "<why>" [--why "..."]\n       atelier checklist <alias> ready <C-n> --how "<how the owner tries it>" [--attach "a.png=What it shows | ..."] [--task <id>] [--link url]\n       atelier checklist <alias> add "<line>" --owner "<their words>"\n       atelier checklist <alias> move <C-n> --owner "<their words>"   (to the next round)\n       atelier checklist <alias> drop <C-n> --owner "<their words>"   (for good: never carried to a new round)\n       atelier checklist <alias> withdraw');
   project.load(alias);
   const str = k => typeof flags[k] === 'string' ? flags[k] : '';
   if (verb === 'propose') {
-    const r = checklist.propose(alias, { goal: words.join(' ') || str('goal'), items: str('items').split('|'), by: str('by'), finish: str('finish'), cost: flags.cost, why: str('why'), research: str('research'), noResearch: str('no-research') });
-    return console.log(`round ${r.n} sent to the owner's Inbox: ${r.items.map(i => i.id).join(', ')}. Nothing on it can start until they approve; their answer arrives on your watch.`);
+    const r = checklist.propose(alias, { goal: words.join(' ') || str('goal'), items: str('items').split('|'), cost: flags.cost, why: str('why'), research: str('research'), noResearch: str('no-research') });
+    return console.log(`${datesGone()}round ${r.n} sent to the owner's Inbox: ${r.items.map(i => i.id).join(', ')}. Nothing on it can start until they approve; their answer arrives on your watch.`);
   }
   if (verb === 'ready') {
     const { item, left } = checklist.ready(alias, need(2, 'C-n'), { how: str('how'), attach: asks.attachList(str('attach')), task: str('task'), links: str('link').split(',').map(s => s.trim()) });
@@ -1522,7 +1527,8 @@ function checklistCmd() {
   const list = checklist.rounds(alias);
   const r = checklist.current(alias) || list.at(-1);
   if (!r) return console.log(`no checklist yet. Propose the first: atelier checklist ${alias} propose ...`);
-  console.log(`round ${r.n} (${r.status}): ${r.goal}\ntarget ${r.by} · about $${r.cost} · whole project by ${r.finish}`);
+  const far = checklist.progress(alias, r);
+  console.log(`round ${r.n} (${r.status}): ${r.goal}\n${far.say} (${far.accepted} accepted) · ${checklist.used(alias, r).tokens.toLocaleString('en-US')} tokens`);
   const mine = cards.all().map(c => c.meta).filter(m => m.project === alias);
   for (const i of r.items) {
     const t = mine.filter(m => String(m.for || '').split(',').includes(i.id));
@@ -2195,7 +2201,7 @@ function leadContext(alias) {
     (o => o.length ? `In the owner's Inbox from you, unanswered: ${o.map(x => `${x.id} ${x.title}`).join('; ')}. Their answers arrive on your watch as ask-answered.` : '')(asks.forOwner(alias).filter(x => x.status === 'open')),
     (n => n.length ? `The owner wrote to you and is waiting for a reply: ${n.map(x => `${x.id} "${x.body.slice(0, 200)}"`).join('; ')}. Reply with atelier ask ${alias} reply <A-n> "...".` : '')(asks.forLead(alias)),
     talk.length ? chat.forLead(alias, talk) : '',
-    (r => r ? `Current checklist: round ${r.n} (${r.status}), target ${r.by}: ${r.goal}. Lines: ${r.items.map(i => `${i.id} ${i.status}`).join(', ')} (atelier checklist ${alias}). Build only these; no new checklist until the owner has reviewed this one.` : `No checklist is open, so no new work can start. Propose the next small round now: atelier checklist ${alias} propose (see Small rounds in your instructions).`)(checklist.current(alias)),
+    (r => r ? `Current checklist: round ${r.n} (${r.status}), ${checklist.progress(alias, r).say}: ${r.goal}. Lines: ${r.items.map(i => `${i.id} ${i.status}`).join(', ')} (atelier checklist ${alias}). Build only these; no new checklist until the owner has reviewed this one.` : `No checklist is open, so no new work can start. Propose the next small round now: atelier checklist ${alias} propose (see Small rounds in your instructions).`)(checklist.current(alias)),
     `Criteria: ${crit.length ? crit.map(c => `${c.id} ${c.status}`).join(', ') : 'none yet'} (atelier criteria ${alias} list)`,
     'Read now: atelier/CHARTER.md, atelier/RULINGS.md, atelier/PLAN.md, atelier/LEDGER.md. Then run `atelier digest` and `atelier board ' + alias + '`.',
   ].filter(Boolean);

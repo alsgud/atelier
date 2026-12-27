@@ -41,6 +41,11 @@ test('fingerprints are what they were before the move', () => {
   assert.equal(v.versions.gate({}, 'abc'), 'abc');
 });
 
+test('a round stored with dates, before rounds lost them (R-31), keeps its fingerprint', () => {
+  const old = { n: 1, goal: 'Old goal', why: '', by: '2026-12-30', finish: '2027-02-01', cost: 40, status: 'proposed', items: [{ id: 'C-1', text: 'First' }, { id: 'C-2', text: 'Second' }] };
+  assert.equal(v.versions.round(old), 'f45ec2f162b9f91d');
+});
+
 test('an ask’s fingerprint changes when a plan it carries changes', () => {
   fs.mkdirSync(path.dirname(cards.cardPath('pl1')), { recursive: true });
   cards.save({ meta: { id: 'pl1', title: 'Plan', status: 'planned' }, body: 'one' });

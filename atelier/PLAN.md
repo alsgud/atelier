@@ -85,6 +85,8 @@ Lines, in order: the agents' account (moved from C-45, owner's switch) · areas 
 - On approval: record the charter addition (notes and areas reach the teams) and ask the owner to add it in the dashboard, since only they edit the charter.
 
 ### Next round candidates (left over from round 6; the lines above cover some)
+- **Put early (security, d35v, 28 Dec): versions that leave out things the owner sees**, so a press in the up to 15 s before the page hears of the change is still accepted. lib/versions.mjs: V.criterion (proof notes and files), V.finding (reversibility), V.gate (the document's text when it is already on main), V.plan (default budget, the outcomes' wording), V.runChange (role), V.dial (to); attached files count by name, not by contents. Also taking the lead's charter draft from the Inbox sends charter-save with no base, so it could overwrite a charter written meanwhile. Small backend task.
+- One rule for "waits for the owner", shared by lib/inbox.mjs and lib/project-map.mjs (runs/mkbj/REVIEW.md). A task's file list can't be widened once it runs, and edits outside it are taken out: it cost 5dte and d35v a round each (28 Dec).
 - Test and screenshot runs never sign in to the real dashboard, and never-reused sign-ins expire fast (owner, 22 Dec: "why are there tens of saved devices"; 34 of 38 were used once).
 - Tasks that start, stick or come back when they shouldn't: a cancelled task ran again after a resume (tebf); `--after` tasks start while a dependency is paused or queued (g6ex); a dead runner's briefly held lock strands its task (jxby; check what 9n37 already covers).
 - `atelier land` on a task whose branch moved elsewhere tests stale worktree files (an8d).
