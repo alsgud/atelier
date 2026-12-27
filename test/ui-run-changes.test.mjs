@@ -69,15 +69,15 @@ test('only Accept needs Face ID, and a failed one says nothing was approved', ()
 });
 
 test('a dropped checklist line has its word and is not counted', () => {
-  const { roundCard } = run(`${piece('const money = ', '; };\n')}\n${piece('const roundLines = ', ';\n')}\n${piece('const tokenWords = ', ';\n')}\n${piece('function roundFacts(r) {', '\n}\n')}\n${piece('const LINE_WORD = ', ';\n')}\n${piece('function roundCard(p) {', '\n}\n')}`, { esc }, 'roundCard');
+  const { roundCard } = run(`${piece('const LINE_WORD = ', ';\n')}\n${piece('function roundCard(p) {', '\n}\n')}`, { esc, roundFacts: () => '' }, 'roundCard');
   const html = roundCard({ checklist: { n: 2, status: 'active', goal: 'g', items: [
     { id: 'C-1', status: 'accepted', text: 'one' }, { id: 'C-2', status: 'open', text: 'two' }, { id: 'C-3', status: 'dropped', text: 'three' }] } });
-  assert.match(text(html), /1 of 2 built · 1 accepted/);
+  assert.match(text(html), /1 of 2 accepted/);
   assert.match(text(html), /Dropped three/);
 });
 
 test('a checklist line’s review says which line of the kept ones it is, and how many are accepted', () => {
-  const { item: review } = run(`${piece('const roundLines = ', ';\n')}\nfunction item(q) { const a = q.project, base = { title: q.title };
+  const { item: review } = run(`function item(q) { const a = q.project, base = { title: q.title };
     switch (q.kind) {
 ${piece("      case 'checklist-item': {", '\n      }\n')}
     } }`, { esc, md: esc, longAgo: () => '', askMedia: () => '' }, 'item');

@@ -12,9 +12,7 @@
 /* ── The mic in every text box ─────────────────────────────────────
    A small button in the box's bottom-right corner. While listening it turns into a stop button whose ring
    grows with your voice, and the box is outlined so you can see where the words are going. */
-/* :where(), so a box that places itself keeps its place. As a plain class this turned the task page's sticky answer
-   dock relative, lifted by its own bottom offset onto the last suggested answer (C-68). */
-:where(.mic-host) { position: relative; }
+.mic-host { position: relative; }
 textarea.has-mic { padding-right: 40px; }
 .mic { position: absolute; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-full, 999px); background: transparent; color: var(--text-3); cursor: pointer; --lvl: 0; }
 .mic:hover { color: var(--text-1, inherit); background: color-mix(in srgb, currentColor 10%, transparent); }
