@@ -4281,9 +4281,9 @@ const Project = (() => {
   const head = (p, S) => {
     const a = esc(p.alias), gh = p.github?.problem && p.autonomy !== 'branch' && !p.closed, q = gh && Rows.own(p).find(x => x.kind === 'github');
     const lead = p.closed ? '<span class="p-lead is-off"><span>Closed</span></span>' : S.lead
-      ? `<div class="p-menu"><button class="btn btn-secondary lead-b p-lead" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lead-menu" data-pa="menu">${dot('active')}Lead on${I('chevron-down')}</button>
+      ? `<div class="p-menu p-lead"><button class="btn btn-secondary lead-b" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lead-menu" data-pa="menu">${dot('active')}Lead on${I('chevron-down')}</button>
            <div class="p-pop" id="lead-menu" hidden><button type="button" data-pa="restart">${I('refresh')}<span>Restart the lead<small>It picks up where it left off</small></span></button><button type="button" data-pa="stop">${I('x')}<span>Stop the lead…<small>Running tasks finish first</small></span></button><p>In the Claude app it is called “${a} lead”.</p></div></div>`
-      : `<button class="btn btn-primary lead-b" type="button" data-pa="start">${I('play')}Start the lead</button>`;
+      : `<span class="p-lead is-off"><button class="btn btn-primary lead-b" type="button" data-pa="start">${I('play')}Start the lead</button></span>`;
     return headOf(p.alias, `${gh ? `<a class="p-gh" href="${q ? inbox(q) : href(p.alias, 'settings', 'github')}" title="${esc(p.github.problem)}">${I('blocked')}<span>Not on GitHub</span></a>` : ''}${lead}`, talkBtn(p.alias));
   };
   // The red dot: something behind this tab needs the owner now.

@@ -351,7 +351,6 @@
 
 /* The lead: its state and its menu are one control */
 .project .lead-b { gap: var(--space-2); }
-.project .btn-secondary.lead-b { color: var(--text); }
 .project .lead-b .dot { flex: none; }
 .project .p-pop p { margin: 0; padding: var(--space-2) var(--space-2-5); color: var(--text-3); font-size: var(--text-xs); line-height: var(--leading-xs); }
 
@@ -536,7 +535,7 @@
   .project[data-key] > .hf-head h1 { flex: 1; flex-basis: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .project[data-key] > .hf-head .back { min-width: 44px; margin-right: calc(-1 * var(--space-6)); }
   .project[data-key] > .hf-head .back span { display: none; }
-  .project[data-key] > .hf-head :is(.p-menu, .lead-b) { order: 4; margin: 0; }
+  .project[data-key] > .hf-head :is(.p-menu, .p-lead) { order: 4; margin: 0; }
   .project[data-key] > .hf-head .p-gh { min-width: 44px; min-height: 44px; justify-content: center; }
   .project[data-key] > .hf-head .p-gh span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .project[data-key] > .hf-head .end { display: none; }
