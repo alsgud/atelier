@@ -30,6 +30,9 @@ export const FRAMES = 8, WORK = 2, SAID = 3, CHUNK = 60;
 const FRAMED = 'atelier.map.frames', HASH = /^(#\/p\/[^/?]+\/map)(?:\/([^/?]+))?\/?(?:\?.*)?$/;
 const button = (cls, name, f, ...kids) => { const b = el('button', cls, ...kids); b.type = 'button'; if (name) b.setAttribute('aria-label', name); b.onclick = f; return b; };
 const put = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+/* What a thing is called in a whole sentence. Its name may be only its first four words (lib/project-map.mjs), which is fine
+   beside a mark on the map, but reads as a broken-off sentence here ("A red number that"). A task's words are its title. */
+const whole = (n) => (n.kind !== 'task' && n.plain) || n.words || n.name;
 const go = (e, frames, o) => (calm() ? null : e.animate?.(frames, { duration: 420, easing: 'cubic-bezier(.16, 1, .3, 1)', ...o }));
 const after = (a, f) => { if (a) a.onfinish = f; else f(); };
 
@@ -54,7 +57,7 @@ const areas = () => V.m?.areas || [], area = (id) => areas().find((a) => a.id ==
 /* Every picture an area may name: those on the map, then the older ones that aren't. The dashboard turns the addresses of
    the first into full ones, and the others come from the same place. */
 function album() {
-  if (V.album?.of === V.m) return V.album.by; const by = new Map(), pics = V.m.nodes.filter((n) => n.kind === 'pic'), whole = pics.map((n) => n.small || n.large || '').find((u) => /^https?:/.test(u)), at = (u) => (u && whole && u[0] === '/' ? new URL(whole).origin + u : u);
+  if (V.album?.of === V.m) return V.album.by; const by = new Map(), pics = V.m.nodes.filter((n) => n.kind === 'pic'), full = pics.map((n) => n.small || n.large || '').find((u) => /^https?:/.test(u)), at = (u) => (u && full && u[0] === '/' ? new URL(full).origin + u : u);
   for (const n of V.m.areaPics || []) by.set(n.id, { ...n, small: at(n.small), large: at(n.large) }); for (const n of pics) by.set(n.id, n); V.album = { of: V.m, by }; return by;
 }
 
@@ -144,18 +147,18 @@ export const Area = {
     const active = f.work.filter((n) => n.state !== 'stuck'); r.workers = seats(r.workers, (active.length < r.places ? f.work : active).map((n) => n.id), r.places); const stuck = f.work.filter((n) => n.state === 'stuck').length; put(r.working.head, f.work.length <= r.places ? 'Being worked on' : `Being worked on: ${f.work.length - stuck}${stuck ? `, stuck: ${stuck}` : ''}`); r.idle.hidden = !!f.work.length;
     r.work.forEach((s, i) => {
       const n = r.workers[i] && f.work.find((x) => x.id === r.workers[i]), o = n && V.P.by[n.id], p = o && look(o).find((x) => x.n.sub === r.id); s.hidden = !n && !f.work.length && i === 0; s.classList.toggle('pm-ar-free', !n); s.disabled = !n; s.task = n?.id || null; if (!n) return;
-      const stuck = n.state === 'stuck', from = (n.life || []).find(([, k]) => k === 'working')?.[0]; s.classList.toggle('pm-ar-lit', !stuck); picture(s.frame, p ? by.get(p.id) || p.n : null, { first }); s.frame.classList.toggle('pm-ar-dark', !p); put(s.b, n.name); put(s.small, `${role({ n })}. ${stuck ? 'Stuck' : n.state === 'review' ? 'Being checked' : from ? `Started ${ago(from)}` : 'Working on it'}`); s.setAttribute('aria-label', `${n.name}. ${s.small.textContent}`);
+      const stuck = n.state === 'stuck', from = (n.life || []).find(([, k]) => k === 'working')?.[0]; s.classList.toggle('pm-ar-lit', !stuck); picture(s.frame, p ? by.get(p.id) || p.n : null, { first }); s.frame.classList.toggle('pm-ar-dark', !p); put(s.b, clip(whole(n), 160)); put(s.small, `${role({ n })}. ${stuck ? 'Stuck' : n.state === 'review' ? 'Being checked' : from ? `Started ${ago(from)}` : 'Working on it'}`); s.setAttribute('aria-label', `${whole(n)}. ${s.small.textContent}`);
     });
-    const [a, b, c] = $$('p', r.idle); put(a, 'Nobody is here right now.'); put(b, f.done ? `Last finished ${ago(f.done.t)}: ${f.done.name}` : ''); put(c, f.next[0] ? `Next: ${f.next[0].name}${f.next.length > 1 ? `, and ${f.next.length - 1} more` : ''}` : '');
+    const [a, b, c] = $$('p', r.idle); put(a, 'Nobody is here right now.'); put(b, f.done ? `Last finished ${ago(f.done.t)}: ${clip(whole(f.done), 160)}` : ''); put(c, f.next[0] ? `Next: ${clip(whole(f.next[0]), 160)}${f.next.length > 1 ? `, and ${f.next.length - 1} more` : ''}` : '');
     r.words = seats(r.words, f.said.slice(0, r.said.length).map((n) => n.id), r.said.length);
-    r.said.forEach((e, i) => { const n = f.said.find((x) => x.id === r.words[i]), [q, t] = e.children; e.word = n?.id; e.classList.toggle('pm-ar-free', !n); if (!n) return; const own = n.said || n.kind === 'said'; q.className = own ? 'pm-hand' : 'pm-ar-print'; put(q, own ? `“${clip(n.words, 220)}”` : clip(n.plain || n.name, 220)); put(t, upper(n.t ? day(n.t, Date.now()) : 'day not known')); });
+    r.said.forEach((e, i) => { const n = f.said.find((x) => x.id === r.words[i]), [q, t] = e.children; e.word = n?.id; e.classList.toggle('pm-ar-free', !n); if (!n) return; const own = n.said || n.kind === 'said'; q.className = own ? 'pm-hand' : 'pm-ar-print'; put(q, own ? `“${clip(n.words, 220)}”` : clip(whole(n), 220)); put(t, upper(n.t ? day(n.t, Date.now()) : 'day not known')); });
     r.seat = seats(r.seat, f.pics); remember(r.id, r.seat); const last = r.seat.findLastIndex(Boolean); r.around.hidden = last < 0 && !f.older.length; r.frames.forEach((s, i) => { const p = by.get(r.seat[i]) || null; s.hidden = i > last; s.classList.toggle('pm-ar-free', !p); set(s, p, p ? ago(p.t) : ''); });
     r.fold.hidden = !f.older.length; if (f.older.length) { put(r.fold.children[1], `${f.older.length} older`); r.fold.setAttribute('aria-label', `See ${f.older.length} older ${f.older.length > 1 ? 'pictures' : 'picture'}`); $$('.pm-frame', r.fold).forEach((e, i) => { e.hidden = !f.older[i]; picture(e, by.get(f.older[i]) || null, { first }); }); }
   },
   /* What waits for the owner, in red words that keep glowing (R-32, R-33), in a line that is always there. */
   waits(r, l) {
-    const key = l.map((n) => n.id + n.name).join('|') || '-'; if (r.wait.dataset.key === key) return; const held = r.wait.contains(document.activeElement); r.wait.dataset.key = key; r.wait.textContent = ''; if (!l.length) { r.wait.append(el('p', '', 'Nothing here waits for you')); if (held) V.area?.name.focus({ preventScroll: true }); return; }
-    const red = el('span', 'ar-red', 'Waiting for you'), name = (n) => (n.kind === 'said' ? clip(n.words, 60) : n.name), open = (n) => V.P.by[n.id] && details(V.P.by[n.id]); red.dataset.n = 'Waiting for you'; const more = el('div', 'ar-more plate', ...l.map((n) => button('to', '', () => { more.hidden = true; b.setAttribute('aria-expanded', 'false'); open(n); }, el('span', '', name(n))))); more.hidden = true;
+    const key = l.map((n) => n.id + whole(n)).join('|') || '-'; if (r.wait.dataset.key === key) return; const held = r.wait.contains(document.activeElement); r.wait.dataset.key = key; r.wait.textContent = ''; if (!l.length) { r.wait.append(el('p', '', 'Nothing here waits for you')); if (held) V.area?.name.focus({ preventScroll: true }); return; }
+    const red = el('span', 'ar-red', 'Waiting for you'), name = (n) => clip(whole(n), 120), open = (n) => V.P.by[n.id] && details(V.P.by[n.id]); red.dataset.n = 'Waiting for you'; const more = el('div', 'ar-more plate', ...l.map((n) => button('to', '', () => { more.hidden = true; b.setAttribute('aria-expanded', 'false'); open(n); }, el('span', '', name(n))))); more.hidden = true;
     const b = button('ar-ask', '', () => { if (l.length === 1) return open(l[0]); more.hidden = !more.hidden; b.setAttribute('aria-expanded', !more.hidden); }, red, el('span', 'ar-what', l.length > 1 ? `${l.length} things` : name(l[0]))); r.wait.append(b); if (l.length > 1) { b.setAttribute('aria-expanded', 'false'); r.wait.append(more); } if (held) b.focus({ preventScroll: true });
   },
 

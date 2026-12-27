@@ -100,6 +100,16 @@ test('work is live: who is at it, what waits in red, and nobody there', async ()
   M.update(withAreas(at('done', 180)(structuredClone(m)))); await frames(); assert.equal(room().idle.hidden, false); assert.equal(tile.hidden, true); assert.match(room().idle.textContent, /Nobody is here right now\.Last finished 3 h ago/);
 });
 
+test('a decision, the work and what waits are told in whole sentences, not by a name of four words', async () => {
+  const four = (t) => t.split(' ').slice(0, 4).join(' '), rule = 'A red number that needs you has no circle around it: the digits themselves glow until you have dealt with it', long = `${rule}, and ${'so on and '.repeat(20)}on`, title = 'A calmer front page with one swap in the basket';
+  const m = project(2), like = m.nodes.find((n) => n.kind === 'rule' && n.sub === SUB), work = m.nodes.find((n) => n.kind === 'task' && n.sub === SUB); m.nodes = m.nodes.filter((n) => n.main || n.sub !== SUB || n === work);
+  const decided = (id, words, t, more) => ({ ...like, said: 0, plain: undefined, id, name: four(words), words, t: Date.now() - t, ...more }); m.nodes.push(decided('R-91', rule, 1), decided('R-92', long, 2), decided('R-93', rule, 3, { plain: 'Red numbers glow.' })); m.links = m.links.filter((l) => m.nodes.some((n) => n.id === l.a) && m.nodes.some((n) => n.id === l.b)); Object.assign(work, { name: four(title), words: title, state: 'working', t: Date.now(), life: [[Date.now(), 'working']] });
+  for (const f of [m.places.pc, m.places.phone, m.simple.places.pc.at, m.simple.places.phone.at]) for (const id of ['R-91', 'R-92', 'R-93']) f[id] = Object.values(f)[0];
+  await open(withAreas(m, { needs: ['R-91'] })); await enter(); const told = room().said.map((b) => $('span', b).textContent); assert.equal(told[0], rule); assert.match(told[1], /^A red number that needs you .*[^\s]…$/); assert.ok(told[1].length <= 220); assert.equal(told[2], 'Red numbers glow.', 'a plain sentence comes first');
+  const tile = room().work[0]; assert.equal($('.pm-ar-cap', tile).children[1].textContent, title); assert.ok(tile.getAttribute('aria-label').startsWith(`${title}. `)); assert.match($('.pm-ar-what', V.area.root).textContent, /^A red number that needs you has/);
+  for (const [state, says] of [['done', `Last finished just now: ${title}`], ['next', `Next: ${title}`]]) { const n = structuredClone(m); Object.assign(n.nodes.find((x) => x.id === work.id), { state, life: [[Date.now(), state]] }); M.update(withAreas(n)); await frames(); assert.ok(room().idle.textContent.includes(says), room().idle.textContent); }
+});
+
 test('several things that wait are counted, named on a press, and Escape closes that list before the area', async () => {
   const m = project(2), two = m.nodes.filter((n) => n.sub === SUB && !n.main && ['task', 'idea', 'rule'].includes(n.kind)).slice(0, 2).map((n) => n.id); await open(withAreas(m, { needs: two })); await enter(); const ask = $('.pm-ar-ask', V.area.root), list = $('.pm-ar-more', V.area.root); assert.match(ask.textContent, /Waiting for you2 things/); assert.equal(list.hidden, true); ask.click(); assert.equal(list.hidden, false); assert.equal(ask.getAttribute('aria-expanded'), 'true');
   key('Escape'); assert.equal(list.hidden, true); assert.ok(V.area); ask.click(); $$('button', list)[1].click(); assert.ok(two.includes(V.opened.id)); assert.equal(list.hidden, true);
