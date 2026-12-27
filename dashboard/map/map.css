@@ -30,6 +30,20 @@
 .pm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pm-hand { font: 14px/1.55 var(--pm-hand); color: var(--text); overflow-wrap: anywhere; }
 
+/* ── The Map tab: the map takes all the room under the project's tab row, and the page itself never scrolls (app.js,
+   MapTab). --up: how far the head had been scrolled up when you came from another tab (keepUp): it stays there. ── */
+.hf-main:has(> .project > .p-map) { height: calc(100vh - 2 * var(--space-2) + var(--up, 0px)); min-height: 0; margin-top: calc(var(--space-2) - var(--up, 0px)); overflow: clip; }
+.project:has(> .p-map) { min-height: 0; }
+.p-map.hf-body { display: block; min-height: 0; padding: 0; }
+.p-map-in { height: 100%; }
+.p-map-in > .hf-notice { margin: var(--space-6); }
+@media (max-width: 1279px) { .hf-main:has(> .project > .p-map) { height: calc(100dvh + var(--up, 0px)); margin-top: calc(-1 * var(--up, 0px)); } }
+/* The phone: what the two bars leave (shell.css and phone.css keep the tab bar's room under it). */
+@media (max-width: 767px) {
+  .hf:has(.p-map) { height: 100dvh; }
+  .hf-main:has(> .project > .p-map) { height: auto; }
+}
+
 .pm-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .pm-map .pm-canvas:focus-visible { outline-offset: -3px; }
 .pm-canvas.pm-on { cursor: pointer; } .pm-canvas.pm-drag { cursor: grabbing; }
@@ -51,7 +65,7 @@
 .pm-grow { flex: 1; } .pm-bar .pm-grow { pointer-events: none; }
 .pm-find { display: flex; align-items: center; flex: 0 1 400px; min-width: 0; padding-left: 12px; gap: var(--space-2); border-color: var(--border-field); }
 .pm-find > svg { width: 17px; height: 17px; color: var(--text-3); flex: none; }
-.pm-map .pm-find input { flex: 1; min-width: 0; height: 44px; outline: 0; font-size: 16px; -webkit-user-select: text; user-select: text; touch-action: manipulation; } .pm-find input::placeholder { color: var(--text-3); opacity: 1; }
+.pm-map .pm-find input { flex: 1; min-width: 0; height: 44px; outline: 0; box-shadow: none; font-size: 16px; -webkit-user-select: text; user-select: text; touch-action: manipulation; } .pm-find input::placeholder { color: var(--text-3); opacity: 1; }
 .pm-find:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; } .pm-map .pm-clear { padding: 0; }
 .pm-seg { display: flex; } .pm-map .pm-btn[aria-pressed="true"] { background: var(--surface-selected); color: var(--text); } [data-theme="light"] .pm-map .pm-btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--border-field); }
 .pm-found { position: absolute; z-index: 5; top: calc(66px + var(--pm-top)); left: calc(12px + var(--pm-left)); right: calc(12px + var(--pm-right)); display: flex; justify-content: center; pointer-events: none; }
@@ -63,6 +77,9 @@
 /* The story or the list lies over the right edge: in Full the bars make way, in Simple the foot goes. */
 .pm-map:not(.pm-phone):is(.pm-told, .pm-listing) .pm-found, .pm-map:not(.pm-phone).pm-told[data-view="full"] .pm-low { right: calc(var(--pm-panel) + 24px + var(--pm-right)); }
 .pm-told[data-view="simple"] .pm-low, .pm-phone.pm-told .pm-low { display: none; }
+/* Nothing in the foot is ever squeezed; when it is too narrow, fitLow in map.js says what makes way. */
+.pm-low > :not(.pm-grow) { flex: none; } .pm-status .pm-word { white-space: pre; }
+.pm-low[data-tight~="1"] :is(.pm-play, .pm-told-it) span, .pm-map .pm-low[data-tight~="2"] > :is(.pm-play, .pm-told-it), .pm-low[data-tight~="3"] .pm-word, .pm-low[data-tight~="4"] > .pm-seg { display: none; } .pm-map .pm-low[data-tight~="1"] > :is(.pm-play, .pm-told-it) { padding: 0; }
 
 /* ── Who is at work: always readable, at any distance ── */
 .pm-map .pm-live { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 7px; margin: -16px 0 0 -16px; border-radius: 16px; background: var(--surface); color: var(--text); font-size: var(--text-sm); white-space: nowrap; pointer-events: auto; box-shadow: 0 0 0 1.5px var(--pm-c), 0 6px 18px rgba(0, 0, 0, .35); transition: opacity var(--dur-base); --pm-c: var(--active); }

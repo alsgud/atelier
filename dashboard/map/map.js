@@ -73,7 +73,7 @@ export function update(m) {
   if (!V.root || !m) return; if (!m.nodes && !m.same) { if (m.offline && !V.offline) lost(); else if (m.offline === false && V.offline) { V.offline = false; V.misses = 0; state(); status(); refresh(); } return; }
   if (m.same && !V.m) return; reached(); if (m.same) return status(); V.ask = null; clearTimeout(V.slow); if (m.building && !m.nodes.length) V.again = setTimeout(refresh, 3000);
   if (!m.nodes.some((n) => n.main)) { V.empty = m; if (V.m) V.m = { ...V.m, problem: m.problem }; state(); return status(); }
-  V.empty = null; const first = !V.m; V.m = m; if (first) { state(); return begin(V.view); }
+  V.empty = null; const first = !V.m; V.m = m; if (first) { state(); begin(V.view); if (V.pressed && (!document.activeElement || document.activeElement === document.body)) V.ui.box.focus({ preventScroll: true }); V.pressed = false; return; }
   for (const P of Object.values(V.views)) merge(P, m); const { P } = V, here = (o) => o && P.by[o.id] === o;
   V.hits = V.hits.filter(here); for (const k of ['hover', 'sel', 'pick']) if (V[k] && !here(V[k])) V[k] = null; if (P.view === 'simple' && !V.pick && Story.now?.of?.main && !here(Story.now.of)) Story.hide(); if (V.peek && !here(V.peek.o)) unpeek(); for (const p of V.pops) if (!here(p.o)) p.e.remove(); V.pops = V.pops.filter((p) => here(p.o));
   if (full()) { Full.setup(P); team(); Full.spare(); } else Room.arrive(P.fresh);
@@ -123,7 +123,8 @@ function state(as) {
   if (V.failed || V.offline) [title, line, again] = ['The map can’t be reached', 'Your device isn’t connected to Atelier right now. The map opens by itself when it is.', true]; else if (as === 'wait') title = 'Opening the map';
   else if (m?.building) [title, line] = ['Making the first map', 'Atelier is reading this project’s ideas, decisions, work and pictures. It takes about a minute, and the map appears here by itself.'];
   else if (m?.problem) [title, line, again] = ['No map yet', m.problem, true]; else if (m) [title, line] = ['Nothing to show yet', 'Ideas, decisions and work appear here as soon as this project has some.']; else return;
-  s.append(el('h2', '', title), el('p', '', line)); if (again) { const b = el('button', 'btn plate', 'Try again'); b.type = 'button'; b.onclick = () => { reached(); V.empty = null; state('wait'); refresh(); }; s.append(b); }
+  s.append(el('h2', '', title), el('p', '', line)); if (again) { const b = el('button', 'btn plate', 'Try again'); b.type = 'button'; b.onclick = () => { reached(); V.empty = null; V.pressed = true; state('wait'); refresh(); }; s.append(b); }
+  if (V.pressed && again) { V.pressed = false; if (!document.activeElement || document.activeElement === document.body) $('button', s).focus({ preventScroll: true }); } // pressing it took the button away: the keyboard gets the new one
 }
 /* Who is stuck, at work, just finished: each one lights its things. When the map may be old, it says that instead. */
 function status() {
@@ -131,9 +132,18 @@ function status() {
   const b = (cls, icon, text, name, f, key) => { const x = el('button', 'btn', el('span', `sign ${cls}`, icon), text); x.type = 'button'; if (name) x.setAttribute('aria-label', name); if (key) { x.dataset.key = key; x.setAttribute('aria-pressed', V.group?.key === key); } x.onclick = f; s.append(x); return x; };
   const old = V.offline ? ['Offline', `You are offline. This is the map as it was at ${new Date(V.m.at || V.m.now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. It catches up by itself when the connection is back.`] : V.m.problem ? [V.phone ? 'Old' : 'Not up to date', V.m.problem] : null; if (!old) V.ui.why.hidden = true; else { V.ui.why.textContent = old[1]; const x = b('o', svg(ICON.off), old[0], null, () => { V.ui.why.hidden = !V.ui.why.hidden; x.setAttribute('aria-expanded', !V.ui.why.hidden); }); x.setAttribute('aria-expanded', !V.ui.why.hidden); }
   if (!V.offline) for (const [c, f, text, long] of [['s', (o) => o.state === 'stuck', 'stuck', 'Stuck'], ['w', (o) => ['working', 'review'].includes(o.state), 'working', 'Working now'], ['d', isFresh, 'finished today', 'Finished in the last day']]) {
-    const l = P.all.filter(f); if (!l.length || (old && V.phone && c === 'd')) continue; const word = V.phone ? (V.w < 375 ? '' : text.split(' ')[0]) : text; b(c, c === 'd' ? svg(ICON.tick) : windowMark(), `${l.length} ${word}`.trim(), `${l.length} ${text}`, () => gather(long, l, 's:' + c), 's:' + c);
+    const l = P.all.filter(f); if (!l.length || (old && V.phone && c === 'd')) continue; const word = V.phone ? (V.w < 375 ? '' : text.split(' ')[0]) : text; b(c, c === 'd' ? svg(ICON.tick) : windowMark(), el('span', '', `${l.length}`, word && el('span', 'word', ` ${word}`)), `${l.length} ${text}`, () => gather(long, l, 's:' + c), 's:' + c);
   }
-  if (!s.children.length) s.append(el('span', 'btn quiet', V.phone ? 'Nobody at work' : 'Nobody is working right now')); if (held) $(`[data-key="${held}"]`, s)?.focus({ preventScroll: true });
+  if (!s.children.length) s.append(el('span', 'btn quiet', V.phone ? 'Nobody at work' : 'Nobody is working right now')); if (held) $(`[data-key="${held}"]`, s)?.focus({ preventScroll: true }); fitLow();
+}
+/* The bar at the foot keeps clear of the story, and beside an open conversation little room is left for it. It gives up
+   what it can spare, a step at a time, until the rest fits: 1 the words of Replay and What happened, 2 those two, 3 the
+   words after the numbers, 4 the zoom buttons. Measured, because what stands there changes with the project. A phone has
+   its own rules. */
+function fitLow() {
+  const { low, story, box } = V.ui, on = document.activeElement; delete low.dataset.tight; if (V.phone) return;
+  for (let n = 1; n < 5 && low.scrollWidth > low.clientWidth; n++) low.dataset.tight = '1 2 3 4'.slice(0, n * 2 - 1);
+  if (low.dataset.tight && low.contains(on) && !on.offsetParent) (story.hidden ? box : $('h2', story)).focus({ preventScroll: true }); // the pressed button made way
 }
 
 function colours() {
@@ -214,7 +224,7 @@ function pop(o) {
 }
 export function point(o, now) {
   if (o === V.hover && !now) return; V.hover = o; clearTimeout(V.peekTimer); V.ui.box.classList.toggle('pm-on', !!o); light(); if (full()) moved();
-  const show_ = () => { unpeek(); if (!V.root || !o || (!full() && (V.phone || (Story.now && o === V.sel)))) return; const e = pop(o); V.ui.air.append(e); e.style.transition = 'none'; const [t, , b] = pad(), over = e.offsetHeight - (V.h - t - b); if (over > 0) { const h = parseFloat(e.style.getPropertyValue('--h')); if (h) e.style.setProperty('--h', Math.max(80, h - over) + 'px'); } V.peek = { o, e, w: e.offsetWidth, h: e.offsetHeight }; peekAt(); e.getBoundingClientRect(); e.style.transition = ''; e.classList.add('pm-in'); }; // it grows out of the thing itself, never flies in from a corner
+  const show_ = () => { unpeek(); if (!V.root || !o || (!full() && (V.phone || (Story.now && o === V.sel)))) return; const e = pop(o); V.ui.air.append(e); e.style.transition = 'none'; const [t, , b] = pad(), over = e.offsetHeight - (V.h - t - b); if (over > 0) { const h = parseFloat(e.style.getPropertyValue('--h')); if (h - over >= 48) e.style.setProperty('--h', h - over + 'px'); else { e.querySelector('.pm-fan')?.remove(); e.classList.add('pm-plain'); } } V.peek = { o, e, w: e.offsetWidth, h: e.offsetHeight }; peekAt(); e.getBoundingClientRect(); e.style.transition = ''; e.classList.add('pm-in'); }; // it grows out of the thing itself, never flies in from a corner
   if (now || calm()) show_(); else V.peekTimer = setTimeout(show_, o ? (o.main && !full() ? 420 : V.peek ? 45 : 90) : 60);
 }
 export function unpeek() { clearTimeout(V.peekTimer); if (!V.peek) return; const { e } = V.peek; e.classList.remove('pm-in'); setTimeout(() => e.remove(), 170); V.peek = null; }
@@ -319,7 +329,7 @@ function listen(signal) {
   on(root, 'keydown', (e) => { if (keys(e)) { e.preventDefault(); e.stopPropagation(); } }); on(document, 'keydown', (e) => { if (e.target === document.body && !e.defaultPrevented && (e.key === '/' || e.key === 'Escape') && keys(e)) e.preventDefault(); });
   on(window, 'online', () => { V.misses = 0; refresh(); }); on(window, 'offline', () => refresh()); // on the PC Atelier is still there without a network: ask, don't assume
   /* A box can get its first size after it is there, and grows with the window: so watch the box, not the window. */
-  V.watch = new ResizeObserver(resized); V.watch.observe(root); V.themes = new MutationObserver(() => { colours(); need(); }); V.themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  V.watch = new ResizeObserver(() => { resized(); if (V.root) fitLow(); }); V.watch.observe(root); V.watch.observe(V.ui.low); V.themes = new MutationObserver(() => { colours(); need(); }); V.themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }
 function resized() {
   if (!V.root || (V.root.clientWidth === V.w && V.root.clientHeight === V.h)) return; if (!V.P) return size(); const still = V.arrived && ['x', 'y', 'k'].every((a) => V.arrived[a] === V.cam[a]), all = Math.abs(V.cam.k / whole().k - 1) < 0.03, phone = V.phone; size(); if (!V.w) return; const anew = reseat(V.P); if (anew) for (const P of Object.values(V.views)) if (P !== V.P) P.cam = null;

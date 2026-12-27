@@ -209,7 +209,7 @@ const typeOf = q => {
     question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'agent-signin': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi', 'gate-reopen': 'decide', holdout: 'decide', 'run-change': 'fyi' }[q.kind] || 'fyi';
 };
 const shortDay = d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-const roundFacts = r => `<dl class="m-facts"><div><dt>Ready for you by</dt><dd>${esc(shortDay(r.by))}</dd></div><div><dt>Costs about</dt><dd class="num">$${esc(r.cost)}${r.spent ? ` · $${esc(r.spent)} so far` : ''}</dd></div><div><dt>Whole project done by</dt><dd>${esc(shortDay(r.finish))}</dd></div></dl>`;
+const roundFacts = r => `<dl class="m-facts"><div><dt>Ready for you by</dt><dd>${esc(shortDay(r.by))}</dd></div><div><dt>Costs about</dt><dd class="num">$${esc(r.cost)}${r.spent ? ` · $${esc(r.spent)} so far on its tasks` : ''}</dd></div><div><dt>Whole project done by</dt><dd>${esc(shortDay(r.finish))}</dd></div></dl>`;
 // The project's current round, at the top of its page: the one list the team is working from.
 const LINE_WORD = { open: 'To build', ready: 'Ready', accepted: 'Accepted', 'sent-back': 'Sent back', moved: 'Next round', dropped: 'Dropped' };
 function roundCard(p) {
@@ -310,8 +310,8 @@ function reasonWords(t) {
 const STATUS_WORD = { 'needs-you': 'Needs you', running: 'Working', queued: 'Queued', planned: 'Waiting for your OK', requested: 'Request', review: 'In review', done: 'Done', stalled: 'Stalled', failed: 'Failed', cancelled: 'Cancelled', paused: 'Paused' };
 
 // ---------- data ----------
-async function get(path) {
-  const r = await fetch(path, { credentials: 'same-origin' });
+async function get(path, opts) {
+  const r = await fetch(path, { credentials: 'same-origin', ...opts });
   if (r.status === 401) { renderLogin(); throw new Error('signed out'); }
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const j = await r.json();
@@ -629,6 +629,7 @@ async function route({ refreshing = false, wait = false } = {}) {
   const toY = () => { if (wantY !== null && screenOf(location.hash) === screen && Math.abs(scrollY - wantY) > 1) scrollTo({ top: wantY }); };
   const draw = async () => {
     try {
+      if (kind !== 'p' || b !== 'map') MapTab.leave();
       if (kind === 'inbox' || !kind) return Inbox.show(a ? decodeURIComponent(a) : null, { refreshing });
       Inbox.leave();
       if (!state) return renderPageError();
@@ -3512,10 +3513,108 @@ function patchRegions(root, regions, parts, fill) {
   });
 }
 
+// ---------- a project's Map tab (C-58) ----------
+// dashboard/map/ draws the map and knows nothing of the dashboard; this is its place in it. It hands over the answers of
+// GET /api/map/<alias>, asks for news every few seconds while the tab is open and on screen (asking with the version it
+// has, which costs next to nothing), and joins the map to the conversation with the lead and the full-screen viewer.
+// The map lives in one box that the page's own redraws never touch: they only put it back in its place.
+const MapTab = (() => {
+  const EVERY = 4_000, LONGEST = 10_000, last = new Map(); // alias → its last map, so coming back paints at once
+  const box = document.createElement('div');
+  box.className = 'p-map-in';
+  let map = null, coming = null, on = '', turn = 0, timer = 0, v, down = false, making = false;
+  const code = () => (coming ||= import('./map/map.js').then(m => (map = m), e => { coming = null; throw e; }));
+  const at = (port, p) => (port && p ? `${location.protocol}//${location.hostname}:${vport(port)}${p}` : null);
+
+  // It fails rather than hangs, or the map would stand on "Opening the map".
+  async function ask(a, had) {
+    const mine = turn, m = await get(`/api/map/${encodeURIComponent(a)}${had ? `?v=${encodeURIComponent(had)}` : ''}`, { signal: AbortSignal.timeout(LONGEST) });
+    if (!m.same) for (const n of m.nodes) if (n.kind === 'pic') { n.small = at(m.viewPort, n.small); n.large = at(m.viewPort, n.large); }
+    if (!m.same && m.nodes.length) last.set(a, m);
+    if (mine === turn) { v = m.v; down = false; making = !m.same && m.building && !m.nodes.length; }
+    return m;
+  }
+  // While it can't be reached, or its first map is being made, the map asks by itself (map.js).
+  function next() { clearTimeout(timer); timer = setTimeout(news, EVERY); }
+  async function news() {
+    const mine = turn;
+    if (on && map && !down && !making && !document.hidden) {
+      try {
+        const m = await ask(on, v);
+        if (mine === turn && !m.same) map.update(m);
+      } catch (e) {
+        if (mine !== turn || e.message === 'signed out') return;
+        down = true; map.update({ offline: true });
+      }
+    }
+    if (mine === turn) next();
+  }
+  document.addEventListener('visibilitychange', () => { if (on && !document.hidden) { clearTimeout(timer); news(); } });
+
+  // "Talk about this": the conversation with this project's lead opens with the thing named, and nothing is sent. Talk has
+  // its own chip for a task, a document and a task's picture (the same button every page draws). Anything else, an idea
+  // or a decision, is named in the message itself, where the owner sees it and can change it.
+  const WORDS = { part: 'the subject', piece: 'the piece', idea: 'the idea', rule: 'the decision', said: 'what I said', pic: 'the picture' };
+  const taskPicture = id => /^p:(\w+):(.+)$/.exec(id)?.slice(1).join('/');
+  let named = '';
+  async function tell(a, { id, kind, name, picture }) {
+    const of = kind === 'task' ? ['task', id] : kind === 'doc' ? ['doc', id.replace(/^d:/, '')] : kind === 'pic' && taskPicture(id) ? ['picture', taskPicture(id)] : null;
+    const words = of ? '' : `About ${WORDS[kind] || 'this'} “${name}”: `;
+    if (!await Talk.open(a, { focus: false })) return;
+    const say = $('tkSay'), write = text => { say.value = text; say.dispatchEvent(new Event('input', { bubbles: true })); };
+    // Named and then left for another thing, with nothing written after it: it gives way to that one.
+    const had = named && say.value.trim() === named.trim() ? '' : say.value;
+    named = words;
+    if (had !== say.value || words) write(!words ? had : had.trim() ? `${had.trimEnd()}\n${words}` : words);
+    if (words) {
+      document.querySelector('#tkWith [data-tk="noabout"]')?.click(); // the message is about this now
+      say.focus({ preventScroll: true });
+      return say.setSelectionRange(say.value.length, say.value.length);
+    }
+    const t = document.createElement('div');
+    t.hidden = true; t.innerHTML = Talk.about(a, of[0], of[1], name);
+    if (kind === 'pic' && picture) t.firstElementChild.dataset.src = picture.src;
+    box.append(t); t.firstElementChild.click(); t.remove();
+  }
+
+  // Called after every draw of the tab: the page around the map may be a new one.
+  function show(a) {
+    const place = document.querySelector('#view .p-map');
+    if (!place) return;
+    if (on !== a) leave();
+    if (box.parentElement !== place) place.replaceChildren(box);
+    if (on === a) return;
+    on = a; v = undefined;
+    const mine = ++turn;
+    code().then(() => {
+      if (mine !== turn) return;
+      box.textContent = '';
+      map.mount(box, {
+        load: ({ v: had }) => (!had && last.has(a) ? Promise.resolve(last.get(a)) : ask(a, had)),
+        onTalk: typeof Talk === 'undefined' ? undefined : x => tell(a, x),
+        // The dashboard's own viewer. A task's picture is known to the lead by its file; any other says its own name.
+        onOpen: typeof Talk !== 'undefined' && Talk.look && (({ list, index, from }) => Talk.look(list.map(x => ({
+          a, id: taskPicture(x.id) || x.id, src: x.src, title: x.title, on: 'map',
+          ...(!taskPicture(x.id) && { say: () => tell(a, { id: x.id, kind: 'pic', name: x.title }) }),
+        })), index, from)),
+      });
+      v = last.get(a)?.v;
+      if (v) news(); else next();
+    }, () => { if (mine === turn) { on = ''; box.innerHTML = loadError('The map'); } }); // the next refresh tries again
+  }
+  function leave() {
+    clearTimeout(timer);
+    if (on) map?.unmount();
+    on = ''; turn++; down = making = false;
+    box.remove();
+  }
+  return { show, leave, warm: () => { (window.requestIdleCallback || setTimeout)(() => { code().catch(() => { /* asked again when the tab opens */ }); }); } };
+})();
+
 const Project = (() => {
   const seen = new Map(); // alias → the last read, so switching to the page paints at once
   let parts = new Map(), pageKey = '';
-  const TABS = ['overview', 'messages', 'tasks', 'outcomes', 'audits', 'docs', 'activity', 'settings'];
+  const TABS = ['overview', 'map', 'messages', 'tasks', 'outcomes', 'audits', 'docs', 'activity', 'settings'];
   const href = (a, tab = 'overview', sub) => `#/p/${encodeURIComponent(a)}/${tab}${sub ? `/${sub}` : ''}`;
   const dot = (k, word) => Office.dotOf(k, word);
   // The status glyph is the Office's window at text size: lit while working, a tick when done (the words carry it).
@@ -3848,7 +3947,7 @@ const Project = (() => {
     return `<header class="hf-head" data-r="head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${a}</h1>${gh}${lead}<span class="end">${liveLine()}${talkBtn(p.alias)}</span></header>`;
   };
   const tabs = (a, tab, S) => `<nav class="tabs p-tabs" aria-label="${esc(a)}" data-r="tabs">${[
-    ['overview', 'Overview'], ['messages', 'Messages', S?.asksOpen || ''], ['tasks', 'Tasks', S?.tasksOpen || ''], ['outcomes', 'Outcomes', S?.outcomes?.of ? `${S.outcomes.met}/${S.outcomes.of}` : ''], ['audits', 'Audits', S?.findingsOpen || ''], ['docs', 'Docs'], ['activity', 'Activity'], ['settings', 'Settings'],
+    ['overview', 'Overview'], ['map', 'Map'], ['messages', 'Messages', S?.asksOpen || ''], ['tasks', 'Tasks', S?.tasksOpen || ''], ['outcomes', 'Outcomes', S?.outcomes?.of ? `${S.outcomes.met}/${S.outcomes.of}` : ''], ['audits', 'Audits', S?.findingsOpen || ''], ['docs', 'Docs'], ['activity', 'Activity'], ['settings', 'Settings'],
   ].map(([k, t, c]) => `<a class="tab" href="${k === 'activity' || k === 'settings' ? `#/${k}?p=${encodeURIComponent(a)}` : href(a, k)}"${tab === k ? ' aria-current="page"' : ''}>${t}${c ? `<span class="count">${c}</span>` : ''}</a>`).join('')}</nav>`;
 
   // ── Mounting and patching ──
@@ -3872,6 +3971,8 @@ const Project = (() => {
       const r = [['round', roundCard(p)], ['now', now(p, S, own)], ['facts', facts(p, S, C)], ['needs', needs(S, own)], ['work', work(p, S)], ['recent', recent(p)]];
       regions.push(...r);
       body = `<div class="p-grid${failedAt ? ' is-stale' : ''}">${r[0][1]}${r[1][1]}${r[2][1]}<div class="p-col">${r[3][1]}${r[4][1]}${r[5][1]}</div></div>`;
+    } else if (tab === 'map') {
+      body = ''; // MapTab's box goes in here, and no redraw goes near it
     } else {
       const html = tab === 'messages' ? messagesTab(p) : tab === 'tasks' ? tasksTab(p, S) : tab === 'outcomes' ? outcomesTab(p, S) : tab === 'audits' ? auditsTab(p, S) : docsTab(p, sub);
       const one = `<div class="p-col p-list" data-r="list">${html}</div>`;
@@ -3887,10 +3988,12 @@ const Project = (() => {
     // On the phone the tab row scrolls sideways; a new one starts at its left end, with the tab just pressed off screen.
     const x = mine ? root.querySelector('.p-tabs')?.scrollLeft : 0;
     const keepSide = () => { if (x) view.querySelector(':scope > .project').querySelector('.p-tabs').scrollLeft = x; };
-    if (root && root.dataset.key === key) { patch(root, regions); return keepSide(); }
-    const y0 = !sub && mine ? scrollY : 0;
-    view.innerHTML = `<div class="project" data-key="${esc(key)}">${regions[0][1]}${regions[1][1]}<div class="hf-body">${body}</div>${dialogs(a)}</div>`;
+    if (root && root.dataset.key === key) { patch(root, regions); if (tab === 'map') MapTab.show(a); return keepSide(); }
+    // The Map tab doesn't scroll: how far the head had gone is kept in --up there (keepTabs).
+    const fromMap = mine && root.dataset.key === `${a}/map/`, y0 = !sub && mine ? (fromMap ? parseFloat(view.style.getPropertyValue('--up')) || 0 : scrollY) : 0;
+    view.innerHTML = `<div class="project" data-key="${esc(key)}">${regions[0][1]}${regions[1][1]}<div class="hf-body${tab === 'map' ? ' p-map' : ''}">${body}</div>${dialogs(a)}</div>`;
     parts = new Map(regions); pageKey = key;
+    if (tab === 'map') { keepSide(); view.style.removeProperty('--up'); if (y0) keepTabs(view.querySelector(':scope > .project'), y0); return MapTab.show(a); }
     const f = view.querySelector('details[data-key="facts"]');
     if (f && isPhone()) f.open = false;
     fillLazy(view);
@@ -3899,18 +4002,21 @@ const Project = (() => {
     // as closed and stop short, leaving it under the head (seen headless, linking from a scrolled tab).
     if (sub && tab === 'docs') { void view.offsetHeight; view.querySelector(`details[data-doc="${CSS.escape(sub)}"]`)?.scrollIntoView({ block: 'start' }); }
     if (y0) keepTabs(view.querySelector(':scope > .project'), y0);
+    if (y0 && fromMap) scrollTo({ top: y0 });
   }
 
   // A tab can be far shorter than the one left (Docs is a list of closed folds, hardly taller than the window). The
   // browser then pulls the scroll back, and the head and tab row jump under the pointer that just pressed Docs (the
   // owner: "the whole screen moves up"). Give the page just enough height to leave them where they were: up to the
   // scroll where the tab row reaches the bar it sticks to, or on the phone, where it doesn't stick, the app bar.
+  // The map fills the room under the tab row, so its page can't scroll: it stands that much higher instead.
   function keepTabs(page, y0) {
     const tabs = page.querySelector('.p-tabs'), css = getComputedStyle(tabs);
     const bar = css.position === 'sticky' ? parseFloat(css.top) : document.querySelector('.hf-top')?.offsetHeight || 0;
     // The tab row's own place in the page, taken from what follows it: a stuck row reports where it is stuck.
     const at = page.querySelector(':scope > .hf-body').getBoundingClientRect().top + scrollY - tabs.offsetHeight;
     const need = Math.min(y0, at - bar), room = () => document.documentElement.scrollHeight - innerHeight;
+    if (need > 0 && pageKey.endsWith('/map/')) return $('view').style.setProperty('--up', `${need}px`);
     if (need <= 0 || room() >= need) return;
     // Twice: the first pixels may only fill space the window's height was already giving the page.
     for (let i = 0; i < 2 && room() < need; i++) page.style.minHeight = `${Math.ceil(page.offsetHeight + need - room())}px`;
@@ -3920,6 +4026,14 @@ const Project = (() => {
   // Before the first read: Now, facts and two sections as skeletons, counts hidden (States).
   function loading(a, tab) {
     const sk = (w, h) => `<span class="skeleton" style="width:${w};height:${h}px"></span>`;
+    // The map needs nothing of this page's own data: it opens at once and stays while the head fills in. The empty
+    // p-lead keeps the lead's line free: on a phone it is a row of its own, and the map must not move when it comes.
+    if (tab === 'map') {
+      $('view').style.removeProperty('--up');
+      $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="p-lead" aria-hidden="true">&nbsp;</span><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}<div class="hf-body p-map"></div></div>`;
+      pageKey = '';
+      return MapTab.show(a);
+    }
     $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}
       <div class="hf-body"><div class="p-grid" aria-busy="true" aria-label="Loading ${esc(a)}">
         <section class="p-now">${sk('48px', 12)}${sk('70%', 28)}${sk('90%', 16)}${sk('100%', 28)}</section>
@@ -3928,11 +4042,13 @@ const Project = (() => {
     pageKey = '';
   }
   function error(a, tab) {
+    if (tab === 'map') return; // the map says it itself, and keeps trying
     $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}<div class="hf-body">${loadError(`The ${a} page`)}</div></div>`;
     pageKey = '';
   }
   // The server doesn't know this project (404): say so with a way back, and don't retry (Settings' unknown project).
   function missing(a) {
+    MapTab.leave();
     $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}</span></header><div class="hf-body"><p class="p-empty"><b>There’s no project called ${esc(a)}.</b><span><a class="link" href="#/projects">All projects</a></span></p></div></div>`;
     pageKey = `missing:${a}`;
   }
@@ -3955,6 +4071,7 @@ const Project = (() => {
     if (location.hash !== hash) return; // the owner has already moved on
     seen.set(a, p);
     draw(p, tab, sub);
+    MapTab.warm(); // the map's code is there before its tab is pressed
   }
 
   // ── Acting in place: the lead menu, the confirms, audits, findings, charter and rulings ──
@@ -4614,7 +4731,7 @@ const New = (() => {
 // with the lead menu's 44 px rows (nearest pattern, R-1; DECISIONS).
 const Keys = (() => {
   const PLACES = [['inbox', 'Inbox', 'inbox', 'I'], ['office', 'Office', 'office', 'O'], ['projects', 'Projects', 'projects', 'P'], ['activity', 'Activity', 'activity', 'A'], ['new', 'New project', 'plus', ''], ['settings', 'Settings', 'settings', '']];
-  const TABS = [['overview', 'Overview'], ['messages', 'Messages', 'lead inbox ask'], ['tasks', 'Tasks'], ['outcomes', 'Outcomes', 'criteria'], ['audits', 'Audits', 'findings'], ['docs', 'Docs', 'documents']];
+  const TABS = [['overview', 'Overview'], ['map', 'Map', 'pictures ideas montage board'], ['messages', 'Messages', 'lead inbox ask'], ['tasks', 'Tasks'], ['outcomes', 'Outcomes', 'criteria'], ['audits', 'Audits', 'findings'], ['docs', 'Docs', 'documents']];
   const DOCS = [['charter', 'Charter'], ['rulings', 'Rulings'], ['brief', 'Brief'], ['spec', 'Spec'], ['design', 'Design'], ['contracts', 'Contracts'], ['plan', 'Lead’s plan'], ['ledger', 'Lead’s ledger'], ['messages', 'Team messages']];
   // Settings sections, as Settings draws them (keys are its #ss-<key> ids); the third word is what people may type instead.
   const SETS_ALL = [['plan', 'Claude plan', 'limits pace spread window'], ['look', 'Appearance', 'theme dark light'], ['device', 'This device', 'phone token home screen'], ['projects', 'Each project', ''], ['about', 'About', 'version']];
@@ -5147,6 +5264,7 @@ document.addEventListener('click', async e => {
 function busy() {
   const el = document.activeElement;
   if (el?.closest?.('#tk')) return false; // the talk isn't part of the page: writing there never stops the news
+  if (el?.closest?.('.p-map')) return false; // nor does searching the map, which no redraw touches
   return (el && ['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName)) || !!document.querySelector('.legacy details[open]:not([data-auto])');
 }
 

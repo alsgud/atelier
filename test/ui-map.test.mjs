@@ -123,6 +123,23 @@ test('a project with nothing stuck and nobody at work says so, and one without p
   const gone = new Set(m.nodes.filter((n) => n.kind === 'pic' || n.kind === 'task').map((n) => n.id)), bare = { ...m, nodes: m.nodes.filter((n) => !gone.has(n.id)), links: m.links.filter((l) => !gone.has(l.a) && !gone.has(l.b)) }; for (const view of ['full', 'simple']) { await open(structuredClone(bare), { view }); assert.ok(V.P.all.length); for (const o of V.P.all) M.open(o); M.unmount(); }
 });
 
+/* In the dashboard the page's head and the tab bar take their part, so a phone leaves the map far less than a whole screen. */
+for (const i of maps.keys()) test(`on the short piece of a phone the dashboard leaves, every story still shows all its steps and lines (${i + 1})`, async () => {
+  await open(copy(i), { view: 'simple', w: 390, h: 550, touch: true }); const r = await read(M, { next: () => new Promise((r) => setImmediate(() => setImmediate(r))), page: false }); assert.deepEqual(r.wrong, []); assert.ok(r.stories && r.lines);
+});
+
+test('what pops up in a short map gives up picture, not words: a smaller one first, then none', async () => {
+  let words = 230; const m = copy(); await open(m, { view: 'full', w: 390, h: 557, touch: true }); const tall = (e) => (e.className.includes('pop') ? words + (e.querySelector('.pm-fan') ? parseFloat(e.style.getPropertyValue('--h')) : 0) : 120);
+  Object.defineProperty(Object.getPrototypeOf(P.box), 'offsetHeight', { configurable: true, get() { return tall(this); } }); const free = 557 - 66 - 196, o = V.P.all.find((x) => { M.tapped(x); const y = !!V.peek?.e.querySelector('.pm-fan'); M.leave(); return y && x.kind !== 'pic'; });
+  M.tapped(o); await frames(); assert.ok(V.peek.e.querySelector('.pm-fan'), 'a small picture still helps'); assert.ok(V.peek.h <= free, `${V.peek.h} in ${free}`); M.leave();
+  words = 280; M.tapped(o); await frames(); assert.equal(V.peek.e.querySelector('.pm-fan'), null); assert.ok(V.peek.h <= free); assert.ok(V.peek.e.textContent.includes(o.kind === 'said' ? o.n.words.slice(0, 30) : o.n.name));
+});
+
+test('Try again keeps the keyboard on its button while Atelier still can’t be reached', async () => {
+  await open(null, { load: async () => { throw new Error('down'); } }); const b = $('button', V.ui.state); b.focus(); b.click(); b.blur(); await frames(); // a browser takes the focus off a button that is gone
+  assert.notEqual($('button', V.ui.state), b); assert.equal(document.activeElement, $('button', V.ui.state), 'the button that is on the page now');
+});
+
 test('leaving the tab leaves nothing behind', async () => {
   await open(copy()); M.tapped(V.P.subs[0]); await frames(); M.unmount(); assert.equal(P.box.childNodes.length, 0); assert.equal(P.live.size, 0, 'no listener or watcher'); assert.equal(Object.keys(V).length, 0); await wait(250); M.unmount();
 });

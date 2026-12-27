@@ -147,6 +147,8 @@ export const Simple = {
    - A line between two things goes round what is lit and round the name, so every line can be followed.
    Worked out for where the camera is going, not where it is, so nothing changes its mind on the way. */
 const meet = (a, b, m) => Math.abs(a[0] - b[0]) < a[2] + b[2] + m && Math.abs(a[1] - b[1]) < a[3] + b[3] + m;
+/* Row by row or column by column, from each corner, with room for the lines first and then without. */
+const PACKED = [[5], [18, 9, 5]].flatMap((gaps) => [1, 0].flatMap((big) => [3, 0, 1, 2].flatMap((corner) => [0, 1].map((tall) => ({ gaps, lifts: [0.55, 0.2], pull: 0, big, corner, tall })))));
 export const Room = {
   key: '', base: '', box: new Map(), seats: new Map(), steps: [],
   reset() { this.key = this.base = ''; this.box = new Map(); this.seats = new Map(); this.steps = []; },
@@ -182,24 +184,24 @@ export const Room = {
     } else this.seats = seats; // only what is asked for changed: what came out stays exactly where it is
     this.base = base; for (const o of this.seats.keys()) if (V.P.by[o.id] === o) this.take(o);
     const dim = [...this.box].filter(([o]) => !asked.includes(o)).map(([, b]) => [...b, 1]), come = asked.filter((o) => !this.box.has(o)), had = new Map(this.box); for (const q of V.P.subs) if (q !== s) dim.push([q.x * k, q.y * k, ...Simple.nameHalf(g, q, k), 0.3]);
-    /* Near their places and well apart. Where that leaves out a step or hides a line (a long story on a phone), again: smaller, closer, the largest first, and at last packed from a corner. The best of them counts. */
-    const ways = V.trail ? [{ gaps: [28, 10], lifts: [1, 0.55], pull: 0.5 }, { gaps: [40, 20], lifts: [0.55], pull: 0.2 }, { gaps: [14, 6], lifts: [0.55, 0.2], pull: 0.3, big: 1 }, { gaps: [5], lifts: [0.55, 0.2], pull: 0, big: 1 }, { gaps: [5], lifts: [0.55, 0.2], pull: 0, big: 1, far: 1 }] : [{ gaps: [5], lifts: [1, 0.55], pull: 0.5 }]; let kept = null;
+    /* Near their places and well apart. Where that leaves out a step or hides a line (a long story on a phone), again: smaller, closer, the largest first, and at last packed from each corner in turn. The first that leaves nothing out counts, or else the best. */
+    const ways = V.trail ? [{ gaps: [28, 10], lifts: [1, 0.55], pull: 0.5 }, { gaps: [40, 20], lifts: [0.55], pull: 0.2 }, { gaps: [14, 6], lifts: [0.55, 0.2], pull: 0.3, big: 1 }, { gaps: [5], lifts: [0.55, 0.2], pull: 0, big: 1 }, ...PACKED] : [{ gaps: [5], lifts: [1, 0.55], pull: 0.5 }]; let kept = null;
     if (come.length) for (const way of ways) {
       let lost = this.put(way, come, asked, had, dim) * 10;
-      if (V.trail) { const l = asked.map((o) => this.box.get(o)).filter(Boolean); for (let i = 1; i < l.length; i++) { const b = this.bow(l[i - 1], l[i], l, 1); if (b.hid > 4) lost++; if (b.over) lost += 0.5; } }
+      if (V.trail) { const l = asked.map((o) => this.box.get(o)).filter(Boolean); for (let i = 1; i < l.length; i++) { const b = this.bow(l[i - 1], l[i], l, 1); if (b.hid > 4) lost += 0.5 + b.hid / 25; if (b.over) lost += 0.5; } }
       if (!kept || lost < kept.lost) kept = { lost, box: this.box, set: come.map((o) => [o, o.up, o.ax, o.ay]) }; if (!lost) break;
     }
     if (kept) { this.box = kept.box; for (const [o, up, ax, ay] of kept.set) Object.assign(o, { up, ax, ay }); }
     this.steps = V.trail ? asked.filter((o) => this.box.has(o)) : [];
   },
   /* One way of finding room for what was asked for. Says how many found none. */
-  put({ gaps, lifts, pull, big, far }, come, asked, had, dim) {
+  put({ gaps, lifts, pull, big, corner = 0, tall }, come, asked, had, dim) {
     this.box = new Map(had); let lost = 0; const { area, name } = this, lit = asked.filter((o) => had.has(o)).map((o) => had.get(o)), size = (o) => { const b = this.at(o, 0.55); return b[2] * b[3]; };
     for (const o of big ? [...come].sort((a, b) => size(b) - size(a)) : come) {
-      let best = null; const i = asked.indexOf(o), from = this.at(o, 1), near = V.trail ? [asked[i - 1], asked[i + 1]].map((x) => x && this.box.get(x)).filter(Boolean) : [], drawn = V.trail ? asked.slice(1).map((x, j) => [this.box.get(asked[j]), this.box.get(x)]).filter(([a, b]) => a && b) : [];
+      let best = null; const cx = corner & 1 ? area[2] : area[0], cy = corner & 2 ? area[3] : area[1], i = asked.indexOf(o), from = this.at(o, 1), near = V.trail ? [asked[i - 1], asked[i + 1]].map((x) => x && this.box.get(x)).filter(Boolean) : [], drawn = V.trail ? asked.slice(1).map((x, j) => [this.box.get(asked[j]), this.box.get(x)]).filter(([a, b]) => a && b) : [];
       for (const gap of gaps) { for (let lift of lifts) {
         if (o.kind !== 'pic') lift = Math.max(lift, this.least(o, this.k)); else if (lift < 0.5) continue; const [, , hw, hh] = this.at(o, lift), try_ = (x, y) => {
-          let v = pull ? Math.hypot(x - from[0], y - from[1]) * pull : far ? area[2] - x + (area[3] - y) * 3 : x - area[0] + (y - area[1]) * 3; if (best && v >= best.v) return; const me = [x, y, hw, hh]; if (meet(me, name, 7) || lit.some((q) => meet(me, q, gap))) return;
+          let v = pull ? Math.hypot(x - from[0], y - from[1]) * pull : Math.abs(x - cx) * (tall ? 3 : 1) + Math.abs(y - cy) * (tall ? 1 : 3); if (best && v >= best.v) return; const me = [x, y, hw, hh]; if (meet(me, name, 7) || lit.some((q) => meet(me, q, gap))) return;
           for (const q of dim) { const a = Math.min(hw * 2, hw + q[2] + 3 - Math.abs(x - q[0])), b = Math.min(hh * 2, hh + q[3] + 3 - Math.abs(y - q[1])); if (a > 0 && b > 0) v += 60 * q[4] + ((a * b) / (hw * hh * 4)) * 440 * q[4]; }
           for (const q of near) { v += Math.hypot(q[0] - x, q[1] - y) * 0.12; for (const z of [name, ...lit]) if (z !== q && this.cross(me, q, z)) v += 200; } for (const [a, b] of drawn) if (this.cross(a, b, me)) v += 260; if (!best || v < best.v) best = { v, b: me, lift };
         };
