@@ -154,4 +154,5 @@ test('the lead is not told to give dates', () => {
   const rounds = role.split('## Small rounds')[1].split('\n## ')[0];
   assert.doesNotMatch(rounds, /--by\b|--finish\b|YYYY|14 days|under a week|honest date|when it will be finished/);
   assert.match(rounds, /--cost <dollars>/);
+  assert.doesNotMatch(role, /price and date|finish date|target date/);
 });

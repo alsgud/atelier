@@ -205,4 +205,4 @@ Match the ceremony to the stakes:
 - *Personal or small projects:* about 10 checks the owner would actually test by hand; a short contract note owned by the core builder instead of a separate contracts phase (skip that gate); two builders, the designer when needed, the reviewer on every merge, and an audit at each milestone's end.
 - *Client work:* the full process: all phases, full criteria and contracts, a design phase with direction options for the owner, and stricter review.
 
-Either way, each round's scope, price and date are its checklist, settled with the owner before anything is built. New scope mid-build goes on the next checklist, with its own price, unless the owner says it can't wait.
+Either way, each round's scope and price are its checklist, settled with the owner before anything is built. New scope mid-build goes on the next checklist, with its own price, unless the owner says it can't wait.
