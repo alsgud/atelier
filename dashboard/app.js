@@ -357,14 +357,23 @@ async function post(body, opts = {}) {
   }
   // code 'changed' or 'gone' (409): the item isn't what the owner saw any more, and nothing was done.
   if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status, code: j.code || '' });
+  opts.reply?.(j); // a setting or charter just saved comes back with its new version
   return j.result ?? true;
 }
 
+// A decision refused because the item isn't what was drawn any more (audit finding 5): say so in one sentence, and
+// draw it as it is now. The read in flight may be from before the change, so wait for it and read again.
+const isChanged = e => e.status === 409 && (e.code === 'changed' || e.code === 'gone');
+const saidChanged = e => e.code === 'gone' ? 'This was already decided or has gone, so nothing was done.' : 'This changed since you opened it, so nothing was done: look at the new version.';
+const redraw = async () => { await refreshing?.catch(() => {}); await refresh().catch(() => {}); };
+// The version a screen drew, as its attribute. None from a server not yet restarted: then none is sent.
+const vAttr = v => v ? ` data-v="${esc(v)}"` : '';
+
 // The old screens' actions: send at once, say so in a toast, redraw.
 // `refused` may take over a server's refusal (return true) to show it somewhere that stays, instead of a toast.
-async function act(body, done = 'Done', refused) {
+async function act(body, done = 'Done', refused, opts) {
   try {
-    const r = await post(body);
+    const r = await post(body, opts);
     toast(faceRisky(body) && !faceOn() ? `${done}. ${FACE_NUDGE}` : done);
     await refresh();
     return r;
@@ -1392,6 +1401,7 @@ const Inbox = (() => {
       catch (e) {
         deciding = false;
         if (!S.active || S.open !== x.id) return;
+        if (e.status === 409) S.choice = '';
         S.faceErr = { id: x.id, text: e.code === 'changed' || e.code === 'gone' ? (e.code === 'gone' ? e.message : 'This item changed since you opened it. Look at it again: nothing was done.') : e.message };
         S.dock = 'ready'; render();
         if (e.status === 409) refresh(true).catch(() => {}).then(() => { if (S.active && S.open === x.id) { sync(); render(true); renderChrome(); } });
@@ -1407,7 +1417,7 @@ const Inbox = (() => {
     let next;
     await transition(list().length === 1 ? 'zero' : 'decide', () => {
       const L = list(), i = L.findIndex(y => y.id === x.id);
-      S.hidden.set(x.id, { x, i, body, r, committed: done, project: x.project, needs: x.needs });
+      S.hidden.set(x.id, { x, i, body, note, r, committed: done, project: x.project, needs: x.needs });
       S.ghost = null;
       S.items = S.items.filter(y => y.id !== x.id);
       S.decided.unshift({ what: r.log, project: x.project, age: 'now', id: x.id, committed: done });
@@ -1456,7 +1466,9 @@ const Inbox = (() => {
         // It changed since the owner saw it (or was decided elsewhere): nothing was done. Never resend what they saw;
         // fetch it again and open it as it is now (or the notice, if it's gone) to look at again.
         if (err.status === 409) {
-          if (S.active) { S.open = k; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(k); }
+          // What the owner typed stays, also if they've left the Inbox meanwhile; a picked option may mean another now.
+          S.open = k; S.dock = 'ready'; S.note = h.note || ''; S.choice = '';
+          if (S.active) setHash(k);
           (opts.keepalive ? Promise.resolve() : refresh(true)).catch(() => {}).then(() => {
             if (S.active && S.open === k) { sync(); render(true); renderChrome(); focusTitle(); showToast(err.message, { error: true }); }
             else if (!opts.keepalive) { renderChrome(); toast(`${err.message} It’s back in your Inbox: ${h.x.title}`, { error: true }); }
@@ -1680,6 +1692,8 @@ const faceOn = () => !!state?.passkeys?.length; // this PC has a passkey, so the
 let graceUntilMs = 0, graceTimer = null;
 const graceOpen = () => graceUntilMs - Date.now() > 3000;
 function graceSaw(j) {
+  // The window's length (Settings > Face ID) comes with the overview only; action replies leave it out.
+  if (Number.isInteger(j?.graceMinutes)) graceMin = j.graceMinutes;
   if (!j || !('graceUntil' in j)) return;
   const was = graceOpen();
   graceUntilMs = j.graceUntil ? Date.parse(j.graceUntil) || 0 : 0;
@@ -1702,6 +1716,8 @@ function faceRisky(b, ask) {
   switch (b && b.action) {
     case 'gate-approve': case 'gate-skip': case 'charter-approve': case 'criterion': case 'criteria-approve-all': case 'plan-approve': case 'agent-account': case 'agent-signin': return true;
     case 'gate-reopen': return b.verdict !== 'keep';
+    case 'holdout': return b.verdict !== 'decline';
+    case 'dial': return ['ownerGates', 'trust', 'autonomy'].includes(b.dial); // the server's POWER_DIALS
     case 'ask-answer': return !!ask && !ask.reply && !!(ask.run || (b.verdict === 'approve' && ask.plans?.length));
     case 'run-change-decide': return b.verdict === 'accept';
     default: return false;
@@ -2880,7 +2896,7 @@ async function loadDevs(force) {
     const r = await fetch('/api/sessions', { credentials: 'same-origin', signal: stop.signal });
     if (r.status === 401) { renderLogin(); return; }
     if (!r.ok) devsErr = r.status === 404 ? 'old' : 'fail';
-    else { const j = await r.json(); devs = j.sessions || []; pks = j.passkeys || []; pkHere = !!j.passkeyAvailable && pkCould(); devsErr = ''; if (Number.isInteger(j.graceMinutes)) graceMin = j.graceMinutes; }
+    else { const j = await r.json(); devs = j.sessions || []; pks = j.passkeys || []; pkHere = !!j.passkeyAvailable && pkCould(); devsErr = ''; }
   } catch { devsErr = 'fail'; /* offline, timed out or not JSON; a list already shown stays */ }
   finally { clearTimeout(timer); }
   // Ready ahead, so the tap on "Add Face ID" goes straight to Face ID (see pkWarm).
@@ -2922,25 +2938,12 @@ const graceEnds = ms => {
   return t.toDateString() === now.toDateString() ? hm : `${hm} tomorrow`;
 };
 const graceHtml = () => {
-  graceLearn();
   const picks = graceMin === null || GRACE_PICKS.includes(graceMin) ? GRACE_PICKS : [...GRACE_PICKS, graceMin].sort((a, b) => a - b);
   const until = graceOpen() ? graceEnds(graceUntilMs) : '';
   return `<div class="field s-grace"><label class="field-label" for="s-grace">Ask for Face ID</label>
-    <span class="act-select"><select class="input" id="s-grace" name="grace"${graceMin === null ? ' disabled aria-busy="true"' : ''}>${graceMin === null ? '<option>Reading…</option>' : picks.map(m => `<option value="${m}"${m === graceMin ? ' selected' : ''}>${esc(gracePick(m))}</option>`).join('')}</select>${I('chevron-down')}</span>
+    <span class="act-select"><select class="input" id="s-grace" name="grace"${graceMin === null ? '' : ` data-v="${graceMin}"`}${graceMin === null ? ' disabled aria-busy="true"' : ''}>${graceMin === null ? '<option>Reading…</option>' : picks.map(m => `<option value="${m}"${m === graceMin ? ' selected' : ''}>${esc(gracePick(m))}</option>`).join('')}</select>${I('chevron-down')}</span>
     ${until ? `<p class="field-help" id="s-grace-until">Face ID covers approvals on this device until <span class="num">${esc(until)}</span>.</p>` : ''}</div>`;
 };
-// The length comes with the devices read once the server sends it (request 7z3c). Until then: an unsigned owner-grace
-// at the default, which the server always refuses while a passkey exists (doing nothing), naming the length as its
-// version. Asked only with a passkey on the server, so it can't change anything. Remove once graceMinutes arrives.
-async function graceLearn() {
-  if (graceMin !== null || graceLearn.busy || !pks.length) return;
-  graceLearn.busy = true;
-  try {
-    const { r, j } = await postRaw({ action: 'owner-grace', minutes: 15 });
-    if (r.status === 403 && j.signWith && /^\d+$/.test(String(j.signWith.version))) { graceMin = Number(j.signWith.version); graceRedraw(); }
-  } catch { /* offline: the control stays Reading, and the next visit asks again */ }
-  finally { graceLearn.busy = false; }
-}
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-pk-add], [data-pk-remove]');
   if (!b) return;
@@ -3022,11 +3025,13 @@ const Settings = (() => {
   const themePick = () => store.get('atelier-theme') || (!firstRun && isPhone() ? 'device' : 'dark');
   const setTheme = v => { if (v) store.set('atelier-theme', v); else try { localStorage.removeItem('atelier-theme'); } catch { /* private mode */ } applyTheme(); };
 
-  const radio = (name, val, title, sub, cur, tag = '') => `<label class="choice is-two"><input type="radio" name="${name}" value="${val}"${cur === val ? ' checked' : ''} data-say="${esc(title)}"><span><b>${title}${tag ? `<span class="tag">${tag}</span>` : ''}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`;
+  // The versions of the project's settings as drawn (lib/dashboard.mjs, dialVersions); none on the page for every project.
+  let vers = {};
+  const radio = (name, val, title, sub, cur, tag = '') => `<label class="choice is-two"><input type="radio" name="${name}"${vAttr(vers[name])} value="${val}"${cur === val ? ' checked' : ''} data-say="${esc(title)}"><span><b>${title}${tag ? `<span class="tag">${tag}</span>` : ''}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`;
   const amount = (key, label, val, unit, help) => `
     <div class="field" data-field="${key}">
       <label class="field-label" for="s-${key}">${label}</label>
-      <span class="f-inline"><span class="f-unit ${unit === '$' ? 'is-pre' : 'is-post'}">${unit === '$' ? '<i>$</i>' : ''}<input class="input" id="s-${key}" name="${key}" inputmode="decimal" autocomplete="off" value="${esc(String(val ?? ''))}" data-amount="${key}" data-was="${esc(String(val ?? ''))}" aria-describedby="s-${key}-h">${unit === '%' ? '<i>%</i>' : ''}</span><span class="f-saved" aria-live="polite">${I('check')}<span>Saved</span></span></span>
+      <span class="f-inline"><span class="f-unit ${unit === '$' ? 'is-pre' : 'is-post'}">${unit === '$' ? '<i>$</i>' : ''}<input class="input" id="s-${key}" name="${key}" inputmode="decimal" autocomplete="off" value="${esc(String(val ?? ''))}" data-amount="${key}"${vAttr(vers[key])} data-was="${esc(String(val ?? ''))}" aria-describedby="s-${key}-h">${unit === '%' ? '<i>%</i>' : ''}</span><span class="f-saved" aria-live="polite">${I('check')}<span>Saved</span></span></span>
       <span class="field-help" id="s-${key}-h">${help}</span>
     </div>`;
   const sec = (key, title, body, why = '') => `<section class="f-sec s-sec" id="ss-${key}" aria-labelledby="ss-${key}-h" data-r="${key}"><h2 id="ss-${key}-h" tabindex="-1">${title}</h2>${why ? `<p class="f-why">${why}</p>` : ''}${body}</section>`;
@@ -3176,7 +3181,7 @@ const Settings = (() => {
     const cur = p.leadModel || 'off';
     const list = LEAD_MODELS.some(([v]) => v === cur) ? LEAD_MODELS : [...LEAD_MODELS, [cur, cur]];
     return `<div class="field s-model"><label class="field-label" for="s-leadModel">Lead’s model</label>
-      <span class="act-select"><select class="input" id="s-leadModel" name="leadModel" aria-describedby="s-leadModel-h">${list.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${I('chevron-down')}</span>
+      <span class="act-select"><select class="input" id="s-leadModel" name="leadModel"${vAttr(vers.leadModel)} aria-describedby="s-leadModel-h">${list.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${I('chevron-down')}</span>
       <p class="field-help" id="s-leadModel-h">It takes effect the next time the lead starts.</p></div>`;
   };
 
@@ -3198,7 +3203,7 @@ const Settings = (() => {
         <div class="f-actions">${lead ? `<button class="btn btn-secondary" type="button" data-sa="restart">${I('refresh')}Restart fresh</button><button class="btn btn-secondary" type="button" data-sa="stop">${I('x')}Stop the lead…</button>` : `<button class="btn btn-primary" type="button" data-sa="start">${I('play')}Start the lead</button>`}</div>${leadPick(p)}`],
       ...(state.agentsAtOnce ? [['atonce', 'Agents at once', atOnceField({ name: `atonce:${a}`, label: 'Tasks this project runs at once', value: p.parallel || 'off', shared: state.agentsAtOnce.each, pc: state.agentsAtOnce.pc }),
         `The PC number (${esc(state.agentsAtOnce.pc)}) always wins: this project runs fewer when the PC is full. Lowering it never stops running tasks. The shared numbers are in <a class="link" href="#/settings">Settings for every project</a>.`]] : []),
-      ['gates', 'Approvals', `<div class="f-checks">${GATES.map(([k, t]) => `<label class="f-check"><input type="checkbox" name="gate" value="${k}"${(p.ownerGates || []).includes(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`,
+      ['gates', 'Approvals', `<div class="f-checks">${GATES.map(([k, t]) => `<label class="f-check"><input type="checkbox" name="gate"${vAttr(vers.ownerGates)} value="${k}"${(p.ownerGates || []).includes(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`,
         'The phases you approve yourself. The lead approves the rest and logs it; the auditor still checks after every phase. Your charter is always yours.'],
       ['trust', 'Gating', `${trustNote}<div class="choices">
         ${radio('trust', 'strict', 'Strict', 'You OK every phase, and every task’s plan before it starts.', p.trust, tag('trust', 'strict'))}
@@ -3231,6 +3236,7 @@ const Settings = (() => {
     const key = a || '*';
     if (!a) loadDevs(mounted !== key);
     if (!a && state.agentAccount?.state === 'ready' && !state.agentAccount.switching) loadWarnings(mounted !== key);
+    vers = p?.versions || {};
     const S = p ? one(p) : global();
     const regions = [['head', head(a)], ...S.map(x => [x[0], sec(...x)])];
     const root = view.querySelector(':scope > .sets');
@@ -3297,10 +3303,48 @@ const Settings = (() => {
     toastKit(t, () => { clearTimeout(timer); close(); });
     run();
   }
-  // Send one setting; on failure put the control back and say why.
+  // The next draw replaces this section, even if it reads as it did before: the control was touched since.
+  const stale = el => parts.delete(el.closest('[data-r]')?.dataset.r);
+  // Send one setting, at the version it was drawn with; on failure put the control back and say why. -> { version } as
+  // saved (what an Undo must name), or null.
+  // Saves still on their way, one per project and setting. A version is made from a setting's name and value only, so
+  // two projects at the same value share it: one remembered longer, or across projects, would send a version the owner
+  // was never shown, and get an old screen accepted (review of 6xg7).
+  const sending = {};
+  const settingKey = body => `${body.project || ''} ${body.dial || body.action}`;
+  // A section stays held, not redrawn, while another save of the same setting is still to come back.
+  const release = (el, body) => { if (!sending[settingKey(body)]) hold(el, false); };
+  // Post one setting at the version drawn on its control. Only a choice made while the last save of the same setting is
+  // still on its way follows on from it: that control was drawn before the save could say its new version.
+  // -> { sent, to }: the version sent, and the one the server says it made.
+  function postSetting(body) {
+    const key = settingKey(body), before = sending[key];
+    const mine = (async () => {
+      const last = await before?.catch(() => null);
+      const sent = last?.drawn.includes(body.version) ? last.to : body.version;
+      let to;
+      await post({ ...body, version: sent }, { reply: j => { to = j.version; } });
+      // Every version this run of quick choices has drawn or made, so a third one is followed too.
+      return { sent, to, drawn: to ? [...(last?.drawn || []), body.version, to] : [] };
+    })();
+    sending[key] = mine;
+    const forget = () => { if (sending[key] === mine) delete sending[key]; };
+    mine.then(forget, forget);
+    return mine;
+  }
   async function save(el, body, putBack) {
     hold(el, true);
-    try { await post(body); return true; } catch (e) { putBack?.(); toast(fail(e), { error: true }); return false; } finally { hold(el, false); refresh().catch(() => {}); }
+    try {
+      const { sent, to } = await postSetting(body);
+      // Only onto this setting's controls, and only if they are this project's: another may be on screen by now.
+      if (to && A() === (body.project || '')) document.querySelectorAll(`.sets [name="${CSS.escape(el.name)}"][data-v]`).forEach(x => { if (x.dataset.v === sent) x.dataset.v = to; });
+      stale(el);
+      return { version: to };
+    } catch (e) {
+      putBack?.(); toast(isChanged(e) ? saidChanged(e) : fail(e), { error: true });
+      if (isChanged(e)) stale(el);
+      return null;
+    } finally { release(el, body); redraw(); }
   }
   const DIAL_SEC = { trust: 'Gating', autonomy: 'Shipping', reporting: 'Reporting', summaryStyle: 'What you read' };
 
@@ -3328,7 +3372,7 @@ const Settings = (() => {
     // How long one Face ID lasts: post() asks for Face ID (never covered by a window). No Undo: that would ask again.
     if (t.name === 'grace') {
       const m = Number(t.value), was = graceMin, back = () => { t.value = String(was); };
-      if (await save(t, { action: 'owner-grace', minutes: m }, back)) {
+      if (await save(t, { action: 'owner-grace', minutes: m, version: t.dataset.v }, back)) {
         graceMin = m;
         toast(m ? `Saved. One Face ID now covers ${graceSpan(m)} on this device.` : 'Saved. Face ID is now asked for every approval.');
       }
@@ -3351,30 +3395,35 @@ const Settings = (() => {
       const was = p.leadModel || 'off', v = t.value;
       const pick = x => { const s = document.querySelector('.sets select[name="leadModel"]'); if (s) s.value = x; };
       // No Undo back to a model set from the command line: the server only takes the three offered.
-      const back = !LEAD_MODELS.some(([x]) => x === was) ? null : () => { pick(was); save(t, { action: 'dial', project: a, dial: 'leadModel', value: was }, () => pick(v)); };
+      let done = null;
+      const back = !LEAD_MODELS.some(([x]) => x === was) ? null : () => { pick(was); save(t, { action: 'dial', project: a, dial: 'leadModel', value: was, version: done.version }, () => pick(v)); };
       const name = t.selectedOptions[0].text;
-      if (await save(t, { action: 'dial', project: a, dial: 'leadModel', value: v }, () => pick(was))) toastUndo(`Saved${where}. Lead’s model: ${name}`, back);
+      if ((done = await save(t, { action: 'dial', project: a, dial: 'leadModel', value: v, version: t.dataset.v }, () => pick(was)))) toastUndo(`Saved${where}. Lead’s model: ${name}`, back);
       return;
     }
     if (t.name === 'gate') {
       const list = () => [...document.querySelectorAll('.sets input[name="gate"]:checked')].map(x => x.value);
       const now = list(), was = p.ownerGates || [], back = () => document.querySelectorAll('.sets input[name="gate"]').forEach(x => { x.checked = was.includes(x.value); });
       const said = `You approve the ${t.value}: ${t.checked ? 'on' : 'off'}`;
-      if (await save(t, { action: 'dial', project: a, dial: 'ownerGates', value: now.join(',') }, back)) toastUndo(`Saved${where}. ${said}`, () => { back(); save(t, { action: 'dial', project: a, dial: 'ownerGates', value: was.join(',') }); });
+      const done = await save(t, { action: 'dial', project: a, dial: 'ownerGates', value: now.join(','), version: t.dataset.v }, back);
+      if (done) toastUndo(`Saved${where}. ${said}`, () => { back(); save(t, { action: 'dial', project: a, dial: 'ownerGates', value: was.join(','), version: done.version }); });
       return;
     }
     if (DIAL_SEC[t.name]) {
       const was = p[t.name], v = t.value;
       const pick = x => { const r = document.querySelector(`.sets input[name="${t.name}"][value="${CSS.escape(x)}"]`); if (r) r.checked = true; };
-      if (await save(t, { action: 'dial', project: a, dial: t.name, value: v }, () => pick(was))) toastUndo(`Saved${where}. ${DIAL_SEC[t.name]}: ${t.dataset.say}`, () => { pick(was); save(t, { action: 'dial', project: a, dial: t.name, value: was }, () => pick(v)); });
+      const done = await save(t, { action: 'dial', project: a, dial: t.name, value: v, version: t.dataset.v }, () => pick(was));
+      if (done) toastUndo(`Saved${where}. ${DIAL_SEC[t.name]}: ${t.dataset.say}`, () => { pick(was); save(t, { action: 'dial', project: a, dial: t.name, value: was, version: done.version }, () => pick(v)); });
     }
   });
 
   // Amounts save on Enter or on leaving the field, once they read as a number; nothing is sent until then.
   async function amountSave(inp) {
+    if (inp.dataset.busy) return; // taking the focus off a refused amount mustn't send it again
     const k = inp.dataset.amount, isMoney = k.startsWith('budget'), v = inp.value.trim().replace(/^\$/, '').replace(/%$/, '').trim();
     const fld = inp.closest('.field'), help = `${inp.id}-h`;
-    const err = msg => {
+    const err = (msg, at = inp) => {
+      const inp = at, fld = inp.closest('.field'), help = `${inp.id}-h`;
       fld.querySelector('.field-error')?.remove();
       if (!msg) { inp.removeAttribute('aria-invalid'); inp.setAttribute('aria-describedby', help); return; }
       inp.setAttribute('aria-invalid', 'true'); inp.setAttribute('aria-describedby', `${help} ${inp.id}-e`);
@@ -3386,13 +3435,31 @@ const Settings = (() => {
     err('');
     if (n === Number(inp.dataset.was)) return;
     const a = A();
-    const body = isMoney ? { action: 'dial', project: a, dial: k, value: String(n) } : { action: 'pace', [k]: n };
+    const body = isMoney ? { action: 'dial', project: a, dial: k, value: String(n), version: inp.dataset.v } : { action: 'pace', [k]: n };
     hold(inp, true);
     try {
-      await post(body);
+      const { to } = await postSetting(body); // a second figure entered before this one is saved follows on from it
+      if (to) inp.dataset.v = to;
+      stale(inp);
       inp.dataset.was = String(n); inp.value = String(n);
       const s = fld.querySelector('.f-saved'); s.classList.add('is-on'); clearTimeout(s.t); s.t = setTimeout(() => s.classList.remove('is-on'), 2400);
-    } catch (x) { err(fail(x)); } finally { hold(inp, false); refresh().catch(() => {}); }
+    } catch (x) {
+      if (!isChanged(x)) return err(fail(x));
+      // Draw the section as it is now, then put the typed figure back in its box with why it wasn't saved. A section
+      // being typed in is never redrawn (Tab has often moved to the next amount), so the cursor leaves it for a moment.
+      const f = document.activeElement, other = f !== inp && inp.closest('[data-r]').contains(f) ? f : null;
+      const kept = other && { id: other.id, value: other.value };
+      for (const x of [inp, other]) if (x) x.dataset.busy = '1';
+      (other || inp).blur(); hold(inp, false); stale(inp);
+      await redraw();
+      for (const x of [inp, other]) if (x) delete x.dataset.busy;
+      const now = $(inp.id), cur = proj(a)?.budget?.[k === 'budgetDay' ? 'day' : 'task'];
+      // Another project's Settings may be on screen by now, with boxes of the same names: nothing is put in those.
+      if (A() !== a) return toast(`${a}’s budget changed to $${cur} since you opened it, so your figure wasn’t saved.`, { error: true });
+      if (now) { now.value = inp.value; err(`This changed to $${cur} since you opened it, so your figure wasn’t saved.`, now); }
+      const back = kept && $(kept.id);
+      if (back) { back.value = kept.value; back.focus({ preventScroll: true }); }
+    } finally { release(inp, body); redraw(); }
   }
   // Leaving the field, not 'change': after Enter saved, typing the old value back fires no change (it equals the value at focus).
   document.addEventListener('focusout', e => { if (e.target.closest?.('.sets') && e.target.dataset.amount) amountSave(e.target); });
@@ -3503,8 +3570,21 @@ function patchRegions(root, regions, parts, fill) {
       const tpl = document.createElement('template'); tpl.innerHTML = html;
       const el = tpl.content.firstElementChild;
       old.querySelectorAll('details[data-key]').forEach(d => { const n = el.querySelector(`details[data-key="${CSS.escape(d.dataset.key)}"]`); if (n) n.open = d.open; });
-      old.querySelectorAll('textarea[id]').forEach(t => { const n = el.querySelector(`#${CSS.escape(t.id)}`); if (n && t.value !== t.defaultValue) n.value = t.value; });
-      old.querySelectorAll('input[type="radio"]:checked').forEach(i => { const n = el.querySelector(`input[name="${CSS.escape(i.name)}"][value="${CSS.escape(i.value)}"]`); if (n) n.checked = true; });
+      // What the owner typed stays through a redraw. The charter box is also the thing saved and approved: while it
+      // shows their words and not the new text, its form keeps the version those words were written over, or the save
+      // would pass the server's check and lose text they never saw. `next` holds the new version until that refusal has
+      // been said.
+      old.querySelectorAll('textarea[id]').forEach(t => {
+        const n = el.querySelector(`#${CSS.escape(t.id)}`);
+        if (!n || t.value === t.defaultValue) return;
+        const theirs = t.id === 'ch-text' && t.value !== n.defaultValue;
+        n.value = t.value;
+        if (!theirs) return;
+        const was = t.closest('form'), now = n.closest('form');
+        if (was.dataset.v) { now.dataset.next = now.dataset.v; now.dataset.v = was.dataset.v; }
+        now.querySelector('[data-ch-save]').disabled = false;
+      });
+      old.querySelectorAll('input[type="radio"]:checked').forEach(i => { const n = el.querySelector(`input[name="${CSS.escape(i.name)}"][value="${CSS.escape(i.value)}"]`); if (n && n.parentElement.textContent === i.parentElement.textContent) n.checked = true; });
       fill?.(el);
       keepHeight(old, el);
       old.replaceWith(el);
@@ -3863,7 +3943,7 @@ const Project = (() => {
         ${f.ownerNote ? `<div><span class="p-lbl">Your call</span><p>“${esc(f.ownerNote)}”</p></div>` : ''}
         <details class="details p-tech" data-key="ft-${esc(f.id)}"><summary>${I('chevron-down')}Technical details</summary><div class="details-body">${md(`**What you asked for:** ${f.expected || ''}\n\n**What the auditor found:** ${f.observed || ''}\n\n**Evidence:** ${f.evidence || ''}`)}</div></details>
         ${f.status === 'open' ? `<div class="field"><label class="field-label" for="fn-${esc(f.id)}">Note <span class="faint">(optional)</span></label><textarea class="input" id="fn-${esc(f.id)}" rows="2" placeholder="Why, in a few words"></textarea></div>
-          <div class="p-act"><button class="btn btn-primary" type="button" data-pa="finding" data-verdict="confirm" data-id="${esc(f.id)}">Yes, fix it</button><button class="btn btn-secondary" type="button" data-pa="finding" data-verdict="dismiss" data-id="${esc(f.id)}">No, it’s fine</button></div>` : ''}
+          <div class="p-act"><button class="btn btn-primary" type="button" data-pa="finding" data-verdict="confirm" data-id="${esc(f.id)}"${vAttr(f.version)}>Yes, fix it</button><button class="btn btn-secondary" type="button" data-pa="finding" data-verdict="dismiss" data-id="${esc(f.id)}"${vAttr(f.version)}>No, it’s fine</button></div>` : ''}
       </div></details>`;
     const group = (title, list) => list.length ? `<section class="p-sec"><h3 class="p-h3">${title} <span class="n">${list.length}</span></h3><div class="p-docs">${list.map(fold).join('')}</div></section>` : '';
     const past = p.events.filter(e => e.type === 'audit');
@@ -3898,13 +3978,13 @@ const Project = (() => {
     const ch = p.charter;
     // A blank charter with the lead's draft waiting (the Inbox's charter item, F-2): the editor starts from the draft, unsaved.
     const draft = !ch ? (state?.queue || []).find(q => q.kind === 'charter' && q.project === p.alias && q.draft)?.draft : '';
-    const charter = `<form class="p-charter" data-pa-form="charter-save">
+    const charter = `<form class="p-charter" data-pa-form="charter-save"${vAttr(p.versions?.charter)}>
         <div class="field"><label class="field-label" for="ch-text">The charter, in your words</label>
           <textarea class="input p-chtext" id="ch-text" rows="9" aria-describedby="ch-h"${draft ? ' data-draft' : ''}>${esc(draft || p.docs.charter)}</textarea>
           <span class="field-help" id="ch-h">${draft ? 'This is the lead’s draft, not saved yet. Change anything that isn’t in your words, then save it or approve it below.' : 'The team works from this. A change after you approved it asks you to approve again.'}</span></div>
         <div class="p-act"><button class="btn btn-secondary" type="submit" data-ch-save${draft ? '' : ' disabled'}>${draft ? 'Save the draft' : 'Save changes'}</button></div></form>
       ${ch && !ch.tampered ? `<div class="p-approved"><span class="p-lbl">You approved it ${day(ch.approvedAt)}</span>${ch.quote ? `<p>“${esc(ch.quote)}”</p>` : ''}</div>` : ''}
-      ${!ch || ch.tampered ? `<form class="p-chapprove" data-pa-form="charter-approve">
+      ${!ch || ch.tampered ? `<form class="p-chapprove" data-pa-form="charter-approve"${vAttr(p.versions?.charter)}>
         <div class="field"><label class="field-label" for="ch-q">Approve in your own words</label><textarea class="input" id="ch-q" rows="2" placeholder="Say in a few words what you approve" aria-describedby="ch-qe"></textarea><span class="field-error" id="ch-qe" hidden>${I('alert')}Say in a few words what you approve, so the team knows what you read.</span></div>
         <div class="p-act"><button class="btn btn-primary" type="submit">Approve the charter</button></div></form>` : ''}`;
     const rulings = `${p.rulings?.length ? `<ol class="p-rulings">${p.rulings.map(r => `<li><b class="num">${esc(r.n)}</b><span class="t"><span>${esc(r.text)}</span>${r.note ? `<span class="s">${esc(r.note)}</span>` : ''}</span></li>`).join('')}</ol>` : '<p class="p-quiet">No rulings yet.</p>'}
@@ -4078,10 +4158,11 @@ const Project = (() => {
   const pa = () => location.hash.split('/')[2] ? decodeURIComponent(location.hash.split('/')[2]) : '';
   const menu = () => [document.querySelector('.project [data-pa="menu"]'), $('lead-menu')];
   const closeMenu = () => { const [b, pop] = menu(); if (pop && !pop.hidden) { pop.hidden = true; b.setAttribute('aria-expanded', 'false'); } };
-  async function run(btn, body, done, busyText) {
+  async function run(btn, body, done, busyText, refused, opts) {
     const was = btn?.innerHTML;
     if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); if (busyText) btn.textContent = busyText; }
-    const r = await act(body, done);
+    const changed = e => isChanged(e) && (toast(saidChanged(e), { error: true }), redraw(), true);
+    const r = await act(body, done, refused || changed, opts);
     if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); if (busyText) btn.innerHTML = was; }
     return r;
   }
@@ -4106,7 +4187,7 @@ const Project = (() => {
       case 'audit': confirmIn('p-audit', () => { b.focus(); run(b, { action: 'audit', project: a }, `Started an audit of ${a}`, 'Starting…'); }); break;
       case 'finding': {
         const note = ($(`fn-${b.dataset.id}`)?.value || '').trim();
-        run(b, { action: 'finding', project: a, id: b.dataset.id, verdict: b.dataset.verdict, note }, b.dataset.verdict === 'confirm' ? 'Asked the team to fix it' : 'Marked it fine');
+        run(b, { action: 'finding', project: a, id: b.dataset.id, verdict: b.dataset.verdict, note, version: b.dataset.v }, b.dataset.verdict === 'confirm' ? 'Asked the team to fix it' : 'Marked it fine');
         break;
       }
     }
@@ -4127,18 +4208,24 @@ const Project = (() => {
     const v = ta.value.trim();
     if (f.dataset.paForm === 'charter-approve' && !v) { $('ch-qe').hidden = false; ta.setAttribute('aria-invalid', 'true'); return ta.focus(); }
     if (!v) return;
-    const body = f.dataset.paForm === 'charter-save' ? { action: 'charter-save', project: a, text: ta.value }
-      : f.dataset.paForm === 'charter-approve' ? { action: 'charter-approve', project: a, quote: v }
+    const body = f.dataset.paForm === 'charter-save' ? { action: 'charter-save', project: a, text: ta.value, base: f.dataset.v }
+      : f.dataset.paForm === 'charter-approve' ? { action: 'charter-approve', project: a, quote: v, version: f.dataset.v }
       : { action: 'ruling', project: a, text: v };
     const done = { 'charter-save': 'Saved the charter', 'charter-approve': `Approved the charter for ${a}`, ruling: `Added the ruling for ${a}` }[f.dataset.paForm];
     ta.blur();
     // Approving with unsaved charter text (the lead's draft, or the owner's edits) saves it first, then approves: the
     // same two actions, in order (F-2).
     const text = $('ch-text');
+    // A save over a charter that changed meanwhile is refused; the words typed here stay in the box.
+    // Once that has been said, the next press is made knowing it, at the newer version.
+    // Only this project's form: the owner may have opened another charter while the page read again.
+    const told = () => { const fm = pa() === a && $('ch-text')?.closest('form'); if (fm?.dataset.next) { fm.dataset.v = fm.dataset.next; delete fm.dataset.next; } };
+    const kept = e => isChanged(e) && (toast('The charter changed since you opened it, so nothing was saved: your words are still here, and saving again replaces the newer text.', { error: true }), redraw().then(told), true);
     if (f.dataset.paForm === 'charter-approve' && text && (text.value !== text.defaultValue || text.hasAttribute('data-draft'))) {
-      if (await run(btn, { action: 'charter-save', project: a, text: text.value }, 'Saved the charter') === null) return;
+      // What is approved is what was just saved, so its version comes from the save.
+      if (await run(btn, { action: 'charter-save', project: a, text: text.value, base: text.form.dataset.v }, 'Saved the charter', '', kept, { reply: j => { body.version = j.version; } }) === null) return;
     }
-    const r = await run(btn, body, done);
+    const r = await run(btn, body, done, '', f.dataset.paForm === 'charter-save' ? kept : undefined);
     // The refresh may have replaced the form: settle the field that is on screen now, not the one sent.
     const cur = $(ta.id);
     if (r !== null && cur) { if (f.dataset.paForm === 'charter-save') cur.defaultValue = cur.value = ta.value; else cur.value = cur.defaultValue = ''; }
@@ -4276,11 +4363,11 @@ const Task = (() => {
       ${q.options?.length ? `<fieldset class="choices"><legend class="section-label">Suggested answers</legend>${q.options.map((o, i) => `<label class="choice"><input type="radio" name="t-ans" value="${i}"> ${esc(o)}</label>`).join('')}</fieldset>` : ''}
       ${q.suggested ? `<p class="p-quiet">What it will do if you don’t mind: ${esc(q.suggested)}</p>` : ''}</section>${dock(v)}</div>`;
   };
-  const dock = v => v.dock === 'answer' ? `<form class="dock t-dock" aria-label="Answer the ${esc(v.role.toLowerCase())}" data-dock="answer">
+  const dock = v => v.dock === 'answer' ? `<form class="dock t-dock" aria-label="Answer the ${esc(v.role.toLowerCase())}" data-dock="answer"${vAttr(v.t.ask?.version)}>
       <label class="sr-only" for="t-own">${v.t.ask?.options?.length ? 'Or write your own answer' : 'Your answer'}</label>
       <textarea class="input" id="t-own" rows="1" placeholder="${v.t.ask?.options?.length ? 'Or write your own answer' : 'Your answer'}" aria-describedby="t-msg"></textarea>
       <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg hidden></span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Send answer</button></div></form>`
-    : `<form class="dock t-dock" aria-label="Approve the plan" data-dock="plan">
+    : `<form class="dock t-dock" aria-label="Approve the plan" data-dock="plan"${vAttr(v.t.planVersion)}>
       <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg>Up to ${v.of} tries${v.limit ? ` · at most ${money(v.limit)}` : ''}</span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Approve plan</button></div>${faceOn() ? '' : '<p class="dock-face">Protect approvals with Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>.</p>'}</form>`;
 
   // ── Shown working (R18): pictures large, the recording first; the run log under it ──
@@ -4344,12 +4431,12 @@ const Task = (() => {
     lazy.set('t-dec', () => md(t.decisions));
     lazy.set('t-brief', () => md(t.body));
     lazy.set('t-check', () => `<p><code>${esc(v.m.check)}</code>${it ? ` · Last run ${esc(when(it.ts))}: ${v.m.last_check === 'pass' ? 'passed' : v.m.last_check === 'fail' ? 'failed' : 'no result'}` : ' · Not run yet'}</p>${t.lastCheck ? `<pre class="t-out">${esc(t.lastCheck.trim().split('\n').slice(-60).join('\n'))}</pre>` : ''}`);
-    const f = (key, title) => `<details class="details" data-key="${key}"><summary>${title}${I('chevron-down')}</summary><div class="details-body" data-tlazy></div></details>`;
+    const f = (key, title, more = '') => `<details class="details" data-key="${key}"${more}><summary>${title}${I('chevron-down')}</summary><div class="details-body" data-tlazy></div></details>`;
     return `<section class="p-sec t-folds" aria-label="History and notes" data-r="folds">
       ${f('t-hist', `History · ${tl.length} event${tl.length === 1 ? '' : 's'}`)}
       ${notes || t.progress.trim() ? f('t-notes', `Progress notes${notes ? ` · ${notes}` : ''}`) : ''}
       ${f('t-dec', `Decided without you · ${dec || 'none'}`)}
-      ${f('t-brief', 'The brief')}
+      ${f('t-brief', 'The brief', vAttr(t.planVersion))}
       ${f('t-check', 'Last check')}</section>`;
   };
 
@@ -4463,10 +4550,24 @@ const Task = (() => {
     form?.removeAttribute('data-hold');
     post(body, opts).then(() => { if (!opts.keepalive) refresh().catch(() => {}); }).catch(e => {
       if (opts.keepalive) return;
+      if (isChanged(e)) return changed(body.id, e);
       const f = document.querySelector('.task [data-dock]');
       if (f) reset(f, /fetch|network/i.test(e.message) ? 'Couldn’t reach Atelier. Nothing was sent.' : e.message);
       else toast(/fetch|network/i.test(e.message) ? 'Couldn’t reach Atelier. Nothing was sent.' : e.message, { error: true });
     });
+  }
+  // The question or plan isn't what was drawn any more: draw it as it is now, keep what was typed, say so by the dock.
+  async function changed(id, e) {
+    const here = () => pageId === id ? document.querySelector('.task [data-dock]') : null;
+    const form = here(), typed = form?.querySelector('textarea')?.value || '';
+    if (form) reset(form, '');
+    document.activeElement?.blur?.(); // a part being typed in is never redrawn
+    document.querySelectorAll('.task input[name="t-ans"]').forEach(i => { i.checked = false; });
+    await redraw();
+    const now = here(), own = now?.querySelector('textarea');
+    if (!now) return toast(saidChanged(e), { error: true });
+    if (own) own.value = typed;
+    reset(now, saidChanged(e));
   }
   function reset(form, err) {
     form.classList.remove('is-sent'); form.removeAttribute('data-hold');
@@ -4503,9 +4604,9 @@ const Task = (() => {
       const text = own.value.trim() || (pick ? opts[Number(pick.value)] || '' : '');
       if (!text) { msg.hidden = false; msg.className = 'dock-msg is-error'; msg.innerHTML = `${I('alert')}Pick an answer or write your own.`; own.setAttribute('aria-invalid', 'true'); return own.focus(); }
       const who = (seen.get(id)?.meta.role || 'builder');
-      body = { action: 'answer', id, text }; said = `Answered. The ${who} carries on.`; done = `Answered the ${who}.`;
+      body = { action: 'answer', id, text, version: form.dataset.v }; said = `Answered. The ${who} carries on.`; done = `Answered the ${who}.`;
     } else {
-      body = { action: 'plan-approve', id }; said = `Approved. The ${seen.get(id)?.meta.role || 'builder'} starts within a minute.`; done = 'Approved the plan.';
+      body = { action: 'plan-approve', id, version: form.dataset.v }; said = `Approved. The ${seen.get(id)?.meta.role || 'builder'} starts within a minute.`; done = 'Approved the plan.';
       msg.dataset.was = msg.textContent;
     }
     const hold = (b, sentAlready) => {
@@ -4524,8 +4625,8 @@ const Task = (() => {
     go.disabled = true; go.setAttribute('aria-busy', 'true');
     faceFirst(body).then(({ body: b, done: d }) => { pend = null; go.disabled = false; go.removeAttribute('aria-busy'); hold(b, d); }, e => {
       pend = null; go.disabled = false; go.removeAttribute('aria-busy');
-      reset(form, e.status === 409 ? 'This plan changed since you opened it. Look at it again: nothing was approved.' : e.message);
-      if (e.status === 409) refresh().catch(() => {});
+      if (isChanged(e)) return changed(id, e);
+      reset(form, e.message);
     });
   });
   document.addEventListener('input', e => {
