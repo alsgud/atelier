@@ -154,17 +154,19 @@ test('small copies: made about 480 wide, once, again when the source changes, an
   project('small'); card('small', 'ij90');
   const big = shot('ij90', 'wide screen.png', 3, png(1600, 1000));
   shot('ij90', 'clear.png', 2, png(900, 600, { alpha: true }));
+  shot('ij90', 'solid.png', 2, png(900, 600, { alpha: true, shade: 255 }));
   shot('ij90', 'little.png', 1);
   const first = refresh('small');
   const copy = (name) => map.pictureFile('small', `p:ij90:${name}`, 'small');
   assert.equal(path.extname(copy('wide screen.png')), '.jpg');
   assert.deepEqual(map.imageSize(copy('wide screen.png')), [480, 300]);
   assert.equal(path.extname(copy('clear.png')), '.png', 'see-through parts stay see-through');
+  assert.equal(path.extname(copy('solid.png')), '.jpg', 'a see-through channel that isn’t used doesn’t count');
   assert.equal(copy('little.png'), map.pictureFile('small', 'p:ij90:little.png', 'large'), 'already small');
   assert.equal(map.pictureFile('small', 'p:ij90:wide screen.png', 'large'), fs.realpathSync(big));
   const folder = path.join(map.mapDir('small'), 'small'), made = () => fs.readdirSync(folder).map((f) => [f, fs.statSync(path.join(folder, f)).mtimeMs]);
   const once = made();
-  assert.equal(once.length, 2);
+  assert.equal(once.length, 3);
   assert.equal(map.refreshMapNow('small', { force: true }), false, 'a copy is not news to the page');
   assert.deepEqual(made(), once);
   assert.equal(map.readMap('small').v.split('-')[0], first.v.split('-')[0]);
@@ -178,14 +180,14 @@ test('small copies: made about 480 wide, once, again when the source changes, an
 
   fs.rmSync(big);
   refresh('small');
-  assert.equal(made().length, 1, 'the copy left with its picture');
+  assert.equal(made().length, 2, 'the copy left with its picture');
 });
 
 test('a picture that can’t be copied keeps its full file, and isn’t tried again until it changes', () => {
   const dir = path.join(tmp, 'copies'), src = path.join(tmp, 'broken.png');
   put(src, 'not a picture');
   let asked = 0;
-  const run = (jobs) => { asked += jobs.length; return new Set(); };
+  const run = (jobs) => { asked += jobs.length; return new Map(); };
   const wanted = [{ id: 'x', src, wide: 1000 }];
   assert.deepEqual(smallCopies(dir, wanted, { run }), { files: {}, made: 0, due: false });
   smallCopies(dir, wanted, { run });
@@ -207,8 +209,11 @@ test('only a few copies a refresh: the rest follow on later ones, even with noth
   map.refreshMapNow('lots');
   assert.equal(count(), 40);
   assert.equal(map.pictureFile('lots', 'p:kl12:n43.png', 'small').endsWith('.jpg'), true, 'the current one is among the first');
+  const stored = () => fs.statSync(path.join(map.mapDir('lots'), 'pictures-seen.json')).mtimeMs, worked = stored();
   assert.equal(map.refreshMapNow('lots'), false);
   assert.equal(count(), 43);
+  assert.equal(stored(), worked, 'only the copies: the map isn’t worked out again');
+  assert.ok(map.pictureFile('lots', 'p:kl12:n1.png', 'small').endsWith('.jpg'));
   const state = () => fs.readFileSync(path.join(map.mapDir('lots'), 'state.json'), 'utf8'), after = state();
   assert.equal(map.refreshMapNow('lots'), false);
   assert.equal(state(), after, 'nothing left to do: no work');
