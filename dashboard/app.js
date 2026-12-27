@@ -1692,6 +1692,8 @@ const faceOn = () => !!state?.passkeys?.length; // this PC has a passkey, so the
 let graceUntilMs = 0, graceTimer = null;
 const graceOpen = () => graceUntilMs - Date.now() > 3000;
 function graceSaw(j) {
+  // The window's length (Settings > Face ID) comes with the overview only; action replies leave it out.
+  if (Number.isInteger(j?.graceMinutes)) graceMin = j.graceMinutes;
   if (!j || !('graceUntil' in j)) return;
   const was = graceOpen();
   graceUntilMs = j.graceUntil ? Date.parse(j.graceUntil) || 0 : 0;
@@ -2894,7 +2896,7 @@ async function loadDevs(force) {
     const r = await fetch('/api/sessions', { credentials: 'same-origin', signal: stop.signal });
     if (r.status === 401) { renderLogin(); return; }
     if (!r.ok) devsErr = r.status === 404 ? 'old' : 'fail';
-    else { const j = await r.json(); devs = j.sessions || []; pks = j.passkeys || []; pkHere = !!j.passkeyAvailable && pkCould(); devsErr = ''; if (Number.isInteger(j.graceMinutes)) graceMin = j.graceMinutes; }
+    else { const j = await r.json(); devs = j.sessions || []; pks = j.passkeys || []; pkHere = !!j.passkeyAvailable && pkCould(); devsErr = ''; }
   } catch { devsErr = 'fail'; /* offline, timed out or not JSON; a list already shown stays */ }
   finally { clearTimeout(timer); }
   // Ready ahead, so the tap on "Add Face ID" goes straight to Face ID (see pkWarm).
@@ -3538,6 +3540,21 @@ function keepHeight(old, el) {
     n.style.containIntrinsicBlockSize = `auto ${o.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)}px`;
   });
 }
+// What the owner typed stays through a redraw. The charter box is also the thing saved and approved: while it shows their
+// words and not the new text, its form keeps the version those words were written over, or the save would pass the
+// server's check and lose text they never saw. `next` holds the new version until that refusal has been said.
+function keepTyped(old, el) {
+  old.querySelectorAll('textarea[id]').forEach(t => {
+    const n = el.querySelector(`#${CSS.escape(t.id)}`);
+    if (!n || t.value === t.defaultValue) return;
+    const theirs = t.id === 'ch-text' && t.value !== n.defaultValue;
+    n.value = t.value;
+    if (!theirs) return;
+    const was = t.closest('form'), now = n.closest('form');
+    if (was.dataset.v) { now.dataset.next = now.dataset.v; now.dataset.v = was.dataset.v; }
+    now.querySelector('[data-ch-save]').disabled = false;
+  });
+}
 function patchRegions(root, regions, parts, fill) {
   keepPlace(() => {
     for (const [r, html] of regions) {
@@ -3549,7 +3566,7 @@ function patchRegions(root, regions, parts, fill) {
       const tpl = document.createElement('template'); tpl.innerHTML = html;
       const el = tpl.content.firstElementChild;
       old.querySelectorAll('details[data-key]').forEach(d => { const n = el.querySelector(`details[data-key="${CSS.escape(d.dataset.key)}"]`); if (n) n.open = d.open; });
-      old.querySelectorAll('textarea[id]').forEach(t => { const n = el.querySelector(`#${CSS.escape(t.id)}`); if (n && t.value !== t.defaultValue) n.value = t.value; });
+      keepTyped(old, el);
       old.querySelectorAll('input[type="radio"]:checked').forEach(i => { const n = el.querySelector(`input[name="${CSS.escape(i.name)}"][value="${CSS.escape(i.value)}"]`); if (n && n.parentElement.textContent === i.parentElement.textContent) n.checked = true; });
       fill?.(el);
       keepHeight(old, el);
@@ -4183,7 +4200,9 @@ const Project = (() => {
     // same two actions, in order (F-2).
     const text = $('ch-text');
     // A save over a charter that changed meanwhile is refused; the words typed here stay in the box.
-    const kept = e => isChanged(e) && (toast('The charter changed since you opened it, so nothing was saved: your words are still here, and saving again replaces the newer text.', { error: true }), redraw(), true);
+    // Once that has been said, the next press is made knowing it, at the newer version.
+    const told = () => { const fm = $('ch-text')?.closest('form'); if (fm?.dataset.next) { fm.dataset.v = fm.dataset.next; delete fm.dataset.next; } };
+    const kept = e => isChanged(e) && (toast('The charter changed since you opened it, so nothing was saved: your words are still here, and saving again replaces the newer text.', { error: true }), redraw().then(told), true);
     if (f.dataset.paForm === 'charter-approve' && text && (text.value !== text.defaultValue || text.hasAttribute('data-draft'))) {
       // What is approved is what was just saved, so its version comes from the save.
       if (await run(btn, { action: 'charter-save', project: a, text: text.value, base: text.form.dataset.v }, 'Saved the charter', '', kept, { reply: j => { body.version = j.version; } }) === null) return;

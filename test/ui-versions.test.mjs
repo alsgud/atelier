@@ -193,3 +193,56 @@ test('faceRisky knows the hidden tests and the dials that need Face ID, so it is
   for (const dial of ['ownerGates', 'trust', 'autonomy']) assert.equal(faceRisky({ action: 'dial', dial }), true, dial);
   for (const dial of ['budgetDay', 'budgetTask', 'reporting', 'summaryStyle', 'leadModel']) assert.equal(faceRisky({ action: 'dial', dial }), false, dial);
 });
+
+// The page's own functions, cut out of dashboard/app.js and run on made-up surroundings (there is no browser here).
+const appJs = () => fs.readFileSync(new URL('../dashboard/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const cut = re => { const m = re.exec(appJs()); assert.ok(m, String(re)); return m[0]; };
+const fn = name => cut(new RegExp(`^(async )?function ${name}\\([\\s\\S]*?\\n}$`, 'm'));
+
+test('the Face ID window control shows the length the page’s own refresh reads, at its version', async () => {
+  const overview = await get('overview?wait');
+  const page = vm.createContext({
+    get: async () => overview, busy: () => false, Inbox: { pending: () => false }, route: async () => {}, location: {}, I: () => '', esc: String, graceEnds: String, graceArm: () => {}, graceRedraw: () => {},
+  });
+  vm.runInContext([
+    'let state = null, refreshing = null, failedAt = 0, lastOk = 0, loadedVersion = "", graceUntilMs = 0, graceMin = null;',
+    'const graceOpen = () => false;', cut(/^const GRACE_PICKS.*$/m), cut(/^const graceSpan.*$/m), cut(/^const gracePick.*$/m),
+    cut(/^const graceHtml = [\s\S]*?\n};$/m), fn('graceSaw'), fn('refresh'),
+  ].join('\n'), page);
+  await vm.runInContext('refresh()', page);
+  const html = vm.runInContext('graceHtml()', page);
+  assert.match(html, new RegExp(`data-v="${overview.graceMinutes}"`));
+  assert.match(html, new RegExp(`<option value="${overview.graceMinutes}" selected>`));
+  assert.doesNotMatch(html, /disabled|Reading/);
+});
+
+test('a redraw keeps the owner’s charter words with the version they were written over, never the newer one', () => {
+  const keepTyped = vm.runInNewContext(`(${fn('keepTyped')})`, { CSS: { escape: String } });
+  // One drawing of a form with one box: what it holds, what it was drawn with, and its version.
+  const drawing = (id, text, v, typed = text) => {
+    const save = { disabled: true };
+    const form = { dataset: { v }, querySelector: () => save };
+    const box = { id, value: typed, defaultValue: text, closest: () => form };
+    return { form, box, save, querySelector: () => box, querySelectorAll: () => [box] };
+  };
+  const old = drawing('ch-text', 'first', 'v1', 'mine'), next = drawing('ch-text', 'newer', 'v2');
+  keepTyped(old, next);
+  assert.equal(next.box.value, 'mine');
+  assert.equal(next.form.dataset.v, 'v1', 'a save or approval now is refused');
+  assert.equal(next.form.dataset.next, 'v2');
+  assert.equal(next.save.disabled, false);
+  const third = drawing('ch-text', 'newest', 'v3');
+  keepTyped(next, third);
+  assert.equal(third.form.dataset.v, 'v1');
+  // The box shows what is now saved (their own save landed): the new version.
+  const saved = drawing('ch-text', 'mine', 'v4');
+  keepTyped(third, saved);
+  assert.equal(saved.form.dataset.v, 'v4');
+  // Untouched, or another box beside a drawn text: the new drawing as it is.
+  const quiet = drawing('ch-text', 'newer', 'v2');
+  keepTyped(drawing('ch-text', 'first', 'v1'), quiet);
+  assert.deepEqual([quiet.box.value, quiet.form.dataset.v], ['newer', 'v2']);
+  const note = drawing('ch-q', '', 'v2');
+  keepTyped(drawing('ch-q', '', 'v1', 'yes'), note);
+  assert.deepEqual([note.box.value, note.form.dataset.v], ['yes', 'v2']);
+});
