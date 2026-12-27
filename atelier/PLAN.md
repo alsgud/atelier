@@ -70,7 +70,10 @@ Owner's idea: atelier/briefs/idea-project-board.md. Research: atelier/research/p
 - Due dates (owner, 27 Dec): specialists never see the round's date, but `checklist propose` demands one and the lead's instructions cap a round at 14 days. The owner said yes (A-103, 27 Dec): a line for the next round, about $3. No --by, --finish or 14-day cap in lib/checklist.mjs (keep the cap on lines); the lead's start-up line and `atelier checklist` in bin/atelier.mjs; lib/ingest.mjs, lib/versions.mjs; roles/lead.md; the round card in dashboard/app.js shows progress and cost in tokens and dollars. Old rounds still read. The safety stops on tasks stay.
 - Round 9, after the pick: build the board (small copies of pictures and the board data on the server, the board itself, then notes on pictures). The charter needs one line for it (notes and areas reach the teams): ask with the design pick, not before.
 
-### Round 9 (proposed 28 Dec, about $85): the board, notes on pictures, tidy pages
+### Round 9 (approved 28 Dec, no note, about $85): the board, notes on pictures, tidy pages
+**The split as queued (wins over the first sketch below).** Briefs: r9-areas-notes.md (contract), r9-answers-and-dates.md. Lines: C-64 account, C-65 areas, C-66 notes, C-67 pages, C-68 note first + phone answers, C-69 no dates. Found while briefing: a map subject already is an area, so no second list.
+- mkbj areas data (backend $10) → zdy4 area screen (frontend $16) · 5dte note first, phone answers, round card (frontend $12) → cgwz tidy pages (frontend $20) · vhex no dates (backend $5) · jtvf notes data (backend $8) · s4k3 lead commands (backend $6, after mkbj, vhex, jtvf) · marking a spot (frontend $14, after jtvf, zdy4, cgwz). The budgets are ceilings and add up to $91; expect less.
+- Two slots: mkbj and 5dte first.
 Lines, in order: the agents' account (moved from C-45, owner's switch) · areas · notes on a spot · tidy pages · note-before-run and phone answers · no dates. Research: project-board.md, corrected by the lead's note in it and by the owner's picks (R-27, R-30). Commit a brief per piece before adding tasks.
 - Assumption (lead, on the card): an area opens from the Map (rooms inside, as in version A of design/board); no seventh tab. The Map itself stays the montage.
 - The dates on the card (10 Jan) are only what the tool demands; never quote them (R-31).
