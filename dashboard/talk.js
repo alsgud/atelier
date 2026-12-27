@@ -1161,8 +1161,8 @@ const Talk = (() => {
     glow();
   }
 
-  // ---------- the light behind a mark that waits (R-32) ----------
-  // talk.css draws it, for as long as the mark is there. The pages and bars are drawn again on every screen and refresh,
+  // ---------- the light of a mark that waits (R-32, R-33) ----------
+  // talk.css draws it, for as long as the mark is there: a bubble's own shape, or a red number's own digits. The pages and bars are drawn again on every screen and refresh,
   // so each new mark is told how far into the breath it is: by the clock, the same for all of them and after a reload.
   const GLOWS = '.tk-bub, .nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n';
   function glow() {
@@ -1173,6 +1173,7 @@ const Talk = (() => {
       if (m.dataset.len !== len) m.dataset.len = len;
     });
     document.querySelectorAll(GLOWS).forEach(m => {
+      if (!m.classList.contains('tk-bub') && m.dataset.n !== m.textContent) m.dataset.n = m.textContent; // the digits its light is drawn from
       // Kept on the mark too: fill() drops a style it did not write, and a second answer would make it jump.
       m._glow ||= at;
       if (m._glow && m.style.getPropertyValue('--glow-at') !== m._glow) m.style.setProperty('--glow-at', m._glow);

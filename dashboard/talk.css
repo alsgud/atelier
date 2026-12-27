@@ -60,13 +60,12 @@
 .tk-bub { position: relative; display: inline-block; flex: none; box-sizing: border-box; min-width: 16px; height: 14px; padding: 0 4px; border-radius: 5px; background: var(--ink); color: var(--text-on-ink); font-size: 11px; line-height: 14px; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; text-align: center; }
 .tk-bub::after { content: ""; position: absolute; top: calc(100% - 1px); left: 3px; width: 6px; height: 4px; background: var(--ink); clip-path: polygon(0 0, 100% 0, 0 100%); }
 .tk-row .tk-bub { align-self: center; }
-/* Waiting for you (R-32): a soft light in the mark's own colour swells and fades behind it until you have read or
-   decided it. The number itself never moves. The light is the mark's own shape, so it is centred on it at any width;
-   only transform and opacity change, and its blur is drawn once. talk.js sets --glow-at, so every mark breathes
-   together and one drawn again carries on where it was. Red marks are the ones that need you: a grey count gets none. */
-:is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet)) { --glow: var(--needs); isolation: isolate; }
+/* Waiting for you (R-32): a soft light in the mark's own colour swells and fades until you have read or decided it.
+   The number itself never moves. Only transform and opacity change, and each blur is drawn once. talk.js sets --glow-at,
+   so every mark breathes together and one drawn again carries on where it was. A grey count gets no light.
+   A message's light is its bubble's own shape, so it is centred on it at any width. */
 .tk-bub { --glow: var(--ink); isolation: isolate; }
-:is(.tk-bub, .nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))::before { content: ""; position: absolute; z-index: -1; inset: 2px; border-radius: inherit; background: var(--glow); box-shadow: 0 0 8px 4px var(--glow); pointer-events: none; animation: tk-glow var(--dur-pulse) ease-in-out var(--glow-at, 0ms) infinite; }
+.tk-bub::before { content: ""; position: absolute; z-index: -1; inset: 2px; border-radius: inherit; background: var(--glow); box-shadow: 0 0 8px 4px var(--glow); pointer-events: none; animation: tk-glow var(--dur-pulse) ease-in-out var(--glow-at, 0ms) infinite; }
 @keyframes tk-glow { 0%, 100% { opacity: .2; transform: scale(.95); } 50% { opacity: .7; transform: scale(1.25); } }
 /* The digits are centred by their own height, not by the font's line, which sits them low. */
 :is(.tk-bub, .hf-rail .rc, .tabbar .badge-n) { align-content: center; text-box: trim-both cap alphabetic; }
@@ -79,14 +78,30 @@
 .nav-item .count[data-len="1"] { width: 8px; }
 .nav-item .count[data-len="2"] { width: 16px; }
 .nav-item .count[data-len="3"] { width: 24px; }
-/* The side bar's red count is a bare number: its light is a ring of the same kind, clear in the middle so it reads. */
-.nav-item .count.is-needs { position: relative; font-size: var(--text-base); text-box: trim-both cap alphabetic; } /* at 14px the digits are 10 tall: an even number, so they sit in the exact middle of the row */
-.nav-item .count.is-needs[data-len="1"] { width: 10px; text-align: center; }
-.nav-item .count.is-needs[data-len="2"] { width: 18px; text-align: center; }
-.nav-item .count.is-needs[data-len="3"] { width: 26px; text-align: center; }
-.nav-item .count.is-needs::before { inset: 50% auto auto 50%; width: max(20px, 100% + 10px); height: 20px; translate: -50% -50%; border-radius: var(--radius-full); background: color-mix(in srgb, var(--glow) 10%, transparent); box-shadow: 0 0 8px 1px var(--glow), inset 0 0 5px var(--glow); }
-@media (prefers-reduced-motion: reduce) { :is(.tk-bub, .nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))::before { animation: none; opacity: .5; transform: scale(1.12); } }
-[data-motion="reduce"] :is(.tk-bub, .nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))::before { animation: none; opacity: .5; transform: scale(1.12); }
+@media (prefers-reduced-motion: reduce) { .tk-bub::before { animation: none; opacity: .5; transform: scale(1.12); } }
+[data-motion="reduce"] .tk-bub::before { animation: none; opacity: .5; transform: scale(1.12); }
+
+/* Red numbers, the ones that need you: bare digits that light up themselves (R-33). The owner found a ring round the
+   number cheap, so nothing here has a shape of its own: both layers are copies of the digits (data-n, talk.js), and
+   their blur follows the strokes. ::before is the light they throw, which swells; ::after is the digits lit up.
+   The plain digits stay underneath, so the number reads at the dimmest point too. will-change puts all three on one
+   pixel grid, or a copy could sit part of a pixel off the digits and double their edges.
+   The digits keep 4.5 to 1 against their own light all through the breath, also on
+   the current row. A stronger light fails that first in the holes of an 8. */
+:is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet)) { --needs-lit: light-dark(color-mix(in oklab, var(--needs) 82%, var(--ink)), color-mix(in oklab, var(--needs) 28%, var(--ink))); --needs-glow: light-dark(rgb(from color-mix(in oklab, red 72%, white) r g b / .5), rgb(from color-mix(in oklab, var(--needs) 30%, red) r g b / .67)); box-sizing: border-box; min-width: 0; height: auto; padding: 0; background: none; color: var(--needs); font-size: var(--text-base); text-align: center; text-indent: 0; text-box: trim-both cap alphabetic; isolation: isolate; will-change: transform; } /* at 14px the digits are 10 tall: an even number, so they sit in the exact middle of the row */
+:is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))[data-len="1"] { width: 10px; }
+:is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))[data-len="2"] { width: 18px; }
+:is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))[data-len="3"] { width: 26px; }
+:is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))::before { content: attr(data-n); content: attr(data-n) / ""; position: absolute; z-index: -1; inset: 0; text-box: inherit; color: transparent; text-shadow: 0 0 4px var(--needs-glow), 0 0 8px var(--needs-glow), 0 0 8px var(--needs-glow); pointer-events: none; animation: tk-swell var(--dur-pulse) ease-in-out var(--glow-at, 0ms) infinite; }
+:is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))::after { content: attr(data-n); content: attr(data-n) / ""; position: absolute; inset: 0; text-box: inherit; color: var(--needs-lit); pointer-events: none; animation: tk-lit var(--dur-pulse) ease-in-out var(--glow-at, 0ms) infinite; }
+@keyframes tk-swell { 0%, 100% { opacity: .15; transform: scale(.96); } 50% { opacity: 1; transform: scale(1.06); } }
+@keyframes tk-lit { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+/* Beside an icon they stand clear of its lines, up and to the right, with no disc to cut them out. */
+.nav-item .count.is-needs { position: relative; }
+.hf-rail .rc.is-needs { top: 3px; right: 2px; }
+.tabbar .badge-n:not(.is-quiet) { top: 8px; left: calc(50% + 12px); }
+@media (prefers-reduced-motion: reduce) { :is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))::before, :is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))::after { animation: none; opacity: .7; } }
+[data-motion="reduce"] :is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))::before, [data-motion="reduce"] :is(.nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n:not(.is-quiet))::after { animation: none; opacity: .7; }
 
 /* Thread: the panel's one scroll. talk.js keeps the place itself, so the browser's own anchoring stays out of it.
    position: it holds the messages' hidden screen-reader labels (.sr-only is absolute). Without it they belonged to .tk,
@@ -320,9 +335,8 @@ html.is-talking { overflow: hidden; }
 .nav-item .count { flex: none; }
 .nav-item .msg { margin-left: calc(-1 * var(--space-1)); } /* closer to the name than the row's gap, which leaves a long name its room */
 .nav-item .msg + .count { margin-left: var(--space-0-5); }
-.nav-item .msg + .count.is-needs { margin-left: var(--space-2-5); } /* two lights side by side: they stay apart, each a little tighter, or they run together and both look off centre */
+.nav-item .msg + .count.is-needs { margin-left: var(--space-2-5); } /* two lights side by side: they stay apart, the bubble's a little tighter, or they run together */
 .nav-item .msg:has(+ .count.is-needs)::before { box-shadow: 0 0 6px 2px var(--glow); }
-.nav-item .msg + .count.is-needs::before { box-shadow: 0 0 5px 0 var(--glow), inset 0 0 5px var(--glow); }
 .nav-item .msg + .count:empty { display: none; }
 .tk-open[aria-expanded="true"] { background: var(--surface-selected); }
 /* The marks sit over a corner or in a row that is already taller, so nothing changes size when one comes or goes. */

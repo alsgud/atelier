@@ -2,7 +2,7 @@
 // is typing never moves the box, its caret, the draft or (scrolled up) the thread; a message that didn't get through is
 // sent again under the same clientId, so it is never there twice; nothing the lead writes becomes markup; and a draft
 // belongs to its project and survives a reload. Pictures and videos open over the window, zoom, and are left alone by
-// news (C-54). And the marks for an unread message, and the light behind a mark that waits for you (R-32). The page here is a small stand-in for a browser (no dependencies in
+// news (C-54). And the marks for an unread message, and the light of a mark that waits for you (R-32, R-33). The page here is a small stand-in for a browser (no dependencies in
 // this repo) holding the real markup from index.html; the run in a real browser is in task e862's evidence.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -651,7 +651,7 @@ test('the page loads the talk before app.js, and writing in it does not stop the
   assert.equal(ask(false), true, 'any other box still holds the redraw');
 });
 
-// ── The marks for an unread message, and the light behind a mark that waits (R-32) ──
+// ── The marks for an unread message, and the light of a mark that waits (R-32, R-33) ──
 // The bars as app.js's renderChrome draws them, as far as the marks look: it draws them again on every screen.
 function bars(p, { needs = 0, quiet = 0 } = {}) {
   const n = needs || quiet;
@@ -784,20 +784,54 @@ test('a new message is said once: not again on another screen or a reload, also 
   }
 });
 
+test('a red number’s light is drawn from its own digits, and follows them when the number changes', async () => {
+  const s = server(), p = await page(s);
+  news(p, { site: 1 }, { site: 't1' });
+  bars(p, { needs: 14 });
+  assert.deepEqual([['side', '.count'], ['rail', '.rc'], ['tabs', '.badge-n']].map(([bar, m]) => p.$(bar).querySelector(m).dataset.n), ['14', '14', '14']);
+  assert.equal(p.$('side').querySelector('.tk-bub').dataset.n, undefined, 'a message’s light is its bubble’s');
+  const kept = p.$('side').querySelector('.count');
+  kept.textContent = '128'; // the same element, written again by a refresh
+  p.ctx.Talk.marks();
+  assert.equal(kept.dataset.n, '128');
+});
+
+// Every line of talk.css that draws a red number or its light (the message beside one has a line of its own).
+const redRules = css => css.split('\n').filter(l => /\.count\.is-needs|\.rc\.is-needs|\.badge-n:not\(\.is-quiet\)/.test(l) && !/^\.nav-item \.msg:has/.test(l));
+
+test('a red number has nothing round it: only digits, lit by copies of themselves (R-33)', () => {
+  const rules = redRules(read('dashboard/talk.css')), all = rules.join('\n');
+  for (const place of ['.nav-item .count.is-needs', '.hf-rail .rc.is-needs', '.tabbar .badge-n:not(.is-quiet)']) assert.ok(rules.some(l => l.includes(place) && /::before/.test(l)), place);
+  assert.doesNotMatch(all, /box-shadow|border(?!-box)|outline|filter|gradient/, 'no ring, edge or blurred shape');
+  const grounds = [...all.matchAll(/background(?:-color)?: ([^;]+);/g)].map(m => m[1]);
+  assert.deepEqual([...new Set(grounds)], ['none'], 'the disc of the rail and the phone tabs is taken away');
+  assert.match(all, /content: attr\(data-n\)/);
+  assert.match(all, /text-shadow: /);
+});
+
 test('the light: for ever, moving only by transform and opacity, steady with reduced motion, red only for what needs you', () => {
-  const css = read('dashboard/talk.css');
-  assert.match(css, /::before \{[^}]*animation: tk-glow var\(--dur-pulse\)[^;]* infinite;/);
-  const frames = css.match(/@keyframes tk-glow \{(.*)\}/)[1];
-  assert.deepEqual([...new Set([...frames.matchAll(/([a-z-]+):/g)].map(m => m[1]))].sort(), ['opacity', 'transform']);
-  const steady = css.split('\n').filter(l => /reduce/.test(l) && /tk-bub/.test(l));
-  assert.equal(steady.length, 2, 'the device’s setting, and the dashboard’s own');
-  steady.forEach(l => assert.match(l, /animation: none; opacity: \.[3-9]/));
+  const css = read('dashboard/talk.css'), red = redRules(css);
+  for (const name of ['tk-glow', 'tk-lit', 'tk-swell']) {
+    assert.ok(css.includes(`animation: ${name} var(--dur-pulse) ease-in-out var(--glow-at, 0ms) infinite;`), `${name}: one shared breath`);
+    const frames = css.match(new RegExp(`@keyframes ${name} \\{(.*)\\}`))[1];
+    for (const [, prop] of frames.matchAll(/([a-z-]+):/g)) assert.ok(['opacity', 'transform'].includes(prop), `${name}: ${prop}`);
+  }
+  for (const mark of ['.tk-bub', '.count.is-needs']) {
+    const steady = css.split('\n').filter(l => /reduce/.test(l) && l.includes(`${mark}`) && /::before/.test(l));
+    assert.equal(steady.length, 2, `${mark}: the device’s setting, and the dashboard’s own`);
+    steady.forEach(l => assert.match(l, /animation: none; opacity: \.[3-9]/));
+  }
   assert.match(css, /^\.tk-bub \{ --glow: var\(--ink\)/m);
-  const red = css.split('\n').filter(l => /--glow: var\(--needs\)/.test(l));
-  assert.equal(red.length, 1);
-  assert.doesNotMatch(red[0], /tk-bub/, 'a message is never red'); // :is() takes its strongest selector, so sharing the rule would win over .tk-bub's own
-  assert.match(red[0], /\.badge-n:not\(\.is-quiet\)/);
+  assert.ok(red.some(l => /color: var\(--needs\)/.test(l)));
+  red.forEach(l => assert.doesNotMatch(l, /tk-bub/, 'a message is never red'));
   assert.doesNotMatch(css, /is-ringing|tk-ring/);
+});
+
+test('the message bubble’s light stays as the owner accepted it (R-33)', () => {
+  const css = read('dashboard/talk.css').replace(/\r/g, '');
+  assert.match(css, /^\.tk-bub::before \{ content: ""; position: absolute; z-index: -1; inset: 2px; border-radius: inherit; background: var\(--glow\); box-shadow: 0 0 8px 4px var\(--glow\);/m);
+  assert.ok(css.includes('@keyframes tk-glow { 0%, 100% { opacity: .2; transform: scale(.95); } 50% { opacity: .7; transform: scale(1.25); } }'));
+  assert.ok(css.includes('\n.nav-item .msg:has(+ .count.is-needs)::before { box-shadow: 0 0 6px 2px var(--glow); }'));
 });
 
 test('the message mark is ink with a tail, not red, lilac or green; app.js marks after it has named the tab', () => {
