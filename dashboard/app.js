@@ -3426,13 +3426,18 @@ const Settings = (() => {
       const s = fld.querySelector('.f-saved'); s.classList.add('is-on'); clearTimeout(s.t); s.t = setTimeout(() => s.classList.remove('is-on'), 2400);
     } catch (x) {
       if (!isChanged(x)) return err(fail(x));
-      // Draw the amount as it is now, then put the typed one back in the box, with why it wasn't saved under it.
-      inp.dataset.busy = '1';
-      inp.blur(); hold(inp, false); stale(inp);
+      // Draw the section as it is now, then put the typed figure back in its box with why it wasn't saved. A section
+      // being typed in is never redrawn (Tab has often moved to the next amount), so the cursor leaves it for a moment.
+      const f = document.activeElement, other = f !== inp && inp.closest('[data-r]').contains(f) ? f : null;
+      const kept = other && { id: other.id, value: other.value };
+      for (const x of [inp, other]) if (x) x.dataset.busy = '1';
+      (other || inp).blur(); hold(inp, false); stale(inp);
       await redraw();
-      const now = $(inp.id);
-      if (now) { now.value = inp.value; err(saidChanged(x), now); }
-      delete inp.dataset.busy;
+      for (const x of [inp, other]) if (x) delete x.dataset.busy;
+      const now = $(inp.id), cur = proj(a)?.budget?.[k === 'budgetDay' ? 'day' : 'task'];
+      if (now) { now.value = inp.value; err(`This changed to $${cur} since you opened it, so your figure wasn’t saved.`, now); }
+      const back = kept && $(kept.id);
+      if (back) { back.value = kept.value; back.focus({ preventScroll: true }); }
     } finally { hold(inp, false); redraw(); }
   }
   // Leaving the field, not 'change': after Enter saved, typing the old value back fires no change (it equals the value at focus).
