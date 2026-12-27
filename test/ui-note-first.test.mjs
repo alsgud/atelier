@@ -258,11 +258,23 @@ test('an old approval in the activity list no longer ends with its target date',
 });
 
 // ---------- the answer box and the last suggested answer ----------
-test('the mic never un-sticks the box it sits in', () => {
-  // .mic-host lands on the task page's answer form. As a plain class, loaded after task.css, its position: relative beat
-  // the form's sticky, and the form was drawn lifted onto the last answer. :where() weighs nothing.
-  const css = read('mic.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  const rules = [...css.matchAll(/([^{}]*\.mic-host[^{}]*)\{([^}]*)\}/g)].filter(m => /position\s*:/.test(m[2])).map(m => m[1].trim());
-  assert.deepEqual(rules, [':where(.mic-host)']);
-  assert.match(read('task.css'), /^\.t-dock \{ position: sticky;/m);
+test('the mic never un-sticks the task page’s answer box', () => {
+  // .mic-host lands on the answer form, and mic.css loads after task.css: its position: relative beat the form's sticky,
+  // and the form was drawn lifted onto the last answer. Here the page's own order and weights decide which rule wins.
+  const sheets = [...read('index.html').matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(sheets.includes('mic.css') && sheets.includes('task.css'));
+  let won = { weight: -1 };
+  for (const f of sheets) {
+    const css = read(f).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const position = body.match(/(?:^|;)\s*position:\s*([\w-]+)/)?.[1];
+      if (!position) continue;
+      for (const s of selectors.split(',').map(x => x.trim())) {
+        if (!/^(\.dock|\.t-dock|\.mic-host)+$/.test(s)) continue; // the rules that match <form class="dock t-dock mic-host">
+        const weight = s.match(/\./g).length;
+        if (weight >= won.weight) won = { weight, position, s, f };
+      }
+    }
+  }
+  assert.equal(won.position, 'sticky', `${won.f}: ${won.s} wins`);
 });

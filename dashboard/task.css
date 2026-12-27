@@ -31,6 +31,9 @@
 .t-ask .choices { max-width: var(--measure); }
 .t-ask legend { margin-bottom: var(--space-2); }
 .t-dock { position: sticky; bottom: var(--space-5); z-index: 5; max-width: var(--size-focus-max); }
+/* The mic makes this form its .mic-host, and mic.css loads later: its position: relative beat the sticky above and drew
+   the box lifted onto the last suggested answer (C-68). Two classes outweigh it. */
+.t-dock.mic-host { position: sticky; }
 .t-ask + .t-dock { margin-top: var(--space-4); }
 .t-dock .dock-msg .icon { width: 16px; height: 16px; }
 
