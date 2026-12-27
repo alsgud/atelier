@@ -265,3 +265,18 @@ test('the server sends which lines a task is for, and where it is on the map', a
   assert.deepEqual(placed.tasks.find(x => x.id === 'aa11').place, ['till', 'The till']);
   assert.equal('place' in placed.tasks.find(x => x.id === 'bb22'), false);
 });
+
+test('a short page keeps the head where it was once its sections take their real height', () => {
+  // keepTabs() on a page of 1411px, as sections that are not drawn yet guess it, that is really 678px: what a new
+  // project's Overview did a frame after the map was left. Sizes as measured in the browser, on a PC and a phone.
+  const from = SRC.indexOf('  function keepTabs(page, y0) {'), keepTabs = SRC.slice(from, SRC.indexOf('\n  }\n', from) + 4);
+  for (const [vh, around, guess, real, y] of [[900, 18, 1411, 678, 9], [844, 108, 1455, 748, 40]]) {
+    let own = guess, scroll = y;
+    const css = {}, tall = () => Math.max(own, parseFloat(css.minHeight) || 0), whole = () => Math.max(vh, tall() + around), clamp = () => { scroll = Math.min(scroll, whole() - vh); return scroll; };
+    const pg = { style: css, get offsetHeight() { return tall(); }, querySelector: s => (s === '.p-tabs' ? { offsetHeight: 44 } : { getBoundingClientRect: () => ({ top: 104 + 100 - clamp() }) }) };
+    vm.runInNewContext(`${keepTabs}; keepTabs(pg, ${y});`, Object.defineProperty({ pg, innerHeight: vh, pageKey: 'shop/overview/', parseFloat, getComputedStyle: () => ({ position: 'sticky', top: '52px' }), scrollTo: o => { scroll = o.top; clamp(); }, document: { documentElement: { get scrollHeight() { return whole(); } }, querySelector: () => null } }, 'scrollY', { get: clamp }));
+    own = real;
+    assert.equal(clamp(), y, `${vh} high: the scroll is where it was`);
+    assert.ok(tall() <= vh + y, 'and the page is no longer than that takes');
+  }
+});

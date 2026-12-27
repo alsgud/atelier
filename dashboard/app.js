@@ -4372,10 +4372,14 @@ const Project = (() => {
     const at = page.querySelector(':scope > .hf-body').getBoundingClientRect().top + scrollY - tabs.offsetHeight;
     const need = Math.min(y0, at - bar), room = () => document.documentElement.scrollHeight - innerHeight;
     if (need > 0 && pageKey.endsWith('/map/')) return $('view').style.setProperty('--up', `${need}px`);
-    if (need <= 0 || room() >= need) return;
+    // A section not drawn yet stands at a guessed height (content-visibility), so room now is not room a frame later: a
+    // new project's Overview shrank then and pulled the head down (9px from the map, 28 on a phone). Only a page two
+    // windows longer than it needs is surely long enough; any other gets its least height now.
+    if (need <= 0 || room() >= need + 2 * innerHeight) return;
     // Twice: the first pixels may only fill space the window's height was already giving the page.
-    for (let i = 0; i < 2 && room() < need; i++) page.style.minHeight = `${Math.ceil(page.offsetHeight + need - room())}px`;
-    scrollTo({ top: need });
+    const short = room() < need;
+    for (let i = 0; i < 2 && (!i || room() < need); i++) page.style.minHeight = `${Math.ceil(page.offsetHeight + need - room())}px`;
+    if (short) scrollTo({ top: need });
   }
 
   // An address can name a part of a tab: a document, the audits under Outcomes, one setting, a place on the map. Opened
