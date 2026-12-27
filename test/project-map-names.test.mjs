@@ -114,12 +114,31 @@ test('each call’s tokens and cost are written down for the project', () => {
   assert.deepEqual({ model: used.model, things: used.things, tokens: used.tokens, cost: used.cost }, { model: 'haiku', things: 2, tokens: 780, cost: 0.02 });
 });
 
-test('the tokens count in the project’s meter, and the split still adds up', { todo: 'the meter (lib/budget.mjs) is task 2z8k, on the lead’s ruling on yjra' }, () => {
+test('the tokens count in the project’s meter, and the split still adds up', () => {
   for (const s of [budget.total('lead'), budget.today('lead')]) {
     assert.equal(s.spent, 0.02);
-    assert.equal(s.names, 0.02);
+    assert.equal(s.tasks, 0.02, 'the naming call is folded into tasks');
     assert.equal(s.tasks + s.lead + s.audits, s.spent);
   }
+
+  // Yesterday’s call counts in the total but not in today’s; the file is restored after, for the tests below.
+  const usageFile = namesFile('lead', 'name-usage.json'), kept = fs.readFileSync(usageFile, 'utf8');
+  try {
+    put(usageFile, [...JSON.parse(kept), { at: NOW - 2 * DAY, model: 'haiku', things: 1, tokens: 300, cost: 0.5 }]);
+    const t = budget.total('lead'), d = budget.today('lead');
+    assert.equal(t.tasks, 0.52);
+    assert.equal(t.spent, 0.52);
+    assert.equal(d.tasks, 0.02, 'only today’s call');
+    assert.equal(d.spent, 0.02);
+    assert.equal(t.tasks + t.lead + t.audits, t.spent);
+    assert.equal(d.tasks + d.lead + d.audits, d.spent);
+
+    // A broken file counts as nothing, and the meter still reads.
+    put(usageFile, '[{"at": 1, "cost": ');
+    assert.equal(budget.total('lead').tasks, 0);
+    assert.equal(budget.today('lead').tasks, 0);
+  } finally { put(usageFile, kept); }
+  assert.equal(budget.total('lead').spent, 0.02, 'restored');
 });
 
 test('at most once a day, and only when something new exists', async () => {
