@@ -230,7 +230,7 @@ const Rows = (() => {
   const dot = k => `<span class="dot${k ? ` dot-${k}` : ''}" aria-hidden="true"></span>`;
   // The Office's window at text size: lit while working, dark with a lilac edge when gone quiet, a red edge when stuck.
   const win = k => `<span class="p-win" data-k="${k}" aria-hidden="true"><svg viewBox="0 0 12 16"><path d="M1 15V6a5 5 0 0 1 10 0v9z"/><path class="t" d="M3.4 9.6 5.3 11.5 8.8 7.6"/></svg></span>`;
-  const row = ({ k, glyph, title, href, sub, meta = '' }) => `<li><div class="row"><span class="g">${glyph || win(k)}</span><span class="t">${href ? `<a class="hit" href="${esc(href)}"><b>${esc(title)}</b></a>` : `<b>${esc(title)}</b>`}${sub ? `<span class="s">${sub}</span>` : ''}</span>${meta ? `<span class="m num">${meta}</span>` : ''}</div></li>`;
+  const row = ({ k, glyph, title, href, sub, meta = '', cls }) => `<li${cls ? ` class="${cls}"` : ''}><div class="row"><span class="g">${glyph || win(k)}</span><span class="t">${href ? `<a class="hit" href="${esc(href)}"><b>${esc(title)}</b></a>` : `<b>${esc(title)}</b>`}${sub ? `<span class="s">${sub}</span>` : ''}</span>${meta ? `<span class="m num">${meta}</span>` : ''}</div></li>`;
   // A closed fold is one quiet line; an opened row shows the rest of itself in place.
   const fold = (key, words, inner, open = false) => `<details class="fold" data-key="${esc(key)}"${open ? ' open' : ''}><summary>${I('chevron-right')}<span>${words}</span></summary><div class="in">${inner}</div></details>`;
   const openRow = (key, glyph, title, sub, inner, open = false) => `<details class="open" data-key="${esc(key)}"${open ? ' open' : ''}><summary class="row"><span class="g">${glyph}</span><span class="t"><b>${esc(title)}</b><span class="s">${sub}</span></span>${I('chevron-down', 'chev')}</summary><div class="in">${inner}</div></details>`;
@@ -4057,7 +4057,7 @@ const MapTab = (() => {
 // =====================================================================================================
 const Project = (() => {
   const seen = new Map(); // alias → the last read, so switching to the page paints at once
-  let parts = new Map(), pageKey = '';
+  let parts = new Map(), pageKey = '', landedAt = '';
   const TABS = ['overview', 'map', 'tasks', 'outcomes', 'docs', 'settings', 'activity'];
   const href = Rows.to, { dot, win, fold, openRow, row, many, inbox } = Rows;
   // The addresses things had before the six tabs (C-23). They are in old Inbox items, chats and the owner's history.
@@ -4076,15 +4076,15 @@ const Project = (() => {
   const now = (p, S) => { const [t, more] = nowOf(p, S); return `<section class="p-now" aria-labelledby="now-h" data-r="now"><h2 class="p-now-t" id="now-h">${esc(t)}</h2><p class="lede">${esc(more)}</p>${phaseTrack(p)}</section>`; };
   // The project's Inbox items right under the sentence, each opening the Inbox at that item: what needs the owner now,
   // then what can wait. Five at most; the Inbox has the rest.
-  const MOST = 5;
-  const needRow = q => { const d = Inbox.describe(q); return Rows.row({ glyph: Rows.dot(q.needs ? 'needs' : ''), title: d.title, href: Rows.inbox(q), sub: esc(d.kind), meta: `<span>${esc(longAgo(q.at))}</span>` }); };
+  const MOST = 5, PHONE = 3; // on the phone the round must still start on the first screen, so only three rows stand over it
+  const needRow = (q, i) => { const d = Inbox.describe(q); return Rows.row({ cls: i >= PHONE ? 'is-more' : '', glyph: Rows.dot(q.needs ? 'needs' : ''), title: d.title, href: Rows.inbox(q), sub: esc(d.kind), meta: `<span>${esc(longAgo(q.at))}</span>` }); };
   const needs = (S, own) => {
     if (!own.length) return '<div data-r="needs" hidden></div>';
     const top = [...own.filter(q => q.needs), ...own.filter(q => !q.needs)].slice(0, MOST), now = top.filter(q => q.needs), later = top.filter(q => !q.needs);
     return `<section class="p-sec" aria-label="Waiting for you" data-r="needs">
       ${now.length ? `<ul class="rows">${now.map(needRow).join('')}</ul>` : ''}
-      ${later.length ? `${now.length ? '<h3 class="p-h3">When you have a minute</h3>' : ''}<ul class="rows">${later.map(needRow).join('')}</ul>` : ''}
-      ${own.length > MOST ? `<a class="link p-more" href="#/inbox">All ${own.length} in the Inbox</a>` : ''}</section>`;
+      ${later.length ? `${now.length ? `<h3 class="p-h3${now.length >= PHONE ? ' is-more' : ''}">When you have a minute</h3>` : ''}<ul class="rows">${later.map((q, i) => needRow(q, now.length + i)).join('')}</ul>` : ''}
+      ${own.length > PHONE ? `<a class="link p-more${own.length > MOST ? '' : ' is-phone'}" href="#/inbox">All ${own.length} in the Inbox</a>` : ''}</section>`;
   };
   // Every open task the round doesn't show (Rows.otherOpen has the rule).
   const work = p => { const l = Rows.otherOpen(p); return l ? `<section class="p-sec" aria-label="Other work" data-r="work">${l}</section>` : '<div data-r="work" hidden></div>'; };
@@ -4429,8 +4429,10 @@ const Project = (() => {
     const from = refreshing ? null : document.activeElement?.closest?.('.p-tabs') ? '.p-tabs [aria-current]' : document.activeElement?.closest?.('.d-nav, .read .back') ? (sub ? '.read .p-say' : '.d-nav a') : null;
     if (!refreshing) { find = ''; older = FIRST; }
     const fresh = !had || !(refreshing && pageKey.startsWith(`${a}/`));
-    let own = null, landed = refreshing;
-    const arrive = () => { if (landed) return; landed = true; if (from) $('view').querySelector(from)?.focus({ preventScroll: true }); land(a, tab, sub, y0); };
+    // The first draw after a page load comes as a refresh too, so what counts is whether this address was landed on.
+    let own = null;
+    if (!refreshing) landedAt = '';
+    const arrive = () => { if (landedAt === hash) return; landedAt = hash; if (from) $('view').querySelector(from)?.focus({ preventScroll: true }); land(a, tab, sub, y0); };
     if (fresh) {
       if (had) draw(had, tab, sub); else loading(a, tab);
       own = inside(tab, false, wait);

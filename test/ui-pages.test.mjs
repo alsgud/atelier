@@ -28,7 +28,7 @@ const PARTS = [['front', 'The shop'], ['basket', 'Orders'], ['fill', 'Filling th
 function made(state, change) {
   const d = SAMPLE.build(state === 'off' ? 'quiet' : state), p = d.project;
   p.map = { parts: p.phase === 'brief' ? [] : PARTS };
-  if (state === 'off') { p.lead = { running: false }; p.team.agents = []; d.overview.projects[0].lead = p.lead; d.overview.projects[0].team = p.team; }
+  if (state === 'off') { d.overview.summary.projects.greengate.lead = false; p.lead = { running: false }; p.team.agents = []; d.overview.projects[0].lead = p.lead; d.overview.projects[0].team = p.team; }
   change?.(p, d);
   return d;
 }
@@ -84,6 +84,14 @@ test('yesterday’s addresses open the page the thing moved to', async () => {
   for (const big of ['#/activity', '#/settings']) { const p = await page(big); assert.equal(p.location.hash, big); assert.equal(p.$('.p-tabs'), null, `${big} stays the page for every project`); }
 });
 
+test('a link to one setting opens that line, also when it is the first thing opened', async () => {
+  const p = await page('settings/day');
+  assert.equal(p.$('details[data-key="set-day"]').open, true);
+  p.$('details[data-key="set-day"]').open = false;
+  await p.pass(16_000);
+  assert.equal(p.$('details[data-key="set-day"]').open, false, 'once, never again on a refresh');
+});
+
 test('nothing on the page still points at an address that moved', async () => {
   for (const state of ['busy', 'rare', 'draft']) for (const tab of ['overview', 'tasks', 'outcomes', 'docs/questions', 'settings', 'activity'])
     assert.doesNotMatch((await page(tab, state)).html(), /\/messages"|\/audits"(?<!outcomes\/audits")|\/criteria"|(activity|settings)\?p=/, `${state} ${tab}`);
@@ -100,6 +108,10 @@ test('the round is on Overview’s first screen: right after what waits, before 
   assert.equal(p.$('.project .p-grid'), null);
   assert.doesNotMatch(css, /\.pp-over[^{}\n]*\{[^}]*grid-(template-)?area/);
   const order = n => Number(css.match(new RegExp(`\\.pp-over [^{}]*\\[data-r="${n}"\\][^{}]*\\{ order: (\\d)`))?.[1]);
+  // On a phone at most three rows stand over it; the rest are one tap away, and said.
+  assert.match(css, /@media \(max-width: 767px\) \{[\s\S]*\.project \.is-more \{ display: none; \}/);
+  assert.equal(p.doc.querySelectorAll('[data-r="needs"] li').filter(x => !x.classList.contains('is-more')).length, 3);
+  assert.match(p.words('[data-r="needs"] .p-more'), /All 5 in the Inbox/);
   assert.ok(order('needs') < order('round') && order('round') < order('work') && order('work') < order('recent'), 'also in one column');
 });
 
@@ -214,6 +226,12 @@ test('Settings inside a project saves as before: this project, this setting, the
   const pick = p.doc.querySelectorAll('.sets input[name="autonomy"]').find(x => !('checked' in x.attrs));
   pick.on = true; pick.fire('change'); await p.pass(20);
   assert.deepEqual(p.sent.map(({ action, project, dial, value, version }) => ({ action, project, dial, value, version })), [{ action: 'dial', project: 'greengate', dial: 'autonomy', value: pick.value, version: 'v1' }]);
+});
+
+test('with the lead off, the page says so and offers to start it', async () => {
+  const p = await page('overview', 'off');
+  assert.match(p.words('.p-now'), /The lead is off/);
+  assert.match(p.words('.hf-head [data-pa="start"]'), /Start the lead/);
 });
 
 test('a closed project says Closed where the Lead button is, and Settings can reopen it', async () => {

@@ -42,7 +42,7 @@ test('the plan figure says its second number is the usage expected by now, never
 // The six tabs (atelier/design/pages, accepted by the owner) dropped the heading "Needs you now" and both counts: the
 // sentence above already says how many. What F-32 was about stays: the two kinds never mix, and nothing is left out unsaid.
 test('the project page lists what needs you now first, then what can wait under the Inbox’s own words', () => {
-  const { needs } = run(`${ROWS}\n${piece('  const MOST = ', ';\n')}\n${piece('  const needRow = ', '; };\n')}\n${piece('  const needs = (S, own) => {', '\n  };\n')}`, rowsCtx(), 'needs');
+  const { needs } = run(`${ROWS}\n${piece('  const MOST = ', '\n')}\n${piece('  const needRow = ', '; };\n')}\n${piece('  const needs = (S, own) => {', '\n  };\n')}`, rowsCtx(), 'needs');
   const own = [{ key: 'a:2', title: 'Looser gating', kind: 'Earned trust', needs: false },
     { key: 'a:1', title: 'Approve the design', kind: 'Design gate', needs: true },
     { key: 'a:3', title: 'A finding', kind: 'From the auditor', needs: false }];

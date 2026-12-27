@@ -426,6 +426,7 @@
 .project .mini-plan a[data-k="quiet"] { color: var(--text); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--active) 62%, transparent); }
 .project .mini > p { margin: 0; color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .project .mini-line { display: none; }
+.project .p-more.is-phone { display: none; }
 .project .o-money .meter-foot { color: var(--text-2); }
 .project .o-money .p-dl { grid-template-columns: minmax(0, 1fr) auto; }
 .project .o-money .is-needs { color: var(--needs); }
@@ -546,6 +547,11 @@
   .project .row:has(.place) { grid-template-columns: 20px minmax(0, 1fr); }
   .project .row:has(.place) .m { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 var(--space-3); justify-content: flex-start; }
   .project :is(.fold > summary, .p-more, .fold > .in > .link, .p-sec > .btn, .p-audits > header .btn, .open > .in .btn, .set .btn, .read .btn) { min-height: 44px; }
+  .project .is-more { display: none; }
+  .project .p-more.is-phone { display: inline-flex; }
+  .project .pp-over [data-r="needs"] { margin-top: calc(-1 * var(--space-4)); }
+  .project :is(.open > .in > p, .sets2 > p) > .link { padding-block: 13px; } /* 44 px to a finger, still in its sentence */
+  .project .p-top > .link { min-height: 44px; }
   /* the map as one line */
   .project .mini > :is(header, .mini-plan, p) { display: none; }
   .project .mini-line { display: grid; grid-template-columns: 72px minmax(0, 1fr) 16px; gap: var(--space-4); align-items: center; padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border); }
