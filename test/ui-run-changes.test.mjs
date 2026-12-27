@@ -18,6 +18,8 @@ const piece = (head, close) => {
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const run = (code, ctx, out) => { vm.createContext(ctx); vm.runInContext(`${code}\nthis.out = { ${out} };`, ctx); return ctx.out; };
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+// The round card's wording changes with atelier/5dte (roundLines exists only there); the old side can go once 5dte is on main.
+const ROUND_NEW = SRC.includes('const roundLines = ');
 
 const ctx = { esc, cap1: s => s.charAt(0).toUpperCase() + s.slice(1), longAgo: () => '5 min ago', I: () => '' };
 const { view } = run(`function view(q) { const a = q.project, A = esc(a), base = { title: q.title };
@@ -69,15 +71,18 @@ test('only Accept needs Face ID, and a failed one says nothing was approved', ()
 });
 
 test('a dropped checklist line has its word and is not counted', () => {
-  const { roundCard } = run(`${piece('const LINE_WORD = ', ';\n')}\n${piece('function roundCard(p) {', '\n}\n')}`, { esc, roundFacts: () => '' }, 'roundCard');
+  const code = ROUND_NEW
+    ? `${piece('const money = ', '; };\n')}\n${piece('const roundLines = ', ';\n')}\n${piece('const tokenWords = ', ';\n')}\n${piece('function roundFacts(r) {', '\n}\n')}\n${piece('const LINE_WORD = ', ';\n')}\n${piece('function roundCard(p) {', '\n}\n')}`
+    : `${piece('const LINE_WORD = ', ';\n')}\n${piece('function roundCard(p) {', '\n}\n')}`;
+  const { roundCard } = run(code, ROUND_NEW ? { esc } : { esc, roundFacts: () => '' }, 'roundCard');
   const html = roundCard({ checklist: { n: 2, status: 'active', goal: 'g', items: [
     { id: 'C-1', status: 'accepted', text: 'one' }, { id: 'C-2', status: 'open', text: 'two' }, { id: 'C-3', status: 'dropped', text: 'three' }] } });
-  assert.match(text(html), /1 of 2 accepted/);
+  assert.match(text(html), ROUND_NEW ? /1 of 2 built · 1 accepted/ : /1 of 2 accepted/);
   assert.match(text(html), /Dropped three/);
 });
 
 test('a checklist line’s review says which line of the kept ones it is, and how many are accepted', () => {
-  const { item: review } = run(`function item(q) { const a = q.project, base = { title: q.title };
+  const { item: review } = run(`${ROUND_NEW ? `${piece('const roundLines = ', ';\n')}\n` : ''}function item(q) { const a = q.project, base = { title: q.title };
     switch (q.kind) {
 ${piece("      case 'checklist-item': {", '\n      }\n')}
     } }`, { esc, md: esc, longAgo: () => '', askMedia: () => '' }, 'item');

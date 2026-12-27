@@ -35,6 +35,12 @@ This is a port of a design the owner accepted, not a redesign.
 - A subject with nothing in it is still listed, with empty lists.
 - What the lead sets lives in `~/.atelier/projects/<alias>/map/areas.json`: `{ "<subjectId>": { line, current } }`. Unknown ids are ignored, and counted in `counts`.
 
+Added by piece 1 as built (mkbj, 28 Dec; its PROGRESS.md under C:/Users/oiyew/.atelier/runs/mkbj has the rest):
+- `readMap()` also returns `areaPics: [{ id, kind: 'pic', name, sub, t, pic: 1, small, large }]`: the older pictures the map itself doesn't draw. An id in `current`, `pics` or `older` is found in `nodes` first, else in `areaPics`.
+- `counts.unknownAreas`: how many ids in areas.json were ignored.
+- `pics` is newest first, so fixed places are the screen's job: a picture keeps its frame while it stays in `pics`, and a newcomer takes the frame of the one that left. Never place by list position.
+- `older` can hold hundreds: load pictures as they come into view. `small` may be the full file until its copy is made.
+
 A note, stored by `lib/picture-notes.mjs` in `~/.atelier/projects/<alias>/picture-notes.json`, with its kept pictures in a folder beside it:
 
     { id: 'N-3', area, picture, spot: { x, y, w, h }, text, state, at, before, after?, task?, thread: [{ from, at, text }], version }
@@ -75,6 +81,7 @@ Files: `dashboard/map/**`, `dashboard/app.js`, `lib/dashboard.mjs`, `test/ui-pic
 - Before and after side by side, cropped to the same spot; hold a button to flip them in one place. "Not yet" with words sends it again; "Close" ends it.
 - The note's state shows on the picture and in its area. A changed note waits for the owner: red words, and nothing else red.
 - The keyboard on a phone must not cover the box being written in.
+- `mapSources()` in `lib/dashboard.mjs` also lists `map/areas.json`, so a line or current picture the lead sets shows at once instead of after about a minute. With a test.
 
 ## Piece 5: what the lead does (backend, after 1, 2 and the no-dates task)
 Files: `bin/atelier.mjs`, `lib/ingest.mjs`, `roles/lead.md`, `test/area-commands.test.mjs`, `test/ingest.test.mjs`.
