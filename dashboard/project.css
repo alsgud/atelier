@@ -220,8 +220,6 @@
 .p-doc .p-tech summary { min-height: 44px; justify-content: flex-start; gap: var(--space-1); color: var(--text-2); font-size: var(--text-sm); }
 .p-doc .p-tech summary .icon { margin-left: 0; }
 .p-act { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.p-decide { display: grid; gap: var(--space-3); }
-.p-doc .details-body .p-decide > .dock-msg { max-width: none; padding: 0; font-size: var(--text-sm); line-height: var(--leading-sm); }
 .p-meta { color: var(--text-2) !important; font-size: var(--text-sm) !important; line-height: var(--leading-sm) !important; }
 .p-meta .link { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; }
 .p-meta .icon { width: 14px; height: 14px; }

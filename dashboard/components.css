@@ -290,9 +290,6 @@ textarea.input { min-height: 64px; display: block; }
 .dock-msg { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-2); padding: 0 var(--space-1); }
 .dock-msg.is-error { color: var(--needs); }
 .dock-msg.is-done { color: var(--done); }
-/* The open item was drawn again with new words (app.js, changedNote): plain text, since nothing is wrong and nothing is asked. */
-.dock-msg.is-changed { color: var(--text); font-weight: var(--weight-medium); }
-.dock-msg.is-changed > .icon { color: var(--text-2); }
 .dock-hint { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-3); white-space: nowrap; }
 .dock.is-sent { background: var(--done-soft); border-color: transparent; box-shadow: none; }
 /* Face ID on a risky decision: what went wrong at the last tap, or the quiet note that no passkey is set up yet. */

@@ -165,7 +165,7 @@ function inboxPage(ask, note) {
   const x = { id: 'k', project: ALIAS, q: { kind: 'ask', version: 'v1', ask }, dock: { rejectNeedsNote: true, primaryNoNote: true, required: 'Say why', send: (w, text) => ({ action: 'ask-answer', project: ALIAS, id: 'A-1', verdict: w === 'secondary' ? 'decline' : 'approve', text }), done: 'x', toast: 'x', log: 'x' } };
   const page = {
     clock: 10_000, faces: 0,
-    S: { active: true, open: 'k', dock: 'ready', note: '', choice: '', hidden: new Map(), decided: [], items: [x], shown: x, ghost: null },
+    S: { active: true, open: 'k', dock: 'ready', note: '', choice: '', hidden: new Map(), decided: [], items: [x], ghost: null },
     list: () => page.S.items, failedAt: 0,
     $: id => (id === 'note' && page.S.dock === 'confirm' ? null : nodes[id] || null),
     document: { querySelector: () => null, querySelectorAll: () => [] },
