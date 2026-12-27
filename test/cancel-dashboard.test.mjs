@@ -18,6 +18,9 @@ const cards = await import('../lib/card.mjs');
 const inbox = await import('../lib/inbox.mjs');
 const events = await import('../lib/events.mjs');
 const dashboard = await import('../lib/dashboard.mjs');
+const { versions } = await import('../lib/versions.mjs');
+// The version of the question the owner is answering, as the page sends it.
+const asked = id => versions.question(inbox.openQuestion(id));
 
 const WHY = 'cancelled by the lead (replanned)';
 let server, base, cookie;
@@ -73,7 +76,7 @@ test('stopping a cancelled task is refused, and it stays cancelled', async () =>
 test('an answered task still waiting on another goes back to waiting and says so', async () => {
   card('dep', 'running');
   card('wt1', 'needs-you', { reason: 'Which bell?', waits_on: 'dep' });
-  const r = await post({ action: 'answer', id: 'wt1', text: 'The chime.' });
+  const r = await post({ action: 'answer', id: 'wt1', text: 'The chime.', version: asked('wt1') });
   assert.equal(r.status, 200);
   assert.deepEqual([meta('wt1').status, meta('wt1').reason], ['paused', 'waiting for dep to be done']);
   assert.equal(inbox.answers('wt1').length, 1);
@@ -81,6 +84,6 @@ test('an answered task still waiting on another goes back to waiting and says so
 
 test('an answered task with nothing to wait for is queued, with more iterations if it ran out', async () => {
   card('ok1', 'needs-you', { reason: 'Used all 3 iterations' });
-  assert.equal((await post({ action: 'answer', id: 'ok1', text: 'Carry on.' })).status, 200);
+  assert.equal((await post({ action: 'answer', id: 'ok1', text: 'Carry on.', version: asked('ok1') })).status, 200);
   assert.deepEqual([meta('ok1').status, meta('ok1').reason || '', Number(meta('ok1').iterations), Number(meta('ok1').hours)], ['queued', '', 8, 2]);
 });
