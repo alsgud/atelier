@@ -114,7 +114,7 @@ test('each call’s tokens and cost are written down for the project', () => {
   assert.deepEqual({ model: used.model, things: used.things, tokens: used.tokens, cost: used.cost }, { model: 'haiku', things: 2, tokens: 780, cost: 0.02 });
 });
 
-test('the tokens count in the project’s meter, and the split still adds up', { todo: 'lib/budget.mjs is outside this task: waits for the request to the lead' }, () => {
+test('the tokens count in the project’s meter, and the split still adds up', { todo: 'the meter (lib/budget.mjs) is task 2z8k, on the lead’s ruling on yjra' }, () => {
   for (const s of [budget.total('lead'), budget.today('lead')]) {
     assert.equal(s.spent, 0.02);
     assert.equal(s.names, 0.02);
