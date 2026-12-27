@@ -17,7 +17,6 @@ process.env.ATELIER_NO_TICK = '1';
 const { paths, writeJson, readJson } = await import('../lib/home.mjs');
 const project = await import('../lib/project.mjs');
 const dashboard = await import('../lib/dashboard.mjs');
-const { versions } = await import('../lib/versions.mjs');
 
 const ALIAS = 'quiet';
 let server, base, cookie;
@@ -31,7 +30,7 @@ async function act(body, headers = { 'x-atelier': '1', cookie }) {
   const r = await fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
 }
-const choose = (value, headers) => act({ action: 'dial', project: ALIAS, dial: 'leadModel', value, version: versions.dial('leadModel', project.load(ALIAS).leadModel || '') }, headers);
+const choose = (value, headers) => act({ action: 'dial', project: ALIAS, dial: 'leadModel', value }, headers);
 const stored = () => project.load(ALIAS).leadModel;
 const shown = async () => (await (await fetch(`${base}/api/overview?wait`, { headers: { cookie } })).json()).projects.find(p => p.alias === ALIAS).leadModel;
 
