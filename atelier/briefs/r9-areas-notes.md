@@ -99,4 +99,6 @@ Files: `bin/atelier.mjs`, `lib/ingest.mjs`, `lib/view.mjs`, `roles/lead.md`, `te
 - `lib/view.mjs`: a lead under the agents' own Windows account can read its project's notes and their kept pictures, copied into the read-only view the way `publishChat` copies the conversation. Only that project's notes, and removed from the view when gone. Test it in `test/area-commands.test.mjs`.
 - Commands to set an area's line and its current picture, to list notes, mark one as being worked on for a task, and send back the changed picture. They work for a lead running under the agents' own Windows account too (`lib/ingest.mjs`).
 - `roles/lead.md`: a few lines, no more. When a note arrives: hand it to the right specialist with the picture, the close-up and the owner's words; send back the changed picture; a point that will last goes in TASTE.md.
+- Check that `changed` accepts a picture from a task's worktree when the agents run under their own account: `ownPicture` in `lib/picture-notes.mjs` may refuse those folders. If that file has to change, ask the lead first.
+- Facts only the lead needs go inside the `(details: ...)` tail of an event: the dashboard cuts it for the owner.
 - Commands an agent may never have: adding a note as the owner, "again", close.
