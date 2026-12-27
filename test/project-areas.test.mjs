@@ -15,6 +15,8 @@ process.env.ATELIER_NO_TICK = '1';
 const HOME = process.env.ATELIER_HOME;
 const map = await import('../lib/project-map.mjs');
 const { areasOf, smallCopies } = await import('../lib/project-areas.mjs');
+const inbox = await import('../lib/inbox.mjs');
+const cards = await import('../lib/card.mjs');
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof text === 'string' || Buffer.isBuffer(text) ? text : JSON.stringify(text)); };
@@ -81,15 +83,43 @@ test('work being worked on comes first, and what needs the owner is listed as wa
   card('work', 'bb22', { status: 'running' });
   card('work', 'cc33', { status: 'stalled' });
   put(path.join(HOME, 'events.jsonl'), ['aa11', 'bb22', 'cc33'].map((id) => JSON.stringify({ id, type: 'added', ts: '2026-03-04T00:00:00Z' })).join('\n') + '\n');
-  put(path.join(HOME, 'projects', 'work', 'checklist.json'), [{ n: 1, at: '2026-03-03T00:00:00Z', items: [{ id: 'C-1', text: 'The shop takes a card', status: 'ready', readyAt: '2026-03-05T00:00:00Z' }] }]);
+  put(path.join(HOME, 'projects', 'work', 'checklist.json'), [{ n: 1, status: 'active', at: '2026-03-03T00:00:00Z', items: [{ id: 'C-1', text: 'The shop takes a card', status: 'ready', readyAt: '2026-03-05T00:00:00Z' }] }]);
   const m = refresh('work');
   assert.equal(area(m, 'vans').tasks[0], 'bb22');
   assert.equal(area(m, 'vans').tasks[1], 'cc33', 'then what is stuck');
-  assert.deepEqual([...area(m, 'vans').waiting].sort(), ['aa11', 'cc33']);
+  assert.deepEqual(area(m, 'vans').waiting, ['aa11'], 'stuck work is the lead’s to sort out');
   assert.deepEqual(area(m, 'shop').waiting, ['C-1']);
-  put(path.join(HOME, 'projects', 'work', 'asks.json'), [{ id: 'A-1', kind: 'question', status: 'open', task: 'bb22', thread: [] }]);
-  assert.equal(map.refreshMapNow('work'), true, 'a new question is a change by itself');
-  assert.ok(area(map.readMap('work'), 'vans').waiting.includes('bb22'));
+  put(path.join(HOME, 'projects', 'work', 'asks.json'), [{ id: 'A-1', kind: 'question', status: 'open', task: 'cc33', thread: [] }]);
+  assert.equal(map.refreshMapNow('work'), true, 'a new message is a change by itself');
+  assert.ok(area(map.readMap('work'), 'vans').waiting.includes('cc33'), 'stuck work a message names does wait');
+});
+
+test('waiting is what the Inbox shows: outcomes to judge, questions that have reached the owner, plans not decided', () => {
+  project('same');
+  const t0 = Date.now(), at = new Date(t0).toISOString();
+  const ask = (id, question) => { card('same', id, { status: 'needs-you', updated: at }); put(path.join(HOME, 'runs', id, 'QUESTIONS.md'), question); };
+  ask('qa11', '## Which van colour?\nMy default: white\n');
+  ask('qb22', '## Owner: which van colour?\nMy default: white\n');
+  card('same', 'st33', { status: 'stalled' });
+  card('same', 'pl44', { status: 'planned' });
+  card('same', 'pl55', { status: 'planned' }); // put in a message the owner then sent back
+  put(path.join(HOME, 'events.jsonl'), ['qa11', 'qb22', 'st33', 'pl44', 'pl55'].map((id) => JSON.stringify({ id, type: 'added', ts: at })).join('\n') + '\n');
+  put(path.join(HOME, 'projects', 'same', 'asks.json'), [{ id: 'A-1', kind: 'approval', status: 'for-lead', plans: ['pl55'], answer: { verdict: 'changes' }, thread: [] }]);
+  const criteria = [{ id: 'AC-1', level: 'owner', kind: 'owner', statement: 'The vans arrive on time', status: 'awaiting-owner', history: [{ at }] }];
+  put(path.join(HOME, 'projects', 'same', 'criteria.json'), { criteria });
+  const waiting = () => map.readMap('same').areas.flatMap((a) => a.waiting).sort();
+  const listed = () => inbox.queueFor({ alias: 'same', tasks: cards.all().map((c) => c.meta).filter((t) => t.project === 'same'), criteria, findings: [], gates: {}, charter: { approvedAt: at } })
+    .filter((x) => ['plan', 'question', 'owner-criterion'].includes(x.kind)).map((x) => x.id).sort();
+  map.refreshMapNow('same', { now: t0 + 60_000 });
+  assert.deepEqual(waiting(), ['AC-1', 'pl44', 'qb22']);
+  assert.deepEqual(listed(), waiting());
+  // Fifteen minutes on, the lead hasn't answered: that alone is a change, and the question is the owner's.
+  const later = t0 + 16 * 60_000;
+  assert.equal(map.refreshMapNow('same', { now: later }), true);
+  assert.deepEqual(waiting(), ['AC-1', 'pl44', 'qa11', 'qb22']);
+  const real = Date.now;
+  Date.now = () => later;
+  try { assert.deepEqual(listed(), waiting()); } finally { Date.now = real; }
 });
 
 test('the current picture is the newest, or the lead’s choice; unknown ids are counted and ignored', () => {
@@ -187,7 +217,7 @@ test('a picture that can’t be copied keeps its full file, and isn’t tried ag
   const dir = path.join(tmp, 'copies'), src = path.join(tmp, 'broken.png');
   put(src, 'not a picture');
   let asked = 0;
-  const run = (jobs) => { asked += jobs.length; return new Map(); };
+  const run = (jobs) => { asked += jobs.length; return new Map(jobs.map((_, i) => [i, null])); };
   const wanted = [{ id: 'x', src, wide: 1000 }];
   assert.deepEqual(smallCopies(dir, wanted, { run }), { files: {}, made: 0, due: false });
   smallCopies(dir, wanted, { run });
@@ -200,6 +230,16 @@ test('a picture that can’t be copied keeps its full file, and isn’t tried ag
   assert.deepEqual(smallCopies(dir, wanted, { run: () => null }), { files: {}, made: 0, due: false });
   smallCopies(dir, wanted, { run });
   assert.equal(asked, 3);
+});
+
+test('a picture the resizer never reached is tried again, not written off', () => {
+  const dir = path.join(tmp, 'cut');
+  const wanted = ['a', 'b', 'c'].map((id) => { const src = path.join(tmp, `cut-${id}.png`); put(src, id); return { id, src, wide: 1000 }; });
+  // Cut off after saying no to the first.
+  assert.equal(smallCopies(dir, wanted, { run: () => new Map([[0, null]]) }).due, true);
+  let again = 0;
+  smallCopies(dir, wanted, { run: (jobs) => { again = jobs.length; return new Map(); } });
+  assert.equal(again, 2);
 });
 
 test('only a few copies a refresh: the rest follow on later ones, even with nothing else new', { skip: process.platform !== 'win32' && 'the resizer is Windows’ own' }, () => {
