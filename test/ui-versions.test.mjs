@@ -1,0 +1,187 @@
+// Answers, plans, the charter, findings, the dials and the Face ID window are refused if they changed since the owner
+// looked (audit 2026-12-20, finding 5; task 6xg7). Those screens used to send no version, so the server let a decision
+// through unchecked. For each action, on a real dashboard with a made-up project: no version is refused, an old one is
+// refused and changes nothing, the one the screen was drawn with works. Also that faceRisky() in the page knows the
+// dials and hidden tests the server asks Face ID for. A throwaway ATELIER_HOME; the scheduler's lock is held by this
+// process, so approvals and answers never start an agent.
+//   node --test test/ui-versions.test.mjs
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { freePair, started } from './free-pair.mjs';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ui-versions-'));
+process.env.ATELIER_HOME = path.join(root, 'home');
+process.env.ATELIER_NO_TICK = '1';
+for (const k of ['GIT_AUTHOR_NAME', 'GIT_COMMITTER_NAME']) process.env[k] = 'Versions test';
+for (const k of ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL']) process.env[k] = 'test@example.invalid';
+const { paths, writeJson } = await import('../lib/home.mjs');
+const project = await import('../lib/project.mjs');
+const cards = await import('../lib/card.mjs');
+const auditor = await import('../lib/auditor.mjs');
+const inbox = await import('../lib/inbox.mjs');
+const gitx = await import('../lib/git.mjs');
+const dashboard = await import('../lib/dashboard.mjs');
+
+const ALIAS = 'madeup';
+const repo = path.join(root, 'repo');
+const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), text); };
+const charterFile = () => fs.readFileSync(path.join(repo, 'atelier', 'CHARTER.md'), 'utf8');
+
+let server, base, cookie;
+const act = async body => {
+  const r = await fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-atelier': '1', cookie }, body: JSON.stringify(body) });
+  return { status: r.status, body: await r.json() };
+};
+const get = async p => (await fetch(`${base}/api/${p}`, { headers: { cookie } })).json();
+const drawn = async () => (await get('overview?wait')).projects.find(p => p.alias === ALIAS);
+const noVersion = r => { assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.code, 'no-version'); };
+const stale = r => { assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.code, /^(changed|gone)$/); };
+const ok = r => assert.equal(r.status, 200, JSON.stringify(r.body));
+
+const question = (id, text) => {
+  const dir = path.join(paths.runs, id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'QUESTIONS.md'), `# Questions\n\n## ${text}\nContext: made up.\n`);
+};
+const finding = (id, headline) => writeJson(path.join(auditor.auditDir(ALIAS), 'findings.json'),
+  [{ id, status: 'open', severity: 'medium', headline, claim: headline, expected: 'a', observed: 'b', evidence: 'c' }]);
+
+before(async () => {
+  fs.mkdirSync(repo, { recursive: true });
+  gitx.must(repo, 'init', '-q', '-b', 'main');
+  write('atelier/CHARTER.md', '# Charter\n\nMake a made-up thing that does made-up work very well.\n');
+  gitx.must(repo, 'add', '-A');
+  gitx.must(repo, 'commit', '-q', '-m', 'charter');
+  fs.mkdirSync(paths.board, { recursive: true });
+  writeJson(paths.repos, { [ALIAS]: repo });
+  project.init(ALIAS);
+  fs.writeFileSync(paths.tickLock, String(process.pid));
+  cards.save({ meta: { id: 'qu1', title: 'Asks a question', status: 'needs-you', project: ALIAS, role: 'builder', iterations: '3', hours: '1' }, body: 'x' });
+  question('qu1', 'Red or blue?');
+  cards.save({ meta: { id: 'pl1', title: 'Build the thing', status: 'planned', project: ALIAS, role: 'builder', iterations: '4' }, body: 'The plan as first written.' });
+  finding('F-1', 'The button does nothing');
+
+  const port = await freePair();
+  base = `http://127.0.0.1:${port}`;
+  const log = console.log; console.log = () => {};
+  server = dashboard.serve({ port, tailscale: false });
+  server.keepAliveTimeout = 120_000;
+  await started(server);
+  console.log = log;
+  const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `token=${encodeURIComponent(dashboard.token())}`, redirect: 'manual' });
+  cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+});
+after(async () => {
+  server?.closeAllConnections?.();
+  await new Promise(r => server ? server.close(r) : r());
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  catch (e) { if (!['EPERM', 'EBUSY', 'ENOTEMPTY'].includes(e.code)) throw e; }
+});
+
+test('an answer: refused without a version or for an older question, taken for the one on the task page', async () => {
+  const old = (await get('task/qu1')).ask.version;
+  assert.ok(old);
+  noVersion(await act({ action: 'answer', id: 'qu1', text: 'Red.' }));
+  question('qu1', 'Red, blue or green?');
+  stale(await act({ action: 'answer', id: 'qu1', text: 'Red.', version: old }));
+  assert.deepEqual(inbox.answers('qu1'), []);
+  assert.equal(cards.load('qu1').meta.status, 'needs-you');
+  await act({ action: 'run-change-seen', project: ALIAS, id: 'nothing', version: 'x' }); // the next read is fresh
+  const seen = (await get('task/qu1')).ask;
+  assert.equal(seen.title, 'Red, blue or green?');
+  ok(await act({ action: 'answer', id: 'qu1', text: 'Green.', version: seen.version }));
+  assert.equal(inbox.answers('qu1').length, 1);
+});
+
+test('a plan: refused without a version or once the brief changed, approved as drawn', async () => {
+  const old = (await get('task/pl1')).planVersion;
+  assert.ok(old);
+  noVersion(await act({ action: 'plan-approve', id: 'pl1' }));
+  const c = cards.load('pl1');
+  cards.save({ meta: c.meta, body: 'The plan, rewritten after the owner read it.' });
+  stale(await act({ action: 'plan-approve', id: 'pl1', version: old }));
+  assert.equal(cards.load('pl1').meta.status, 'planned');
+  await act({ action: 'run-change-seen', project: ALIAS, id: 'nothing', version: 'x' });
+  ok(await act({ action: 'plan-approve', id: 'pl1', version: (await get('task/pl1')).planVersion }));
+  assert.notEqual(cards.load('pl1').meta.status, 'planned');
+});
+
+test('a finding: refused without a version or once it reads differently, judged as drawn', async () => {
+  const old = (await get(`project/${ALIAS}`)).findings[0].version;
+  assert.ok(old);
+  const status = () => auditor.loadFindings(ALIAS)[0].status;
+  noVersion(await act({ action: 'finding', project: ALIAS, id: 'F-1', verdict: 'dismiss' }));
+  finding('F-1', 'The button deletes everything');
+  stale(await act({ action: 'finding', project: ALIAS, id: 'F-1', verdict: 'dismiss', version: old }));
+  assert.equal(status(), 'open');
+  await act({ action: 'run-change-seen', project: ALIAS, id: 'nothing', version: 'x' });
+  ok(await act({ action: 'finding', project: ALIAS, id: 'F-1', verdict: 'dismiss', version: (await get(`project/${ALIAS}`)).findings[0].version }));
+  assert.equal(status(), 'dismissed');
+});
+
+test('the charter: approval refused without a version or for older words, taken for the words drawn', async () => {
+  const old = (await get(`project/${ALIAS}`)).versions.charter;
+  const approved = () => project.load(ALIAS).charter?.approvedAt;
+  noVersion(await act({ action: 'charter-approve', project: ALIAS, quote: 'yes' }));
+  write('atelier/CHARTER.md', '# Charter\n\nMake something else entirely, decided after the owner read the page.\n');
+  stale(await act({ action: 'charter-approve', project: ALIAS, quote: 'yes', version: old }));
+  assert.equal(approved(), undefined);
+  // Saving over words the owner never saw is refused too, and the save says the version it made.
+  stale(await act({ action: 'charter-save', project: ALIAS, text: 'mine', base: old }));
+  assert.match(charterFile(), /something else entirely/);
+  await act({ action: 'run-change-seen', project: ALIAS, id: 'nothing', version: 'x' });
+  const now = (await get(`project/${ALIAS}`)).versions.charter;
+  const saved = await act({ action: 'charter-save', project: ALIAS, text: '# Charter\n\nMake the made-up thing, in the owner’s own words.\n', base: now });
+  ok(saved);
+  ok(await act({ action: 'charter-approve', project: ALIAS, quote: 'yes', version: saved.body.version }));
+  assert.ok(approved());
+});
+
+test('every setting: refused without a version or for an older value, saved at the drawn one, and says its new version', async () => {
+  const cases = [
+    ['trust', 'standard', 'loose', p => p.trust], ['autonomy', 'branch', 'pr', p => p.autonomy || 'pr'], ['reporting', 'daily', 'exceptions', p => project.dials(p).reporting],
+    ['summaryStyle', 'technical', 'plain', p => project.dials(p).summaryStyle], ['ownerGates', 'brief', 'brief,design', p => String(project.dials(p).ownerGates)],
+    ['budgetDay', '33', '44', p => String(project.dials(p).budget.day)], ['budgetTask', '7', '8', p => String(project.dials(p).budget.task)],
+    ['leadModel', 'sonnet', 'fable', p => p.leadModel || ''],
+  ];
+  for (const [dial, first, second, read] of cases) {
+    const body = { action: 'dial', project: ALIAS, dial, value: first }, was = read(project.load(ALIAS));
+    const old = (await drawn()).versions[dial];
+    assert.ok(old, dial);
+    noVersion(await act(body));
+    assert.equal(read(project.load(ALIAS)), was, `${dial} unchanged`);
+    const r = await act({ ...body, version: old });
+    ok(r);
+    assert.equal(read(project.load(ALIAS)), first, dial);
+    assert.equal(r.body.version, (await drawn()).versions[dial], `${dial}: an Undo names what the screen now draws`);
+    stale(await act({ ...body, value: second, version: old }));
+    assert.equal(read(project.load(ALIAS)), first, `${dial} unchanged by an old screen`);
+    ok(await act({ ...body, value: second, version: r.body.version }));
+  }
+});
+
+test('the Face ID window: refused without a version or for an older length, set at the one drawn', async () => {
+  const length = async () => (await get('overview?wait')).graceMinutes;
+  const was = await length(), set = (minutes, version) => act({ action: 'owner-grace', minutes, version });
+  noVersion(await set(60));
+  stale(await set(60, String(was + 1)));
+  assert.equal(await length(), was);
+  const r = await set(60, String(was));
+  ok(r);
+  assert.equal(r.body.version, '60');
+  stale(await set(720, String(was)));
+  assert.equal(await length(), 60);
+});
+
+test('faceRisky knows the hidden tests and the dials that need Face ID, so it is asked before the Undo wait', () => {
+  const src = fs.readFileSync(new URL('../dashboard/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const faceRisky = vm.runInNewContext(`(${/^function faceRisky[\s\S]*?\n}$/m.exec(src)[0]})`);
+  assert.equal(faceRisky({ action: 'holdout', verdict: 'approve' }), true);
+  assert.equal(faceRisky({ action: 'holdout', verdict: 'decline' }), false);
+  for (const dial of ['ownerGates', 'trust', 'autonomy']) assert.equal(faceRisky({ action: 'dial', dial }), true, dial);
+  for (const dial of ['budgetDay', 'budgetTask', 'reporting', 'summaryStyle', 'leadModel']) assert.equal(faceRisky({ action: 'dial', dial }), false, dial);
+});
