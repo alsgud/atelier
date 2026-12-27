@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, resolveRepo, repoAlias, runDir, agentRunFolder, AGENT, AGENT_HOME } from '../lib/home.mjs';
+import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, assertNotCopy, copiedHome, resolveRepo, repoAlias, runDir, agentRunFolder, AGENT, AGENT_HOME } from '../lib/home.mjs';
 import * as cards from '../lib/card.mjs';
 import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
@@ -57,7 +57,7 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier project parallel <alias> [<n>|off]   how many of its tasks run at once
   atelier project autonomy <alias> pr|merge|branch   pr (default): draft PRs · merge: push reviewed work to main
   atelier roles                        list role templates
-  atelier gate <alias> <brief|spec|design|contracts> approve|skip|reopen --quote "<owner's words>" [--merge <task>]
+  atelier gate <alias> <brief|spec|design|contracts> approve|skip|reopen --quote "<owner's words>" [--merge <task> --commit <the commit you reviewed>]
   atelier approve <id> [--check "<cmd>"]   planned/requested → queued
   atelier close <id> "<note>"          mark a request for the lead handled (resumes tasks waiting on it)
   atelier request --to <role> "<what>" [--from <id>]   file a request card (agents: --from is automatic)
@@ -113,6 +113,9 @@ try {
 
 async function main() {
   if (AGENT) return agentMain();
+  // Commands that work in a project's real repo or on running programs do nothing from a copy of the owner's data
+  // (lib/home.mjs). The scheduler (schedule below) and a gate's merge refuse for themselves.
+  if (['run', 'lead', 'sync', 'land', 'stop', 'cancel', 'tidy', 'clean', 'ruling', 'new', 'cloud', 'foreman'].includes(cmd) || (cmd === 'audit' && (!args[1] || args[1] === 'run'))) assertNotCopy();
   switch (cmd) {
     case 'init': return init();
     case 'repo': return repo();
@@ -858,6 +861,9 @@ function byLead() {
 // The scheduler, run from a command. What it does is not the caller's doing: without this, its events, and those of
 // every runner it starts (which inherits this environment), were logged as the lead's.
 function schedule() {
+  // From a copy of the owner's data it would start agents in their real repos and push them (27 Dec 2026,
+  // lib/home.mjs). Every tick comes through here, the dashboard's and a runner's too: they start this command.
+  if (copiedHome()) return { skipped: 'This is a copy of the owner’s Atelier data, so nothing is scheduled from it.', changes: [] };
   const kept = {};
   for (const k of ['ATELIER_ROLE', 'ATELIER_PROJECT', 'ATELIER_TASK']) { kept[k] = process.env[k]; delete process.env[k]; }
   try { return events.as('atelier', () => tick()); } finally {
@@ -1211,7 +1217,7 @@ function gate() {
     owner.requestReopen(alias, phase, flags.quote);
     return console.log(`${alias}: asked the owner to reopen ${phase}. It stays approved (its documents stay frozen) until they agree in the dashboard Inbox.`);
   }
-  const next = owner.approveGate(alias, phase, flags.quote, { skip: action === 'skip', merge: typeof flags.merge === 'string' ? flags.merge : undefined });
+  const next = owner.approveGate(alias, phase, flags.quote, { skip: action === 'skip', merge: typeof flags.merge === 'string' ? flags.merge : undefined, sha: typeof flags.commit === 'string' ? flags.commit : undefined });
   console.log(`${alias}: ${phase} ${action === 'skip' ? 'skipped' : 'approved'} · next: ${next}`);
 }
 
@@ -1743,8 +1749,11 @@ async function watchCmd() {
       continue;
     }
     held = news.keep;
-    // A ruling or answer by another lead or a specialist is team news, never the owner's word.
-    const out = news.lines.map(e => `${OWNER.has(e.type) && !['lead', 'specialist', 'auditor'].includes(e.actor) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
+    // OWNER DECIDED only for a line that says the owner did it, or Atelier's own report that a command they approved has
+    // run (asks.ran, before it recorded the owner). One that names nobody was taken for the owner's too, so any shell that could add a line to the
+    // log could speak for them (audit finding 2). It still arrives, as team news.
+    const owners = e => OWNER.has(e.type) && (e.actor === 'owner' || (e.actor === 'atelier' && e.type === 'ask-answered' && /^A-\d+ "[^\n]*" APPROVED and ran: /.test(e.msg || '')));
+    const out = news.lines.map(e => `${owners(e) ? 'OWNER DECIDED' : 'TEAM'} · ${e.type} · ${e.id} · ${e.msg}`);
     // Say why old news is arriving only now, or the lead reads it as fresh. Not when an owner decision released it.
     if (told.planHeld && out.length && !news.lines.some(e => OWNER.has(e.type))) out.unshift('PLAN PACE · Atelier was holding work to stay on an even share of the week; it has caught up, so this news waited until now.');
     if (out.length) console.log(out.join('\n'));

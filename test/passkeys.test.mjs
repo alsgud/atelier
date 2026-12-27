@@ -114,6 +114,15 @@ after(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+// Removing a stored passkey needs its owner's Face ID: refused first, naming what to sign, then sent again signed.
+async function removeKey(p, opts) {
+  const r = await pk('remove', { id: p.id }, opts);
+  if (r.status !== 403) return r;
+  assert.equal(r.body.code, 'needs-face-id');
+  const { challenge } = (await pk('options', { kind: 'action', ...r.body.signWith }, opts)).body;
+  return pk('remove', { id: p.id, faceId: { ...p.get({ challenge }), challenge } }, opts);
+}
+
 test('adding a passkey and then signing in with it gives this device its own session', async () => {
   const cookie = await freshCookie();
   assert.ok(cookie, 'the code sign-in gave a session');
@@ -158,7 +167,7 @@ test('adding a passkey and then signing in with it gives this device its own ses
   assert.deepEqual(ov.passkeys, s.passkeys);
   assert.ok(Array.isArray(ov.projects), 'the rest of the overview is intact');
   // Clean up for the other tests.
-  assert.equal((await pk('remove', { id: p.id }, { cookie: mine })).status, 200);
+  assert.equal((await removeKey(p, { cookie: mine })).status, 200);
 });
 
 test('a challenge works once, expires after 2 minutes, and only for what it was issued for', async () => {
@@ -186,7 +195,7 @@ test('a challenge works once, expires after 2 minutes, and only for what it was 
   const other = await freshCookie();
   const forOther = (await pk('options', { kind: 'register' }, { cookie: other })).body.challenge;
   plain(await pk('register', phone().create({ challenge: forOther }), { cookie }), 400, /expired or was already used/);
-  await pk('remove', { id: p.id }, { cookie });
+  await removeKey(p, { cookie });
 });
 
 test('a reply made for another address is refused', async () => {
@@ -201,7 +210,7 @@ test('a reply made for another address is refused', async () => {
   const q = await enrol(cookie);
   plain(await pk('signin', q.get({ challenge: await signinChallenge(), origin: `https://${HOST}` })), 400, /not the dashboard's address/);
   plain(await pk('signin', q.get({ challenge: await signinChallenge(), key: crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey })), 400, /signature/);
-  await pk('remove', { id: q.id }, { cookie });
+  await removeKey(q, { cookie });
 });
 
 test('adding a passkey needs a signed-in device that signed in at most 10 minutes ago', async () => {
@@ -223,7 +232,7 @@ test('adding a passkey needs a signed-in device that signed in at most 10 minute
   assert.equal((await pk('register', p.create({ challenge: c2.body.challenge }), { cookie: ok })).status, 200);
   const c3 = await pk('options', { kind: 'register' }, { cookie: ok });
   plain(await pk('register', p.create({ challenge: c3.body.challenge }), { cookie: ok }), 409, /already added/);
-  await pk('remove', { id: p.id }, { cookie: ok });
+  await removeKey(p, { cookie: ok });
 });
 
 test('removing a passkey: it is gone from the list and can no longer sign in', async () => {
@@ -232,8 +241,8 @@ test('removing a passkey: it is gone from the list and can no longer sign in', a
   const challenge = await signinChallenge();
   plain(await pk('remove', { id: p.id }), 401);
   plain(await pk('remove', {}, { cookie }), 400, /which passkey/);
-  assert.deepEqual((await pk('remove', { id: p.id }, { cookie })).body, { ok: true });
-  assert.deepEqual((await pk('remove', { id: p.id }, { cookie })).body, { ok: true }, 'removing it twice is fine');
+  assert.deepEqual((await removeKey(p, { cookie })).body, { ok: true });
+  assert.deepEqual((await removeKey(p, { cookie })).body, { ok: true }, 'removing it twice is fine');
   assert.deepEqual((await settings(cookie)).passkeys, []);
   plain(await pk('signin', p.get({ challenge })), 400, /isn't known here; sign in with your code and add it/);
 });
@@ -280,5 +289,5 @@ test('nothing about passkeys is logged or written outside the passkey store', as
     const text = fs.readFileSync(f, 'utf8');
     for (const s of secrets) assert.ok(!text.includes(s), `${path.basename(f)} holds no passkey detail`);
   }
-  await pk('remove', { id: p.id }, { cookie });
+  await removeKey(p, { cookie });
 });

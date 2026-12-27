@@ -25,6 +25,7 @@ const { paths, writeJson } = await import('../lib/home.mjs');
 const project = await import('../lib/project.mjs');
 const decisions = await import('../lib/decisions.mjs');
 const asks = await import('../lib/asks.mjs');
+const owner = await import('../lib/owner.mjs');
 const dashboard = await import('../lib/dashboard.mjs');
 const sigs = await import('../lib/owner-signatures.mjs');
 
@@ -115,7 +116,11 @@ after(async () => {
 // Runs first: the owner has no passkey yet.
 test('without a passkey, a risky action still works on the session and says so', async () => {
   const id = criterion('before Face ID');
-  const r = await act({ action: 'criterion', project: ALIAS, id, verb: 'approve' });
+  // Without the version the owner saw it is refused; with it, as the Inbox sends it, it goes through.
+  plain(await act({ action: 'criterion', project: ALIAS, id, verb: 'approve' }), 409, 'no-version', /Reload the page/);
+  assert.equal(status(id), 'draft');
+  const version = owner.versions.criterion(decisions.findCriterion(decisions.loadCriteria(ALIAS), id));
+  const r = await act({ action: 'criterion', project: ALIAS, id, verb: 'approve', version });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.needsPasskey, true);
   assert.match(r.body.notice, /Face ID/);
@@ -400,8 +405,10 @@ test('signing a device out, or removing a passkey, ends its window', async () =>
   // Removing a passkey ends every window.
   const spare = phone();
   const o = await postTo('/api/passkey/options', { kind: 'register' });
-  assert.equal((await postTo('/api/passkey/register', spare.create(o.body.challenge))).status, 200);
-  assert.equal((await postTo('/api/passkey/remove', { id: spare.id })).status, 200);
+  assert.equal((await postTo('/api/passkey/register', { ...spare.create(o.body.challenge), useGrace: true })).status, 200);
+  const { signWith } = (await postTo('/api/passkey/remove', { id: spare.id })).body;
+  assert.ok(sigs.graceUntil(sessionOf(cookie)), 'a refused removal ends nothing');
+  assert.equal((await postTo('/api/passkey/remove', { id: spare.id, faceId: await signed(signWith) })).status, 200);
   assert.equal(sigs.graceUntil(sessionOf(cookie)), null);
   const d = await draft('after remove');
   plain(await act(d.body), 403, 'needs-face-id', /Face ID/);
