@@ -362,7 +362,7 @@ test('the map is the same as when each file was read on its own', () => {
   assert.equal(m.v, '9f969c0ec4ece80e');
 });
 
-test('git starts five times for a map, however many files it reads', () => {
+test('git starts five times for a first map and three for one of the same commit, however many files', () => {
   const trace = path.join(tmp, 'git-trace.jsonl');
   const starts = (alias) => {
     fs.rmSync(trace, { force: true });
@@ -371,13 +371,42 @@ test('git starts five times for a map, however many files it reads', () => {
     assert.equal(map.mapState(alias).problem, undefined);
     return fs.readFileSync(trace, 'utf8').split('\n').filter((l) => l.includes('"event":"start"')).length;
   };
-  // for-each-ref, ls-tree, the papers' first days, every file in one cat-file, the rulings' first days.
+  const forget = (alias) => fs.rmSync(path.join(map.mapDir(alias), 'history.json'), { force: true });
+  // for-each-ref, ls-tree, the papers' first days, the rulings' first days, every file in one cat-file.
+  forget('same');
   assert.equal(starts('same'), 5);
+  assert.equal(starts('same'), 3, 'the same commit: its history is not walked again');
   const repo = awkward('many');
   for (let i = 0; i < 30; i++) put(path.join(repo, `research/paper ${i}.md`), `# Paper ${i}\n`);
   git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'many'); git(repo, 'branch', '-f', 'v2');
   assert.equal(starts('many'), 5);
   assert.ok(map.readMap('many').nodes.filter((x) => x.kind === 'doc').length > 30);
+});
+
+test('history kept from an earlier commit gives the same map as walking it all again', () => {
+  const repo = awkward('later');
+  const save = (msg, day) => {
+    process.env.GIT_AUTHOR_DATE = process.env.GIT_COMMITTER_DATE = `${day}T12:00:00Z`;
+    try { git(repo, 'add', '-A'); git(repo, 'commit', '-qm', msg); git(repo, 'branch', '-f', 'v2'); } finally { delete process.env.GIT_AUTHOR_DATE; delete process.env.GIT_COMMITTER_DATE; }
+  };
+  const history = path.join(map.mapDir('later'), 'history.json');
+  const times = () => Object.fromEntries(map.readMap('later').nodes.filter((x) => x.kind === 'doc' || x.kind === 'rule').map((x) => [x.id, x.t]));
+  const refresh = () => { map.refreshMapNow('later', { force: true, now: NOW }); assert.equal(map.mapState('later').problem, undefined); return times(); };
+  refresh();
+  // A renamed paper keeps its first day; a new paper and a new decision get theirs.
+  git(repo, 'mv', 'research/배달 길.md', 'research/road.md');
+  put(path.join(repo, 'research/new.md'), '# A new one\n');
+  put(path.join(repo, 'atelier/RULINGS.md'), `${RULINGS}\n## R-3: The shop vans are painted green from now on.\n_2026-03-05 · owner_\n`);
+  save('later', '2026-03-05');
+  const onward = refresh();
+  assert.equal(onward['d:research/road.md'], Date.parse('2026-03-02T12:00:00Z'));
+  assert.equal(onward['R-3'], Date.parse('2026-03-05T12:00:00Z'));
+  fs.rmSync(history);
+  assert.deepEqual(refresh(), onward);
+  // A rewritten branch: what was kept is for a commit that is no longer on it, so it is not used.
+  git(repo, 'reset', '-q', '--soft', 'HEAD~1');
+  save('rewritten', '2026-03-06');
+  assert.equal(refresh()['R-3'], Date.parse('2026-03-06T12:00:00Z'));
 });
 
 test('many files are read as git show reads each one, and a missing one is left out', () => {
