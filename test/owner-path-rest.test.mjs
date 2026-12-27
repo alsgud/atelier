@@ -56,6 +56,8 @@ async function postTo(url, body, headers = HTTPS) {
   return { status: r.status, body: await r.json() };
 }
 const act = (body, headers) => postTo('/api/action', body, headers);
+// A setting's version as the page draws it (lib/dashboard.mjs, dialNow).
+const dialSeen = dial => { const p = project.load(ALIAS), d = project.dials(p); return owner.versions.dial(dial, { budgetDay: d.budget.day, budgetTask: d.budget.task, trust: p.trust, reporting: d.reporting, autonomy: p.autonomy || 'pr', summaryStyle: d.summaryStyle, ownerGates: d.ownerGates, leadModel: p.leadModel || '' }[dial]); };
 const nothing = r => { assert.notEqual(r.status, 200, JSON.stringify(r.body)); assert.doesNotMatch(r.body.error, /undefined|\bat \w+ \(/); return r; };
 const eventLog = () => fs.existsSync(paths.events) ? fs.readFileSync(paths.events, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
 const commit = (msg, rel, text) => { const f = path.join(repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); gitx.must(repo, 'add', '--', rel); gitx.must(repo, 'commit', '-q', '-m', msg); return gitx.must(repo, 'rev-parse', 'HEAD'); };
@@ -165,7 +167,7 @@ test('from a copied home, no decision merges, writes into, starts or stops anyth
         assert.match(r.stderr, /copy of the owner/, args[0]);
       }
       // What stays inside the copy still works, so its pages can be tried.
-      assert.equal((await act({ action: 'dial', project: ALIAS, dial: 'budgetDay', value: '12' })).status, 200);
+      assert.equal((await act({ action: 'dial', project: ALIAS, dial: 'budgetDay', value: '12', version: dialSeen('budgetDay') })).status, 200);
     });
     assert.equal(gitx.must(repo, 'rev-parse', 'main'), main, 'nothing merged');
     assert.equal(gitx.must(repo, 'status', '--porcelain'), '', 'nothing written into the repo');
@@ -325,7 +327,7 @@ test('the dials that hand power away need Face ID; the everyday ones do not', as
     assert.equal(now(project.load(ALIAS)), v);
   }
   for (const [dial, value] of [['budgetDay', '15'], ['budgetTask', '5'], ['reporting', 'daily'], ['summaryStyle', 'plain'], ['leadModel', 'off']]) {
-    assert.equal((await act({ action: 'dial', project: ALIAS, dial, value })).status, 200, dial);
+    assert.equal((await act({ action: 'dial', project: ALIAS, dial, value, version: dialSeen(dial) })).status, 200, dial);
   }
   assert.equal((await act({ action: 'pace', sevenDay: 70 })).status, 200);
 });
@@ -471,8 +473,8 @@ test('every decision the owner makes in the dashboard is recorded as the ownerâ€
   await act({ action: 'lead-note', project: ALIAS, text: 'a note' });
   await act({ action: 'ruling', project: ALIAS, text: 'Keep it calm' });
   cards.save({ meta: { id: 'qq1', title: 'Asks', status: 'needs-you', project: ALIAS, role: 'builder', iterations: '3', hours: '1' }, body: 'x' });
-  await act({ action: 'answer', id: 'qq1', text: 'go on' });
-  await act({ action: 'dial', project: ALIAS, dial: 'reporting', value: 'everything' });
+  await act({ action: 'answer', id: 'qq1', text: 'go on', version: owner.versions.question(inbox.openQuestion('qq1')) });
+  await act({ action: 'dial', project: ALIAS, dial: 'reporting', value: 'everything', version: dialSeen('reporting') });
   const mine = eventLog().slice(from).filter(e => ['ask-answered', 'owner-note', 'ruling', 'answered', 'reporting'].includes(e.type));
   assert.deepEqual(mine.map(e => [e.type, e.actor]), ['ask-answered', 'owner-note', 'ruling', 'answered', 'reporting'].map(t => [t, 'owner']));
 });
@@ -490,7 +492,7 @@ test('Decided today counts an approved command once, and the settings that chang
   assert.equal(told.actor, 'owner');
   assert.match(told.msg, /APPROVED and ran: OK/, 'one line, with the result, so the lead is woken once');
   const last = () => { const e = eventLog().at(-1); return [e.type, e.actor]; };
-  await act({ action: 'dial', project: ALIAS, dial: 'leadModel', value: 'sonnet' });
+  await act({ action: 'dial', project: ALIAS, dial: 'leadModel', value: 'sonnet', version: dialSeen('leadModel') });
   assert.deepEqual(last(), ['model', 'owner']);
   await act({ action: 'agents', pc: 5 });
   assert.deepEqual(last(), ['parallel', 'owner']);
