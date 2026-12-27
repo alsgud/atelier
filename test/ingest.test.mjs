@@ -500,12 +500,16 @@ test('the checklist: propose (with a report from the repo), add, ready with chec
   refused('lead-delta', { ...round, research: '../../secrets/x.md' }, /must be a report under atelier\/research/);
   refused('lead-delta', { ...round, research: 'atelier/research/missing.md' }, /doesn't exist/);
   refused('dl01', { ...round, noResearch: 'known' }, /only the lead/);
-  ok('lead-delta', { ...round, research: 'atelier/research/inbox.md' });
+  // Rounds have no dates (R-31): a drop needs none.
+  const { by: _by, finish: _finish, ...dateless } = round;
+  ok('lead-delta', { ...dateless, research: 'atelier/research/inbox.md' });
   const r1 = checklist.rounds('delta')[0];
   assert.deepEqual([r1.status, r1.research.recommendation, r1.items.map(i => i.id)], ['proposed', 'text', ['C-1', 'C-2', 'C-3']]);
   ok('lead-delta', { v: 1, kind: 'checklist', action: 'withdraw' });
   assert.equal(checklist.rounds('delta')[0].status, 'withdrawn');
-  ok('lead-delta', { ...round, noResearch: 'known ground' });
+  // Whatever a lead on old instructions writes for the dates is let through and not stored.
+  ok('lead-delta', { ...round, by: 'next week', noResearch: 'known ground' });
+  assert.ok(checklist.rounds('delta').every(r => !('by' in r) && !('finish' in r)));
   checklist.decide('delta', 2, true); // the owner approves it in the Inbox
   const add = ok('lead-delta', { v: 1, kind: 'checklist', action: 'add', text: 'A quiet empty state', owner: 'add the empty state' });
   assert.equal(checklist.current('delta').items.find(i => i.id === add.ref).ownerAsked, 'add the empty state');
