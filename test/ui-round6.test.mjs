@@ -1,5 +1,5 @@
 // Round 6 (R6-B) dashboard words and counts, run from dashboard/app.js as the page runs them: the plan figure says
-// what its second number is (F-38), the project page's two headings each count exactly the rows under them (F-32),
+// what its second number is (F-38), the project page puts what needs the owner now before what can wait (F-32),
 // the sidebar's number beside a project is what waits on the owner there (F-35), and the Outcomes tab lists a draft
 // waiting for approval, with a way to its Inbox item, instead of "No outcomes yet" (F-36).
 import { test } from 'node:test';
@@ -19,6 +19,10 @@ const piece = (head, close) => {
 };
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const run = (code, ctx, out) => { vm.createContext(ctx); vm.runInContext(`${code}\nthis.out = { ${out} };`, ctx); return ctx.out; };
+// The rows every project page is made of, and what they lean on.
+const ROWS = `${piece('const taskStatus = ', ';\n')}\n${piece('const Rows = (() => {', '\n})();\n')}`;
+const rowsCtx = (queue = []) => ({ esc, I: () => '<svg></svg>', when: () => 'today', longAgo: () => '5 min ago', titleWords: s => s, cap1: s => s, reasonWords: () => '', askOf: () => ({}), screenAsk: () => false, NOT_DONE: /cancelled/i,
+  state: { queue }, Inbox: { isHidden: () => false, describe: q => ({ title: q.title, kind: q.kind }) }, empty: t => `<div class="empty">${t}</div>` });
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('the plan figure says its second number is the usage expected by now, never a bare "pace"', () => {
@@ -35,26 +39,28 @@ test('the plan figure says its second number is the usage expected by now, never
   assert.equal(planWords({ sevenDay: { used: 40 } }, {}).short.join(' | '), 'week 40%');
 });
 
-test('the project page groups its Inbox items under the Inbox’s two headings, each counting only its own rows', () => {
-  const ctx = { esc, longAgo: () => '5 min ago', dot: (k, w) => `<span class="dot ${k}" aria-label="${w}"></span>`,
-    Inbox: { describe: q => ({ title: q.title, kind: q.kind }) } };
-  const { needs } = run(`${piece('  const needRow = ', '; };\n')}\n${piece('  const needs = (S, own) => {', '\n  };\n')}`, ctx, 'needs');
-  const own = [{ key: 'a:1', title: 'Approve the design', kind: 'Design gate', needs: true },
-    { key: 'a:2', title: 'Looser gating', kind: 'Earned trust', needs: false },
+// The six tabs (atelier/design/pages, accepted by the owner) dropped the heading "Needs you now" and both counts: the
+// sentence above already says how many. What F-32 was about stays: the two kinds never mix, and nothing is left out unsaid.
+test('the project page lists what needs you now first, then what can wait under the Inbox’s own words', () => {
+  const { needs } = run(`${ROWS}\n${piece('  const MOST = ', ';\n')}\n${piece('  const needRow = ', '; };\n')}\n${piece('  const needs = (S, own) => {', '\n  };\n')}`, rowsCtx(), 'needs');
+  const own = [{ key: 'a:2', title: 'Looser gating', kind: 'Earned trust', needs: false },
+    { key: 'a:1', title: 'Approve the design', kind: 'Design gate', needs: true },
     { key: 'a:3', title: 'A finding', kind: 'From the auditor', needs: false }];
-  const html = needs({ needsNow: 1, waiting: 3 }, own);
-  const [nowPart, laterPart] = html.split('id="later-h"');
-  assert.match(nowPart, /Needs you now <span class="n is-needs"[^>]*>1<\/span>/, 'the needs-now heading counts needsNow');
-  assert.match(laterPart, /When you have a minute <span class="n"[^>]*>2<\/span>/, 'the second heading counts the rest of waiting');
-  assert.equal((nowPart.match(/class="p-row"/g) || []).length, 1, 'only the needs-now item is under Needs you now');
-  assert.equal((laterPart.match(/class="p-row"/g) || []).length, 2);
-  assert.doesNotMatch(text(laterPart), /Approve the design/);
-  // Nothing needs you now: one heading, the quiet one, with the waiting count.
-  const quiet = needs({ needsNow: 0, waiting: 2 }, own.slice(1));
-  assert.doesNotMatch(quiet, /Needs you now </);
-  assert.match(quiet, /When you have a minute <span class="n"[^>]*>2<\/span>/);
-  assert.match(quiet, /aria-labelledby="later-h"/, 'the section is labelled by the heading it has');
+  const rows = html => (html.match(/class="row"/g) || []).length;
+  const [nowPart, laterPart] = needs({ needsNow: 1, waiting: 3 }, own).split('When you have a minute');
+  assert.match(text(nowPart), /Approve the design/);
+  assert.match(nowPart, /dot-needs/);
+  assert.equal(rows(nowPart), 1, 'only the needs-now item is first');
+  assert.equal(rows(laterPart), 2);
+  assert.doesNotMatch(laterPart, /Approve the design|dot-needs/);
+  assert.match(nowPart, /href="#\/inbox\/a%3A1"/, 'each opens its Inbox item');
+  assert.doesNotMatch(needs({ needsNow: 0, waiting: 2 }, own.filter(q => !q.needs)), /dot-needs|When you have a minute/, 'nothing needs you now: one quiet list');
   assert.match(needs({ needsNow: 0, waiting: 0 }, []), /hidden/, 'nothing waiting: no section');
+  // More than fit: the urgent ones stay, and it says where the rest is.
+  const many = needs({}, [...Array.from({ length: 6 }, (_, i) => ({ ...own[0], key: `b:${i}` })), own[1]]);
+  assert.equal(rows(many), 5);
+  assert.match(text(many), /Approve the design/);
+  assert.match(text(many), /All 7 in the Inbox/);
 });
 
 test('the sidebar’s number beside each project is what waits on you there, red when one needs you now', () => {
@@ -68,14 +74,13 @@ test('the sidebar’s number beside each project is what waits on you there, red
 
 test('the Outcomes tab lists a draft waiting for approval, linked to its Inbox item, instead of "No outcomes yet"', () => {
   const queue = [{ key: 'criterion:shop:AC-1', kind: 'criterion', project: 'shop', id: 'AC-1' }];
-  const ctx = { esc, I: () => '<svg></svg>', when: () => 'today', titleWords: s => s, state: { queue },
-    Inbox: { isHidden: () => false }, empty: (tab, t) => `<div class="empty">${t}</div>` };
-  const { outcomesTab } = run(piece('  function outcomesTab(p, S) {', '\n  }\n'), ctx, 'outcomesTab');
+  const ctx = rowsCtx(queue);
+  const { outcomesTab } = run(`${ROWS}\n${piece('  const okMark = ', ';\n')}\n${piece('  function outcomesTab(p, S) {', '\n  }\n')}`, ctx, 'outcomesTab');
   const S = { outcomes: { met: 0, of: 0 }, checks: { passing: 0, of: 0 } };
   const draft = { id: 'AC-1', statement: 'A shopper can buy a mug from their phone in under a minute', status: 'draft', level: 'owner' };
   const html = outcomesTab({ alias: 'shop', criteria: [draft], tasks: [] }, S);
   assert.doesNotMatch(html, /No outcomes yet/);
-  assert.match(text(html), /Waiting for your approval 1/);
+  assert.match(text(html), /Waiting for your OK 1/);
   assert.match(text(html), /A shopper can buy a mug from their phone in under a minute/);
   assert.match(html, /href="#\/inbox\/criterion%3Ashop%3AAC-1"/, 'a way to the Inbox item');
   // A draft in a batch opens the batch.
@@ -83,7 +88,7 @@ test('the Outcomes tab lists a draft waiting for approval, linked to its Inbox i
   assert.match(outcomesTab({ alias: 'shop', criteria: [draft, { ...draft, id: 'AC-2' }], tasks: [] }, S), /href="#\/inbox\/criteria%3Ashop"/);
   // Approved outcomes beside a draft get their own heading; with no drafts and nothing else, the empty state stays.
   ctx.state.queue = queue;
-  assert.match(text(outcomesTab({ alias: 'shop', criteria: [draft, { id: 'AC-3', statement: 'Prices include VAT', status: 'pending', level: 'owner' }], tasks: [] }, S)), /Your outcomes 1/);
+  assert.match(text(outcomesTab({ alias: 'shop', criteria: [draft, { id: 'AC-3', statement: 'Prices include VAT', status: 'pending', level: 'owner' }], tasks: [] }, S)), /Yours 1/);
   ctx.state.queue = [];
   assert.match(outcomesTab({ alias: 'shop', criteria: [], tasks: [] }, S), /No outcomes yet/);
 });

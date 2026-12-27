@@ -1,6 +1,7 @@
 // Atelier dashboard. Plain JS, no build step, hash routes:
 //   #/inbox[/<key>]  #/office  #/activity  #/projects  #/new  #/settings
-//   #/p/<project>/<tab>[/<doc>]   tabs: overview tasks criteria audits docs activity settings
+//   #/p/<project>/<tab>[/<part>]   tabs: overview map tasks outcomes docs settings, and activity (a page under overview)
+//   Older addresses (…/messages, …/audits, …/criteria, #/activity?p=, #/settings?p=) still open: Project.newAddress
 //   #/t/<task>   #/see/<project>/<file>: a picture, video or page to look at beside the talk (talk.js)
 // The shell (sidebar ≥ 1280, 64 px rail 768–1279, top bar + tab bar < 768), the sign in page and the Inbox follow
 // atelier/design/screens2 (D6) and the Flow feel (design/feel/shared/inbox.js); the other screens are the old ones
@@ -218,15 +219,177 @@ function roundFacts(r) {
   return `<dl class="m-facts"><div><dt>How far along</dt><dd class="num">${built} of ${L.length} built · ${ok} accepted</dd></div>
     ${r.cost > 0 ? `<div><dt>${r.status === 'proposed' ? 'Costs about' : 'Cost agreed'}</dt><dd class="num">${r.status === 'proposed' ? '' : 'about '}${money(r.cost)}</dd></div>` : ''}${used ? `<div><dt>Spent so far</dt><dd class="num">${used}</dd></div>` : ''}</dl>`;
 }
-// The project's current round, at the top of its page: the one list the team is working from.
-const LINE_WORD = { open: 'To build', ready: 'Ready', accepted: 'Accepted', 'sent-back': 'Sent back', moved: 'Next round', dropped: 'Dropped' };
+// ---------- a project in rows (atelier/design/pages) ----------
+// One row, one word and one line for a task, a line of the round, an outcome or something that waits: the same on every
+// page of a project. It exists because the old Overview said each thing up to four times, in four shapes, and because an
+// open task could fall between its lists and be nowhere (the rule in otherOpen). Pure: from the read to words, no page.
+const Rows = (() => {
+  const to = (a, tab, sub) => `#/p/${encodeURIComponent(a)}/${tab}${sub ? `/${encodeURIComponent(sub)}` : ''}`, inbox = q => `#/inbox/${encodeURIComponent(q.key)}`;
+  const many = (n, one, all = `${one}s`) => `${n} ${n === 1 ? one : all}`, stop = s => String(s || '').trim().replace(/([^.?!…”])$/, '$1.');
+  const and = l => l.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  const dot = k => `<span class="dot${k ? ` dot-${k}` : ''}" aria-hidden="true"></span>`;
+  // The Office's window at text size: lit while working, dark with a lilac edge when gone quiet, a red edge when stuck.
+  const win = k => `<span class="p-win" data-k="${k}" aria-hidden="true"><svg viewBox="0 0 12 16"><path d="M1 15V6a5 5 0 0 1 10 0v9z"/><path class="t" d="M3.4 9.6 5.3 11.5 8.8 7.6"/></svg></span>`;
+  const row = ({ k, glyph, title, href, sub, meta = '' }) => `<li><div class="row"><span class="g">${glyph || win(k)}</span><span class="t">${href ? `<a class="hit" href="${esc(href)}"><b>${esc(title)}</b></a>` : `<b>${esc(title)}</b>`}${sub ? `<span class="s">${sub}</span>` : ''}</span>${meta ? `<span class="m num">${meta}</span>` : ''}</div></li>`;
+  // A closed fold is one quiet line; an opened row shows the rest of itself in place.
+  const fold = (key, words, inner, open = false) => `<details class="fold" data-key="${esc(key)}"${open ? ' open' : ''}><summary>${I('chevron-right')}<span>${words}</span></summary><div class="in">${inner}</div></details>`;
+  const openRow = (key, glyph, title, sub, inner, open = false) => `<details class="open" data-key="${esc(key)}"${open ? ' open' : ''}><summary class="row"><span class="g">${glyph}</span><span class="t"><b>${esc(title)}</b><span class="s">${sub}</span></span>${I('chevron-down', 'chev')}</summary><div class="in">${inner}</div></details>`;
+
+  // What waits on the owner in this project: what needs them now first.
+  const own = p => (state?.queue || []).filter(q => q.project === p.alias && !Inbox.isHidden(q.key)).sort((a, b) => !!b.needs - !!a.needs);
+  // A task's `for` and `criteria` are lists, written with commas, spaces or both: "C-11,C-17".
+  const ids = v => String(v || '').toUpperCase().split(/[\s,;]+/).filter(Boolean);
+
+  // ── A task: what it is really doing, in a word and a line ──
+  const ROLE = { builder: 'Builder', backend: 'Server builder', frontend: 'Screen builder', designer: 'Designer', researcher: 'Researcher', reviewer: 'Reviewer', lead: 'Lead', auditor: 'Auditor' };
+  const roleOf = r => ROLE[r] || cap1(String(r || 'builder').replace(/-/g, ' '));
+  const agentOf = (p, t) => (p.team?.agents || []).find(a => a.id === t.id) || {};
+  const isOver = t => ['done', 'failed'].includes(t.status);
+  // Its status, corrected by what its agent and the Inbox say.
+  function stateOf(p, t) {
+    const x = agentOf(p, t), s = taskStatus(t);
+    if (s === 'cancelled') return s;
+    if (!isOver(t) && screenAsk(t.title)) return 'screen';
+    if (s === 'needs-you') return askOf(t.id).needs ? 'asked' : (state?.queue || []).some(q => q.kind === 'question' && q.id === t.id) ? 'asked-later' : 'asked-lead';
+    if (isOver(t)) return s;
+    if (x.state === 'paced' && !['stalled', 'paused'].includes(s)) return 'paced';
+    if (s === 'review' || (s === 'running' && x.kind === 'reviewer')) return x.state !== 'reviewing' ? 'to-check' : x.quietMin ? 'quiet' : 'review';
+    return s === 'running' && x.quietMin ? 'quiet' : s;
+  }
+  // [what its window shows, the word, the line under it]
+  function taskWords(p, t) {
+    const x = agentOf(p, t), s = stateOf(p, t), y = reasonWords(t);
+    return { running: ['active', 'Working', x.step || 'Getting started'], review: ['active', 'Being checked', x.step || 'The reviewer is on it'], quiet: ['quiet', 'Gone quiet', `Nothing for ${x.quietMin} min, longer than usual`],
+      'to-check': ['off', 'Built', y && y !== 'In review' ? y : 'Waits for the reviewer'], paced: ['off', 'Waiting for your plan window', x.resumesAt ? `Carries on at ${x.resumesAt}` : 'Carries on by itself'],
+      screen: ['stuck', 'Needs you', 'It asks to open a window on your screen'], asked: ['stuck', 'Asked you a question', 'Answer it in your Inbox'], 'asked-later': ['off', 'Asked you a question', 'It’s in your Inbox for when you have a minute'], 'asked-lead': ['off', 'Asked a question', 'The lead answers it first'],
+      stalled: ['stuck', 'Stuck', `${y ? `${stop(y)} ` : ''}The lead decides what happens next`], planned: ['off', 'Waits for your OK', 'Its plan is in your Inbox'], requested: ['off', 'Request', 'A teammate asked for it. The lead plans it'],
+      queued: ['off', 'Next', y || 'Starts when a teammate is free'], paused: ['off', 'Paused', y || 'The lead decides what happens next'], done: ['done', 'Finished', y], cancelled: ['off', 'Cancelled', y], failed: ['off', 'Failed', y] }[s] || ['off', cap1(String(s)), y];
+  }
+  const INK = { active: 'is-active', stuck: 'is-needs', done: 'is-done' }, RANK = { stuck: 0, quiet: 1, active: 2, off: 3, done: 4 };
+  const byRank = (p, l) => l.map(t => [RANK[taskWords(p, t)[0]], t]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const left = (p, t) => (t.eta && ['running', 'quiet'].includes(stateOf(p, t)) ? `${t.eta.low}–${t.eta.high} min left` : '');
+  // A stuck task says since when. Any other says when it last did something: a held task's card is touched every minute,
+  // so there its agent's own time counts.
+  const time = (p, t) => { const s = stateOf(p, t); return ['stalled', 'asked', 'screen'].includes(s) ? `since ${when(t.updated)}` : when((['running', 'quiet', 'review', 'paced'].includes(s) && agentOf(p, t).lastAt) || t.updated); };
+  const placeOf = (p, t) => (t.place ? `<a class="place" href="${esc(to(p.alias, 'map', t.place[0]))}" aria-label="${esc(t.place[1])}, on the map">${esc(t.place[1])}</a>` : '');
+  const link = t => `#/t/${encodeURIComponent(t.id)}`;
+  const taskRow = (p, t) => {
+    const [k, w, step] = taskWords(p, t), who = roleOf(t.role), l = left(p, t);
+    return row({ k, title: titleWords(t.title), href: link(t), sub: `${k === 'done' ? who : `<b class="${INK[k] || ''}">${esc(w)}</b> · ${esc(who)}`}${step ? ` · ${esc(step)}` : ''}`, meta: `${placeOf(p, t)}<span>${l ? `${l} · ` : ''}${esc(time(p, t))}</span>` });
+  };
+
+  // ── The round: a row a line, with the task working on it ──
+  // The tasks on a line, the one that says most first: stuck, quiet, working.
+  const servesOf = (p, i) => byRank(p, (p.tasks || []).filter(t => ids(t.for).includes(String(i.id).toUpperCase()) && !['failed', 'cancelled'].includes(stateOf(p, t))));
+  const live = r => r.items.filter(i => !['accepted', 'moved', 'dropped'].includes(i.status));
+  const said = i => (i.feedback ? `<br>You said “${esc(i.feedback)}”` : '');
+  // shownBy (task id → line id) collects which tasks got a row here; otherOpen takes away those, and no others.
+  function lineRow(p, i, shownBy, mine) {
+    const l = servesOf(p, i), t = l[0], q = mine.find(x => x.item?.id === i.id);
+    if (i.status === 'ready') {
+      const open = l.filter(x => !isOver(x)).length;
+      return row({ k: 'done', title: i.text, href: q ? inbox(q) : t && isOver(t) ? link(t) : '', sub: `<b class="is-done">Ready</b> · Waiting for you to look${open ? ` · ${many(open, 'task')} still open on it` : ''}`, meta: t ? placeOf(p, t) : '' });
+    }
+    if (!t || isOver(t)) return row({ k: 'off', title: i.text, href: t ? link(t) : '', sub: i.status === 'sent-back' ? `<b>Sent back</b> · Nobody is on it yet${said(i)}` : t ? '<b>Not ready yet</b> · Its last task is finished' : `Not started${said(i)}` });
+    const [k, w, step] = taskWords(p, t), more = l.filter(x => x !== t && !isOver(x)).length, twin = shownBy.has(t.id);
+    shownBy.set(t.id, i.id);
+    return row({ k, title: i.text, href: link(t), sub: `<b class="${INK[k] || ''}">${esc(w)}</b> · ${esc(twin ? `Same task: ${titleWords(t.title)}` : step)}${more ? ` · ${many(more, 'more task')} on it` : ''}${said(i)}`, meta: `${placeOf(p, t)}${twin ? '' : `<span>${left(p, t) || (k === 'stuck' ? esc(time(p, t)) : '')}</span>`}` });
+  }
+  // The round's rows in the order that says most, and which tasks they show.
+  function lines(p) {
+    const r = p.checklist, shownBy = new Map();
+    if (!r || r.status === 'proposed') return { rows: r ? live(r).map(i => row({ k: 'off', title: i.text, sub: said(i).slice(4) })).join('') : '', shownBy };
+    const mine = own(p), mark = i => { const t = servesOf(p, i)[0]; return i.status === 'ready' ? 2.5 : t ? RANK[taskWords(p, t)[0]] : 3; };
+    return { rows: live(r).map(i => [mark(i), i]).sort((a, b) => a[0] - b[0]).map(([, i]) => lineRow(p, i, shownBy, mine)).join(''), shownBy };
+  }
+  // The lines that are over: accepted, moved or dropped, each with its word and what the owner said.
+  function settled(r) {
+    const is = s => r.items.filter(i => i.status === s), ok = is('accepted'), moved = is('moved'), gone = is('dropped');
+    const ENDED = { accepted: () => 'You accepted it', moved: i => `<b>Next round</b>${i.ownerMoved ? ` · You said “${esc(i.ownerMoved)}”` : ''}`, dropped: i => `<b>Dropped</b>${i.ownerDropped ? ` · You said “${esc(i.ownerDropped)}”` : ''}` };
+    const words = and([ok.length && `the ${ok.length} you accepted`, moved.length && `${moved.length} moved to the next round`, gone.length && `${gone.length} dropped`].filter(Boolean));
+    return words && fold('settled', `Show ${words}`, `<ul class="rows">${[...ok, ...moved, ...gone].map(i => row({ k: i.status === 'accepted' ? 'done' : 'off', title: i.text, sub: ENDED[i.status](i) })).join('')}</ul>`);
+  }
+
+  // ── Every other open task ──
+  // Why a task stands apart from the lines: the lead's reason, or the line it works on and what became of that line.
+  const BECAME = { accepted: ', which you accepted', moved: ', moved to the next round', dropped: ', which was dropped', ready: ', which waits for you to look' };
+  const apart = (p, t) => {
+    const r = p.checklist, o = r?.outside?.find(x => x.id === t.id), i = r?.items.find(x => ids(t.for).includes(String(x.id).toUpperCase()));
+    return o ? `<br>Added because ${esc(o.why)}` : i ? `<br>For “${esc(i.text)}”${BECAME[i.status] || ''}` : '';
+  };
+  const outRow = (p, t) => { const [k, w, step] = taskWords(p, t); return row({ k, title: titleWords(t.title), href: link(t), sub: `<b class="${INK[k] || ''}">${esc(w)}</b>${step ? ` · ${esc(step)}` : ''}${apart(p, t)}`, meta: `${placeOf(p, t)}<span>${isOver(t) ? esc(when(t.updated)) : left(p, t) || (k === 'stuck' ? esc(time(p, t)) : '')}</span>` }); };
+  // The rule that keeps Overview whole: start from every open task and take away only those that have a row on a line. It
+  // never asks what became of the line, so a new kind of line can't hide a task. Stuck, asking, gone quiet or working
+  // always has a row of its own; the calm ones fill up to five rows and the rest are counted.
+  const CALM = [['paced', 'waiting for your plan window'], ['planned', 'waiting for your OK'], ['to-check', 'built'], ['queued', 'next'], ['requested', 'requested'], ['paused', 'paused']];
+  function otherOpen(p) {
+    const { shownBy } = lines(p), r = p.checklist, calmAt = t => CALM.findIndex(c => c[0] === stateOf(p, t)), told = t => (r?.outside || []).some(o => o.id === t.id);
+    const l = byRank(p, (p.tasks || []).filter(t => !isOver(t) && !shownBy.has(t.id)));
+    const loud = l.filter(t => calmAt(t) < 0), calm = l.filter(t => calmAt(t) >= 0).sort((a, b) => told(b) - told(a) || calmAt(a) - calmAt(b));
+    const room = Math.max(0, 5 - loud.length), fit = calm.length <= room + 1 ? calm.length : room, rest = calm.slice(fit); // a count of one would take the room of its row
+    const done = (p.tasks || []).filter(t => isOver(t) && told(t));
+    if (!l.length && !done.length) return '';
+    return `${l.length ? `<h3 class="p-h">${r ? 'Other open tasks' : 'Open tasks'} <span class="n">${l.length}</span></h3>` : ''}
+      ${rest.length < l.length ? `<ul class="rows">${[...loud, ...calm.slice(0, fit)].map(t => outRow(p, t)).join('')}</ul>` : ''}
+      ${rest.length ? `<a class="link p-more" data-more="${rest.length}" href="${esc(to(p.alias, 'tasks'))}">${rest.length} more in Tasks: ${CALM.map(([s, w]) => [rest.filter(t => stateOf(p, t) === s).length, w]).filter(x => x[0]).map(([n, w]) => `${n} ${w}`).join(', ')}</a>` : ''}
+      ${done.length ? fold('out-done', `Show ${done.length} finished outside this round`, `<ul class="rows">${done.map(t => outRow(p, t)).join('')}</ul>`) : ''}`;
+  }
+
+  // ── The first sentence, and one on what happens meanwhile. The second never says work goes on when it doesn't. ──
+  function say(p, S) {
+    const tasks = p.tasks || [], agents = p.team?.agents || [], at = new Map(tasks.map(t => [t, stateOf(p, t)])), of = (...s) => tasks.filter(t => s.includes(at.get(t)));
+    const n = S.needsNow, busy = of('running', 'review'), hush = of('quiet'), wait = of('paced').length, next = of('queued').length, going = busy.length + hush.length, lead = S.lead ?? p.lead?.running;
+    const meanwhile = S.atLimit ? 'New work waits. The work already started carries on.' : !lead ? (going ? 'The lead is off. The work already started carries on.' : 'The lead is off, so nothing new starts.') : busy.length ? `The team keeps building${n ? ' meanwhile' : ''}.` : going ? 'The team has gone quiet.' : wait ? 'The team waits for your plan window.' : 'Nothing is being built right now.';
+    const things = (n, one, all) => (n === 1 ? `One thing ${one}` : `${['', '', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'][n] || n} things ${all}`);
+    if (n) return [`${things(n, 'needs', 'need')} you now.`, meanwhile];
+    if (S.waiting) return [`${things(S.waiting, 'waits', 'wait')} for you.`, `No rush. ${meanwhile}`];
+    if (p.closed) return ['This project is closed.', 'Its history stays here. You can reopen it in Settings.'];
+    if (!lead) return going ? ['The lead is off. The work already started carries on.', 'Nothing new starts until you start it again.'] : ['The lead is off.', 'Nothing new starts until you start it. The button is at the top.'];
+    if (p.phase === 'brief' && !p.charter) return ['The lead is reading your description.', 'It writes a charter next, and that comes to your Inbox. Nothing to do now.'];
+    const PHASE = { brief: 'The lead is shaping the brief.', spec: 'The spec is being written.', design: 'The design is being drawn.', contracts: 'The contracts are being drafted.' }[p.phase];
+    if (PHASE) return [PHASE, 'It comes to your Inbox when it is ready for your OK.'];
+    const calm = 'Nothing needs you right now.', doing = (kind, s) => agents.some(a => a.kind === kind && a.state === s);
+    if (busy.length) return [of('running').length || hush.length ? 'The team is building.' : 'Finished work is being checked.', calm];
+    if (hush.length) return ['The team has gone quiet.', `Nothing for ${Math.max(...hush.map(t => agentOf(p, t).quietMin))} min, longer than usual.`];
+    const stuck = of('stalled').length;
+    if (stuck) return [`${many(stuck, 'task is', 'tasks are')} stuck.`, 'The lead decides what happens next.'];
+    if (p.checklist?.status === 'done') return [`Round ${p.checklist.n} is finished.`, 'The lead proposes the next one. It comes to your Inbox.'];
+    if (doing('auditor', 'auditing')) return ['The auditor is checking the work.', calm];
+    if (doing('lead', 'working')) return ['The lead is planning.', calm];
+    if (wait) return ['The team waits for your plan window.', 'It carries on by itself.'];
+    if (next) return [`${many(next, 'task starts', 'tasks start')} as soon as a teammate is free.`, calm];
+    const held = of('paused').length, built = of('to-check').length;
+    if (held) return ['Work is paused.', 'The lead decides what happens next.'];
+    if (built) return [`${many(built, 'task is', 'tasks are')} built.`, 'Nothing else is being built right now.'];
+    return tasks.some(t => !isOver(t)) ? ['Nothing is being built right now.', 'The lead decides what happens next.'] : tasks.length ? ['All current work is finished.', 'Tell the lead what’s next with Talk.'] : ['The lead is planning the build.', 'Its plans come to your Inbox.'];
+  }
+
+  // ── Where the work is: the map's subjects in words, in the map's own order. No map, nothing here. ──
+  function mini(p) {
+    const parts = p.map?.parts || [];
+    if (!parts.length) return '';
+    const inRoom = id => { const l = (p.tasks || []).filter(t => t.place?.[0] === id && !isOver(t)).map(t => stateOf(p, t)), any = (...s) => l.some(x => s.includes(x)); return any('running', 'review') ? 'active' : any('stalled', 'asked', 'screen') ? 'stuck' : any('quiet') ? 'quiet' : ''; };
+    const lit = parts.map(x => [x, inRoom(x.id)]), names = k => lit.filter(x => x[1] === k).map(x => x[0].name), on = names('active'), bad = names('stuck'), hush = names('quiet');
+    const WORD = { active: 'being worked on', stuck: 'stuck or waiting for you', quiet: 'gone quiet' };
+    return `<section class="mini" aria-labelledby="where-h"><header><h2 class="p-h" id="where-h">Where the work is</h2><a class="link" href="${esc(to(p.alias, 'map'))}">Open the map</a></header>
+      <div class="mini-plan">${lit.map(([x, k]) => `<a href="${esc(to(p.alias, 'map', x.id))}" data-k="${k}"${k ? ` aria-label="${esc(x.name)}, ${WORD[k]}"` : ''}><span>${esc(x.name)}</span></a>`).join('')}</div>
+      <p>${[on.length ? 'Lit: being worked on now.' : hush.length ? '' : 'Nobody is working right now.', bad.length && 'Red edge: stuck or waiting for you.', hush.length && 'Lilac edge: gone quiet.'].filter(Boolean).join(' ')}</p>
+      <a class="mini-line" href="${esc(to(p.alias, 'map'))}"><span class="gl" aria-hidden="true">${lit.slice(0, 16).map(([, k]) => `<i data-k="${k}"></i>`).join('')}</span><span><b>Map</b><span class="s">${[on.length ? `Work in ${esc(and(on))}.` : hush.length ? '' : 'Nobody is working right now.', bad.length && `<em>${esc(and(bad))}: stuck or waiting for you.</em>`, hush.length && `${esc(and(hush))}: gone quiet.`].filter(Boolean).join(' ')}</span></span>${I('chevron-right')}</a></section>`;
+  }
+
+  return { to, inbox, many, stop, and, dot, win, row, fold, openRow, own, ids, roleOf, isOver, stateOf, taskWords, byRank, taskRow, INK, live, lines, settled, otherOpen, say, mini, placeOf, link };
+})();
+// The round the team is working from, or the one waiting for a yes, high on the project's Overview: its lines with the
+// task on each, how far along it is, what was agreed and what is spent. Never a date (R-31).
 function roundCard(p) {
   const r = p.checklist;
-  if (!r) return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">Checklist</h2><p class="p-quiet">No checklist yet. The lead proposes a small one for you to approve; new work can’t start until you have.</p></section>`;
-  const state = { proposed: 'Waiting for you to approve it', active: 'Being built', review: 'Ready for your review', done: 'Finished. The lead proposes the next one.' }[r.status] || r.status;
-  return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">Checklist · round ${r.n}</h2><p class="m-goal">${esc(r.goal)}</p><p class="p-quiet" style="margin:0">${esc(state)}</p>${roundFacts(r)}
-    <ul class="m-check">${r.items.map(i => `<li class="is-${esc(i.status)}"><span class="m-state">${esc(LINE_WORD[i.status] || i.status)}</span><span>${esc(i.text)}${i.feedback ? `<small>You said: ${esc(i.feedback)}</small>` : ''}</span></li>`).join('')}</ul>
-    ${r.outside?.length ? `<p class="p-quiet">Outside this checklist: ${r.outside.map(o => `${esc(o.title)} ($${esc(o.cost.toFixed(2))}), because ${esc(o.why)}`).join('; ')}</p>` : ''}</section>`;
+  if (!r) return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">This round</h2><p class="p-quiet">There is no list yet. The lead proposes a short one, and nothing new starts until you approve it.</p></section>`;
+  const next = r.status === 'proposed', live = Rows.live(r), look = live.filter(i => i.status === 'ready').length, { rows } = Rows.lines(p);
+  const how = next ? 'Waits for your OK' : r.status === 'done' ? 'Finished. The lead proposes the next one' : look && look === live.length ? `Everything is built. ${look === 1 ? 'One line waits' : `${look} lines wait`} for you to look` : '';
+  const q = next && Rows.own(p).find(x => x.kind === 'checklist');
+  return `<section class="p-sec m-round" data-r="round"><h2 class="p-h">${next ? 'Next round' : 'This round'}${how ? ` <span class="n">${how}</span>` : ''}</h2>
+    <p class="m-goal">${esc(Rows.stop(r.goal))}</p>${roundFacts(r)}
+    ${rows ? `<ul class="rows">${rows}</ul>` : ''}${next ? `<a class="link p-more" href="${q ? Rows.inbox(q) : '#/inbox'}">Approve it in the Inbox</a>` : Rows.settled(r)}</section>`;
 }
 const ASK_KIND = { approval: 'Approval', question: 'Question', feedback: 'Feedback wanted', update: 'Update', note: 'You wrote' };
 // A command the lead wants run on this PC (atelier ask … --run): shown word for word before approving, its output after.
@@ -646,6 +809,8 @@ function holdY(y) {
   unhold = () => { ro.disconnect(); clearTimeout(timer); ev.forEach(n => removeEventListener(n, stop, { capture: true })); unhold = null; };
 }
 async function route({ refreshing = false, wait = false } = {}) {
+  const newer = Project.newAddress(location.hash || '');
+  if (newer) history.replaceState(null, '', newer);
   if (!state && !failedAt) return renderLoading();
   renderChrome();
   const [, kind, a, b, c] = (location.hash || '#/inbox').split('?')[0].split('/');
@@ -654,7 +819,7 @@ async function route({ refreshing = false, wait = false } = {}) {
   const moved = prev && prev !== tab && !refreshing && kind !== 'see'; // a picture flies to its place; the page doesn't slide as well
   const screen = screenOf(location.hash), y0 = scrollY;
   const newScreen = !refreshing && shownScreen !== null && screen !== shownScreen;
-  const wantY = newScreen ? (traverse && scrollAt.get(screen)) || 0 : null;
+  const wantY = newScreen ? (traverse && scrollAt.get(screen)) || (Project.lands(location.hash) ? null : 0) : null; // one that names a part of a tab opens there
   if (!refreshing && shownScreen) scrollAt.set(shownScreen, y0);
   // The first draw after a page load comes from refresh(): it still names the screen, so the first switch counts.
   if (!refreshing || shownScreen === null) { shownScreen = screen; traverse = false; }
@@ -667,9 +832,6 @@ async function route({ refreshing = false, wait = false } = {}) {
       if (kind === 'inbox' || !kind) return Inbox.show(a ? decodeURIComponent(a) : null, { refreshing });
       Inbox.leave();
       if (!state) return renderPageError();
-      // A project's Activity tab is the Activity screen filtered to it (D6); old links land there too.
-      if (kind === 'p' && a && b === 'activity') { history.replaceState(null, '', `#/activity?p=${a}`); return await Activity.show(false); }
-      if (kind === 'p' && a && b === 'settings') { history.replaceState(null, '', `#/settings?p=${a}`); renderChrome(); return Settings.show(); }
       if (kind === 'p' && a) return await Project.show(decodeURIComponent(a), b || 'overview', c ? decodeURIComponent(c) : c, refreshing, wait);
       if (kind === 'see' && a && b) return await Talk.show(decodeURIComponent(a), decodeURIComponent(b), refreshing);
       if (kind === 't' && a) return await Task.show(decodeURIComponent(a), refreshing);
@@ -1094,7 +1256,7 @@ const Inbox = (() => {
             done: 'Loosened.', toast: `${a} is on ${q.to} ${q.dial} now.`, log: `Loosened ${a} to ${q.to} ${q.dial}` } };
       case 'ask': {
         // The lead writing to the owner (atelier ask): its words, what it attached, and one dock per kind.
-        const k = q.ask || {}, M = `${P}/messages`;
+        const k = q.ask || {}, M = `${P}/docs/questions`;
         const opts = k.options || [];
         const send = (verdict, text) => ({ action: 'ask-answer', project: a, id: k.id, verdict, text });
         const words = `${k.body ? `<div class="doc">${md(k.body)}</div>` : ''}${askMedia(k)}`;
@@ -2791,7 +2953,10 @@ const Effect = (() => {
 const Activity = (() => {
   const PAGE = 150; // rows drawn at once; real data has hundreds of events in 3 days
   const seen = new Map(); // read key → { events, since }
-  let f = { p: '', only: false }, limit = PAGE, drawnKeys = [], drawnHTML = '', mounted = '';
+  let f = { p: '', only: false, in: false }, limit = PAGE, drawnKeys = [], drawnHTML = '', mounted = '';
+  // Inside a project (#/p/<alias>/activity) it has that project's head and tabs around it, so no head, picker or count of
+  // its own: it draws in the box Project keeps for it.
+  const shell = () => (f.in ? document.querySelector('#view [data-host="activity"]') : $('view')), sigOf = () => `${f.p}|${f.only}|${f.in}`;
   const DAY = 86_400_000;
 
   const keyOf = e => `${e.ts}|${e.id}|${e.type}`;
@@ -2814,7 +2979,7 @@ const Activity = (() => {
     return name;
   };
   const linkOf = e => e.task ? `#/t/${encodeURIComponent(e.id)}` : e.project ? `#/p/${encodeURIComponent(e.project)}/overview` : '';
-  const sub = (e, s) => [e.project, s.task].filter(Boolean).join(' · ');
+  const sub = (e, s) => [f.in ? '' : e.project, s.task].filter(Boolean).join(' · ');
   const label = (e, s) => `${hhmm(e.ts)}, ${[e.project, s.task].filter(Boolean).join(', ') || e.id}. ${KW[kOf(e)]}${sayLine(s)}.`;
   // One plain sentence a row (F-15); the event's own technical words wait under a closed Details beside it.
   const row = e => {
@@ -2851,33 +3016,36 @@ const Activity = (() => {
   }
 
   const options = () => ['', ...state.projects.map(p => p.alias)].map(a => `<option value="${esc(a)}"${a === f.p ? ' selected' : ''}>${a ? esc(a) : 'All projects'}</option>`).join('');
-  const filters = () => `<div class="act-filters" role="group" aria-label="Filter">
+  const filters = () => f.in ? `<div class="p-bar"><div class="p-top"><a class="link p-more" href="${Rows.to(f.p, 'overview')}">${I('chevron-left')}Overview</a><h2 class="p-say">Everything that happened</h2></div>
+      <div class="act-filters" role="group" aria-label="Filter"><button class="btn btn-secondary act-only" type="button" aria-pressed="${f.only}" data-act-only><span class="dot" aria-hidden="true"></span>Only problems</button><a class="btn btn-ghost act-eff" href="#/effectiveness?p=${encodeURIComponent(f.p)}">${I('outcome')}How well it’s working</a></div></div>` : `<div class="act-filters" role="group" aria-label="Filter">
       <label class="sr-only" for="a-proj">Project</label>
       <span class="act-select"><select class="input" id="a-proj">${options()}</select>${I('chevron-down')}</span>
       <button class="btn btn-secondary act-only" type="button" aria-pressed="${f.only}" data-act-only><span class="dot" aria-hidden="true"></span>Only problems</button><a class="btn btn-ghost act-eff" href="#/effectiveness${f.p ? `?p=${encodeURIComponent(f.p)}` : ''}">${I('outcome')}How well it’s working</a></div>`;
   const head = d => `${f.p ? `<a class="back" href="#/p/${encodeURIComponent(f.p)}/overview">${I('chevron-left')}<span>${esc(f.p)}</span></a>` : ''}<h1>Activity</h1>${d ? `<span class="hf-sum num" data-act-sum aria-live="polite">${summary(d)}</span>` : ''}<span class="end"><span data-act-live>${liveLine()}</span>${talkBtn(f.p)}</span>`;
-  const frame = (h, body) => `<div class="scr acts"><header class="hf-head" data-act-head>${h}</header><div class="hf-body">${body}</div></div>`;
+  const frame = (h, body) => f.in ? `<div class="acts">${body}</div>` : `<div class="scr acts"><header class="hf-head" data-act-head>${h}</header><div class="hf-body">${body}</div></div>`;
   const firstRun = () => `<div class="hf-empty"><h2>Nothing has happened yet.</h2><p>Once a project starts, everything its team does shows up here, newest first: steps, proof, checks, reviews and what you decided.</p><a class="btn btn-primary" href="#/new">${I('plus')}New project</a></div>`;
 
   function loading() {
     const sk = (w, h) => `<span class="skeleton" style="width:${w};height:${h}px"></span>`;
-    $('view').innerHTML = frame(head(null), `<div class="act" aria-busy="true" aria-label="Loading activity">${sk('260px', 36)}${[5, 3].map(n => `<section class="act-day">${sk('80px', 14)}${Array.from({ length: n }, () => sk('100%', 44)).join('')}</section>`).join('')}</div>`);
+    const box = shell(); if (!box) return;
+    box.innerHTML = frame(head(null), `<div class="act" aria-busy="true" aria-label="Loading activity">${sk('260px', 36)}${[5, 3].map(n => `<section class="act-day">${sk('80px', 14)}${Array.from({ length: n }, () => sk('100%', 44)).join('')}</section>`).join('')}</div>`);
     mounted = '';
   }
-  function error() { $('view').innerHTML = frame(head(null), loadError('Activity')); mounted = ''; }
+  function error() { const box = shell(); if (box) box.innerHTML = frame(head(null), loadError('Activity')); mounted = ''; }
 
   // Draw the whole screen, or (same filter, same screen) only what changed: new events slide in at the top of Today.
   function draw() {
     const d = data(), view = $('view');
     if (!d) return loading();
-    const root = view.querySelector(':scope > .acts');
-    const sig = `${f.p}|${f.only}`;
+    if (!shell()) return; // the owner has already gone to another tab
+    const root = view.querySelector('.acts');
+    const sig = sigOf();
     if (!d.events.length && !f.p && !f.only) { view.innerHTML = frame(`<h1>Activity</h1>`, firstRun()); mounted = ''; return; }
     const fd = feed(d);
     if (root && mounted === sig && root.querySelector('[data-act-feed]')) {
       keepPlace(() => {
         const h = root.querySelector('[data-act-head]'), hh = head(d);
-        if (h.dataset.html !== hh) {
+        if (h && h.dataset.html !== hh) {
           // Same project as drawn, so the same back link: only the summary (ticking when it changes) and the live line move.
           const s = h.querySelector('[data-act-sum]'), nowSum = summary(d);
           if (s && h.dataset.p === f.p) { if (s.textContent !== nowSum) { s.textContent = nowSum; tick(s); } h.querySelector('[data-act-live]').innerHTML = liveLine(); }
@@ -2896,8 +3064,8 @@ const Activity = (() => {
       });
       return;
     }
-    view.innerHTML = frame(head(d), `<div class="act${failedAt ? ' is-stale' : ''}">${filters()}<div class="act-feed" data-act-feed>${fd.html}</div></div>`);
-    Object.assign(view.querySelector('[data-act-head]').dataset, { html: head(d), p: f.p });
+    shell().innerHTML = frame(head(d), `<div class="act${failedAt ? ' is-stale' : ''}">${filters()}<div class="act-feed" data-act-feed>${fd.html}</div></div>`);
+    if (!f.in) Object.assign(view.querySelector('[data-act-head]').dataset, { html: head(d), p: f.p });
     drawnKeys = fd.keys; drawnHTML = fd.html; mounted = sig;
   }
   const tick = el => { el.classList.remove('is-tick'); void el.offsetWidth; el.classList.add('is-tick'); };
@@ -2931,18 +3099,20 @@ const Activity = (() => {
     nodes.forEach((n, i) => { if (parent.children[i] !== n) parent.insertBefore(n, parent.children[i] || null); });
   }
 
-  // The address is the filter: #/activity?p=<alias>&only=problems
+  // The address is the filter: #/activity?show=<alias>&only=problems, or #/p/<alias>/activity?only=problems. (?p= was the
+  // old address of a project's own page and now opens that: a pick here, read again later, must not leave this page.)
   function fromHash() {
-    const q = new URLSearchParams(location.hash.split('?')[1] || '');
-    const p = q.get('p') || '';
-    return { p: state.projects.some(x => x.alias === p) ? p : '', only: q.get('only') === 'problems' };
+    const [at, query] = location.hash.split('?'), [, kind, a] = at.split('/'), q = new URLSearchParams(query || ''), only = q.get('only') === 'problems';
+    if (kind === 'p') return { p: decodeURIComponent(a), only, in: true };
+    const p = q.get('show') || '';
+    return { p: state.projects.some(x => x.alias === p) ? p : '', only, in: false };
   }
-  const hashOf = () => { const q = new URLSearchParams(); if (f.p) q.set('p', f.p); if (f.only) q.set('only', 'problems'); const s = q.toString(); return `#/activity${s ? `?${s}` : ''}`; };
+  const hashOf = () => { const q = new URLSearchParams(); if (f.p && !f.in) q.set('show', f.p); if (f.only) q.set('only', 'problems'); const s = q.toString(); return `${f.in ? Rows.to(f.p, 'activity') : '#/activity'}${s ? `?${s}` : ''}`; };
 
   async function load(wait) {
     const k = readKey(), path = f.p ? `/api/activity/${encodeURIComponent(f.p)}` : '/api/activity';
     const d = await get(`${path}${wait ? '?wait' : ''}`);
-    const onScreen = mounted === `${f.p}|${f.only}` && $('view').querySelector(':scope > .acts');
+    const onScreen = mounted === sigOf() && $('view').querySelector('.acts');
     seen.set(k, { events: keepAged(d.events || [], onScreen && seen.get(k)?.events), since: d.since || Date.now() - 3 * DAY });
     return k;
   }
@@ -2957,7 +3127,7 @@ const Activity = (() => {
 
   async function show(refreshing, wait) {
     const next = fromHash();
-    if (!refreshing || next.p !== f.p || next.only !== f.only) { if (next.p !== f.p || next.only !== f.only || !refreshing) limit = PAGE; f = next; }
+    if (!refreshing || next.p !== f.p || next.only !== f.only || next.in !== f.in) { limit = PAGE; f = next; }
     const hash = location.hash, had = data();
     if (had) draw(); else loading();
     try { const k = await load(wait); if (location.hash !== hash || k !== readKey()) return; } catch (e) {
@@ -2973,32 +3143,32 @@ const Activity = (() => {
   function refilter(focusPicker) {
     history.replaceState(null, '', hashOf());
     limit = PAGE;
-    const root = $('view').querySelector(':scope > .acts');
+    const root = $('view').querySelector('.acts');
     const d = data();
     if (root && d) {
       const fd = feed(d), box = root.querySelector('[data-act-feed]');
-      box.innerHTML = fd.html; drawnKeys = fd.keys; drawnHTML = fd.html; mounted = `${f.p}|${f.only}`;
+      box.innerHTML = fd.html; drawnKeys = fd.keys; drawnHTML = fd.html; mounted = sigOf();
       box.classList.remove('is-entering'); void box.offsetWidth; box.classList.add('is-entering');
-      const h = root.querySelector('[data-act-head]'); h.innerHTML = head(d); Object.assign(h.dataset, { html: head(d), p: f.p });
+      const h = root.querySelector('[data-act-head]'); if (h) { h.innerHTML = head(d); Object.assign(h.dataset, { html: head(d), p: f.p }); }
       root.querySelector('[data-act-only]').setAttribute('aria-pressed', String(f.only));
-      $('a-proj').value = f.p;
+      if ($('a-proj')) $('a-proj').value = f.p;
     } else if (root) {
       // Not read yet for this filter: the filters stay (and keep focus), the feed waits as skeleton rows.
       const box = root.querySelector('[data-act-feed]');
       if (box) box.innerHTML = `<section class="act-day" aria-busy="true" aria-label="Loading activity">${Array.from({ length: 5 }, () => '<span class="skeleton" style="width:100%;height:44px"></span>').join('')}</section>`;
-      drawnKeys = []; drawnHTML = ''; mounted = `${f.p}|${f.only}`;
+      drawnKeys = []; drawnHTML = ''; mounted = sigOf();
       root.querySelector('[data-act-only]')?.setAttribute('aria-pressed', String(f.only));
       if ($('a-proj')) $('a-proj').value = f.p;
     } else draw();
     if (focusPicker) $('a-proj')?.focus();
-    if (!seen.has(readKey())) load().then(k => { if (k === readKey() && /^#\/activity/.test(location.hash)) draw(); }).catch(() => {});
+    if (!seen.has(readKey())) load().then(k => { if (k === readKey() && (f.in ? shell() : /^#\/activity/.test(location.hash))) draw(); }).catch(() => {});
   }
 
   document.addEventListener('change', e => { if (e.target.id === 'a-proj') { f.p = e.target.value; refilter(); } });
   document.addEventListener('click', e => {
     if (!e.target.closest('.acts')) return;
     if (e.target.closest('[data-act-only]')) { f.only = !f.only; refilter(); }
-    else if (e.target.closest('[data-act-all]')) { f = { p: '', only: false }; refilter(true); }
+    else if (e.target.closest('[data-act-all]')) { f = f.in ? { ...f, only: false } : { p: '', only: false, in: false }; refilter(true); }
     else if (e.target.closest('[data-act-more]')) {
       const b = e.target.closest('[data-act-more]'), d = data(), at = drawnKeys.length;
       limit += PAGE; const fd = feed(d);
@@ -3162,6 +3332,8 @@ const Settings = (() => {
   const GATES = [['brief', 'Brief'], ['spec', 'Spec'], ['design', 'Design'], ['contracts', 'Contracts']];
   const THEME = { dark: 'Dark', light: 'Light', device: 'Follow this device' };
   const q = () => new URLSearchParams(location.hash.split('?')[1] || '');
+  // The project whose Settings tab this is; '' on the page for every project.
+  const aliasNow = () => { const [, kind, a, tab] = location.hash.split('?')[0].split('/'); return kind === 'p' && tab === 'settings' ? decodeURIComponent(a) : q().get('p') || ''; };
   const proj = a => (state?.projects || []).find(p => p.alias === a);
   const themePick = () => store.get('atelier-theme') || (!firstRun && isPhone() ? 'device' : 'dark');
   const setTheme = v => { if (v) store.set('atelier-theme', v); else try { localStorage.removeItem('atelier-theme'); } catch { /* private mode */ } applyTheme(); };
@@ -3290,7 +3462,7 @@ const Settings = (() => {
     const holding = pace.holdingUntil
       ? `<p class="s-hold is-holding" role="status">${I('refresh')}<span><b>Holding new work until ${esc(resetAt(pace.holdingUntil))}.</b> ${holdWhy(pace, plan)} Running tasks finish first.</span></p>`
       : `<p class="s-hold" role="status"><span class="dot dot-done" aria-hidden="true"></span><span>Not holding: work runs as planned.</span></p>`;
-    const rows = (state.projects || []).filter(p => !p.error).map(p => `<a class="p-row" href="#/settings?p=${encodeURIComponent(p.alias)}">${Office.dotOf(p.lead?.running ? 'active' : '', p.lead?.running ? 'Lead on' : 'Lead off')}<span class="t"><b>${esc(p.alias)}</b><span class="s">${TRUST[p.trust] || cap1(p.trust)} gating · ${money(p.budget?.day)} a day · ${SHIP[p.autonomy] || esc(p.autonomy)}</span></span><span class="m">${I('chevron-right')}</span></a>`).join('');
+    const rows = (state.projects || []).filter(p => !p.error).map(p => `<a class="p-row" href="${Rows.to(p.alias, 'settings')}">${Office.dotOf(p.lead?.running ? 'active' : '', p.lead?.running ? 'Lead on' : 'Lead off')}<span class="t"><b>${esc(p.alias)}</b><span class="s">${TRUST[p.trust] || cap1(p.trust)} gating · ${money(p.budget?.day)} a day · ${SHIP[p.autonomy] || esc(p.autonomy)}</span></span><span class="m">${I('chevron-right')}</span></a>`).join('');
     return [
       ['plan', 'Claude plan', `
         <div class="s-meters">${meter('This week', plan.sevenDay, pw.week ? `${esc(pw.week.rest)}${upd}` : 'Shows after the first run')}</div>
@@ -3326,66 +3498,73 @@ const Settings = (() => {
       <p class="field-help" id="s-leadModel-h">It takes effect the next time the lead starts.</p></div>`;
   };
 
-  // ── One project ──
+  // ── One project: every setting is a line that says what it is set to, and opens in place to change it ──
+  const WORDS = {
+    trust: { strict: ['Strict', 'You approve every phase, and every task before it starts.', 'Strict: you approve each task'], standard: ['Standard', 'You approve the phases ticked above. Tasks start by themselves.', 'Standard: tasks start by themselves'], loose: ['Loose', 'You approve the brief. The lead takes the rest and writes it down.', 'Loose: you approve the brief only'] },
+    autonomy: { merge: ['Straight in, after review', 'Checked work goes into the project by itself.'], pr: ['You merge each one', 'It waits on GitHub as a draft pull request.'], branch: ['Stays on this PC', 'Nothing goes to GitHub.'] },
+    reporting: { everything: ['Everything', 'Every event reaches you.'], daily: ['Once a day', 'One summary each day.'], exceptions: ['Only what matters', 'What needs you, and what went wrong.'] },
+    summaryStyle: { plain: ['Plain words', 'What it means for the product.'], technical: ['Technical', 'Files, tests and changes in full.'] },
+  };
+  const wordOf = (k, v) => WORDS[k][v]?.[2] || WORDS[k][v]?.[0] || esc(cap1(String(v || '')));
+  const line = (key, name, value, inner, red) => `<details class="set" id="set-${key}" data-key="set-${key}" data-r="${key}"><summary><b>${name}</b><span class="v${red ? ' is-needs' : ''}">${value}</span>${I('chevron-down')}</summary><div class="in">${inner}</div></details>`;
+  // -> [[heading, [[key, html], …]], …]
   function one(p) {
-    const a = p.alias, A = esc(a), C = counts(), S = C?.projects[a] || {};
-    const sg = p.suggestion, earned = sg?.ready ? sg : null;
-    const tag = (dial, v) => earned && earned.dial === dial && earned.to === v ? 'earned' : '';
-    const working = new Set((p.team?.agents || []).filter(x => x.state === 'working').map(x => (x.role || x.who || '').toLowerCase()));
-    const model = r => r.model || (r.role === 'reviewer' ? p.reviewer?.model : '');
-    const lead = p.lead?.running;
-    const spent = Number(S.spentToday || 0), lim = Number(S.dayLimit || p.budget?.day || 0);
-    const dayHelp = `Today ${money(spent)} of ${money(lim)}${S.atLimit ? ', at its limit' : ''}. Resets at midnight.`;
-    const trustNote = earned
-      ? `<p class="s-earned">${I('outcome')}<span><b>The team has earned ${earned.dial === 'trust' ? `${earned.to} gating` : `${(REPORT[earned.to] || earned.to).toLowerCase()} reporting`}.</b> ${whyWords(earned.why)}</span></p>`
-      : sg ? `<p class="field-help">Next to earn: ${sg.dial === 'trust' ? `${esc(sg.to)} gating` : `${esc((REPORT[sg.to] || sg.to).toLowerCase())} reporting`}. So far ${whyWords(sg.why).replace(/^./, c => c.toLowerCase())}</p>` : '';
+    const a = p.alias, A = esc(a), S = counts()?.projects[a] || {}, sg = p.suggestion, N = p.metrics || {}, gates = GATES.map(g => g[0]).filter(g => (p.ownerGates || []).includes(g));
+    const working = new Set((p.team?.agents || []).filter(x => x.state === 'working').map(x => (x.role || x.who || '').toLowerCase())), model = r => r.model || (r.role === 'reviewer' ? p.reviewer?.model : '');
+    const earned = dial => (sg?.dial !== dial ? '' : sg.ready ? `<p class="s-earned">${I('outcome')}<span><b>The team has earned ${WORDS[dial][sg.to]?.[0] || esc(sg.to)}.</b> ${whyWords(sg.why)}</span></p>` : `<p>Next to earn: ${WORDS[dial][sg.to]?.[0] || esc(sg.to)}. So far ${whyWords(sg.why).replace(/^./, c => c.toLowerCase())}</p>`);
+    const pick = (key, name) => [key, line(key, name, wordOf(key, p[key]), `<div class="choices" role="radiogroup" aria-label="${name}">${Object.entries(WORDS[key]).map(([v, [t, s]]) => radio(key, v, t, s, p[key], sg?.ready && sg.dial === key && sg.to === v ? 'earned' : '')).join('')}</div>${earned(key)}`)];
+    const lead = p.leadModel || 'off', at = state.agentsAtOnce, off = p.autonomy === 'branch', gh = !off && p.github?.problem, item = gh && (state.queue || []).find(x => x.kind === 'github' && x.project === a);
     return [
-      ['lead', 'Lead', `<div class="s-lead"><span class="p-lead${lead ? '' : ' is-off'}">${Office.dotOf(lead ? 'active' : '', lead ? 'Lead on' : 'Lead off')}<span>${lead ? 'Lead on' : 'Lead off'}</span></span><span class="s-app">${lead ? `In the Claude app: “${A} lead”` : 'Start it, then talk to it in the Claude app'}</span></div>
-        <div class="f-actions">${lead ? `<button class="btn btn-secondary" type="button" data-sa="restart">${I('refresh')}Restart fresh</button><button class="btn btn-secondary" type="button" data-sa="stop">${I('x')}Stop the lead…</button>` : `<button class="btn btn-primary" type="button" data-sa="start">${I('play')}Start the lead</button>`}</div>${leadPick(p)}`],
-      ...(state.agentsAtOnce ? [['atonce', 'Agents at once', atOnceField({ name: `atonce:${a}`, label: 'Tasks this project runs at once', value: p.parallel || 'off', shared: state.agentsAtOnce.each, pc: state.agentsAtOnce.pc }),
-        `The PC number (${esc(state.agentsAtOnce.pc)}) always wins: this project runs fewer when the PC is full. Lowering it never stops running tasks. The shared numbers are in <a class="link" href="#/settings">Settings for every project</a>.`]] : []),
-      ['gates', 'Approvals', `<div class="f-checks">${GATES.map(([k, t]) => `<label class="f-check"><input type="checkbox" name="gate"${vAttr(vers.ownerGates)} value="${k}"${(p.ownerGates || []).includes(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`,
-        'The phases you approve yourself. The lead approves the rest and logs it; the auditor still checks after every phase. Your charter is always yours.'],
-      ['trust', 'Gating', `${trustNote}<div class="choices">
-        ${radio('trust', 'strict', 'Strict', 'You OK every phase, and every task’s plan before it starts.', p.trust, tag('trust', 'strict'))}
-        ${radio('trust', 'standard', 'Standard', 'You OK the phases ticked under Approvals; tasks start by themselves.', p.trust, tag('trust', 'standard'))}
-        ${radio('trust', 'loose', 'Loose', 'You OK the brief; the lead takes the rest and logs it.', p.trust, tag('trust', 'loose'))}</div>`],
-      ['money', 'Money', `<div class="s-money">${amount('budgetDay', 'Spend per day', p.budget?.day, '$', dayHelp)}${amount('budgetTask', 'Spend per task', p.budget?.task, '$', 'Then the lead decides whether to give it more.')}</div>`,
-        'For the whole team, the lead included. API-equivalent cost, not a bill. Your Claude plan is in <a class="link" href="#/settings">Settings for every project</a>.'],
-      ['ship', 'Shipping', `<div class="choices">${radio('autonomy', 'merge', 'Straight to main', 'Reviewed work lands by itself.', p.autonomy)}${radio('autonomy', 'pr', 'Draft pull requests', 'You merge each one.', p.autonomy)}${radio('autonomy', 'branch', 'Local branches only', 'Nothing leaves this computer.', p.autonomy)}</div>`],
-      ['report', 'Reporting', `<div class="choices">${radio('reporting', 'everything', 'Everything', 'Every event reaches you.', p.reporting, tag('reporting', 'everything'))}${radio('reporting', 'daily', 'A daily digest', 'One summary each day.', p.reporting, tag('reporting', 'daily'))}${radio('reporting', 'exceptions', 'Only exceptions', 'Only what needs you and what went wrong.', p.reporting, tag('reporting', 'exceptions'))}</div>`],
-      ['read', 'What you read', `<div class="f-row2">${radio('summaryStyle', 'plain', 'Plain words', 'Short summaries of what it means for the product.', p.summaryStyle)}${radio('summaryStyle', 'technical', 'Technical', 'Full detail: files, tests and diffs.', p.summaryStyle)}</div>`],
-      ['team', 'Team', `<table class="s-team"><thead><tr><th scope="col">Role</th><th scope="col">Files it owns</th><th scope="col">Model</th></tr></thead><tbody>${(p.roster || []).map(r => `<tr><th scope="row"><span class="dot${working.has(r.role) ? ' dot-active' : ''}" aria-hidden="true"></span>${esc(cap1(r.role.replace(/-/g, ' ')))}${working.has(r.role) ? '<span class="sr-only">, working</span>' : ''}</th><td>${r.owns?.length ? esc(r.owns.join(', ')) : 'Reads everything, writes nothing'}</td><td>${model(r) ? esc(cap1(model(r))) : 'Set per task'}</td></tr>`).join('')}</tbody></table>`],
-      ['close', p.closed ? 'Closed' : 'Close the project', p.closed
-        ? `<p class="field-help" style="margin:0">Closed ${esc(day(p.closed))}. Its lead is off, nothing is pushed to GitHub, and it stays out of your Inbox, the sidebar and the Office. Its history stays here.</p><div class="f-actions"><button class="btn btn-secondary" type="button" data-sa="reopen">${I('refresh')}Reopen it</button></div>`
-        : `<p class="field-help" style="margin:0">When you’re done with it: the lead stops, nothing more is pushed to GitHub, and it leaves your Inbox, the sidebar and the Office. Its history stays here, and you can reopen it any time.</p><div class="f-actions"><button class="btn btn-secondary" type="button" data-sa="close">${I('x')}Close ${A}</button></div>`],
-      ['numbers', 'Numbers', `<dl class="s-dl"><dt>Your approvals</dt><dd class="num">${p.metrics?.approvals ?? 0}</dd><dt>Overruled by you</dt><dd>${p.metrics?.overrules ? `<span class="num">${p.metrics.overrules}</span> time${p.metrics.overrules === 1 ? '' : 's'}` : 'Never yet'}</dd><dt>Audit hit rate</dt><dd>${p.hit?.judged ? `<span class="num">${p.hit.confirmed}</span> of <span class="num">${p.hit.judged}</span> findings confirmed` : 'No findings judged yet'}</dd><dt>Full test suite</dt><dd>${p.suite ? `<code>${esc(p.suite)}</code>` : 'Not set yet: the lead sets it'}</dd><dt>Project folder</dt><dd><code>${esc(p.repo || '')}</code></dd></dl>`],
+      ['What you approve', [
+        ['gates', line('gates', 'Phases', gates.length ? `You approve ${Rows.and(gates.map(g => `the ${g}`))}` : 'The lead approves every phase', `<div class="f-checks">${GATES.map(([k, t]) => `<label class="f-check"><input type="checkbox" name="gate"${vAttr(vers.ownerGates)} value="${k}"${gates.includes(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div><p>The lead approves the rest and writes it down; the auditor still checks after every phase. Your charter is always yours.</p>`)],
+        pick('trust', 'How much the lead may do alone')]],
+      ['Money', [
+        ['day', line('day', 'Limit for a day', money(p.budget?.day), amount('budgetDay', 'Limit for a day', p.budget?.day, '$', `For the whole team, the lead included. ${money(S.spentToday)} spent today${S.atLimit ? ', at the limit' : ''}. It starts again at midnight.`))],
+        ['task', line('task', 'Limit for a task', money(p.budget?.task), amount('budgetTask', 'Limit for a task', p.budget?.task, '$', 'At the limit the lead decides whether to give it more.'))]]],
+      ['How work reaches you', [pick('autonomy', 'Finished work'), pick('reporting', 'Reports'), pick('summaryStyle', 'Written in')]],
+      ['The team', [
+        ['model', line('model', 'The lead’s model', esc(LEAD_MODELS.find(([v]) => v === lead)?.[1] || lead), leadPick(p))],
+        ...(at ? [['atonce', line('atonce', 'Tasks at once', p.parallel ? `Up to ${esc(p.parallel)}` : `Up to ${esc(at.each)}, as in every project`, `${atOnceField({ name: `atonce:${a}`, label: 'Tasks at once', value: p.parallel || 'off', shared: at.each, pc: at.pc })}<p>Your PC runs at most ${esc(at.pc)} in all projects together. A lower number never stops running tasks.</p>`)]] : []),
+        ['team', line('team', 'Who is on it', Rows.many((p.roster || []).length, 'role'), `<table class="s-team"><thead><tr><th scope="col">Role</th><th scope="col">Files it owns</th><th scope="col">Model</th></tr></thead><tbody>${(p.roster || []).map(r => `<tr><th scope="row"><span class="dot${working.has(r.role) ? ' dot-active' : ''}" aria-hidden="true"></span>${esc(Rows.roleOf(r.role))}${working.has(r.role) ? '<span class="sr-only">, working</span>' : ''}</th><td>${r.owns?.length ? esc(r.owns.join(', ')) : 'Reads everything, writes nothing'}</td><td>${model(r) ? esc(cap1(model(r))) : 'Set per task'}</td></tr>`).join('')}</tbody></table>`)]]],
+      ['About this project', [
+        ['numbers', line('numbers', 'Numbers and folder', N.approvals || N.overrules ? `${Rows.many(N.approvals || 0, 'approval')}, ${N.overrules || 'none'} overruled` : 'Nothing to count yet', `<dl class="s-dl"><dt>Your approvals</dt><dd class="num">${N.approvals ?? 0}</dd><dt>Overruled by you</dt><dd class="num">${N.overrules ? Rows.many(N.overrules, 'time') : 'Never yet'}</dd><dt>The auditor was right</dt><dd class="num">${p.hit?.judged ? `${p.hit.confirmed} of ${p.hit.judged} times` : 'No findings judged yet'}</dd><dt>All the tests</dt><dd>${p.suite ? `<code>${esc(p.suite)}</code>` : 'Not set yet: the lead sets it'}</dd><dt>Folder</dt><dd><code>${esc(p.repo || '')}</code></dd></dl>`)],
+        ['github', line('github', 'GitHub', off ? 'Not used' : gh ? 'Not getting through' : p.github ? 'Connected' : 'Nothing sent yet', off ? '<p>Finished work stays on this PC, as you chose under Finished work.</p>' : gh ? `<p>${esc(Rows.stop(cap1(String(gh))))} The work is safe on this PC meanwhile.</p>${item ? `<a class="btn btn-secondary" href="${Rows.inbox(item)}">See how to fix it</a>` : ''}` : '<p>Finished work is copied to GitHub.</p>', !!gh)],
+        ['close', p.closed
+          ? line('close', 'Closed', `On ${esc(day(p.closed))}`, `<p>Its lead is off, nothing goes to GitHub, and it stays out of your Inbox, the sidebar and the Office. Its history stays here.</p><button class="btn btn-secondary" type="button" data-sa="reopen">${I('refresh')}Reopen it</button>`)
+          : line('close', 'Close the project', 'When you’re done with it', `<p>The lead stops, nothing more goes to GitHub, and it leaves your Inbox, the sidebar and the Office. Its history stays, and you can reopen it any time.</p><button class="btn btn-secondary" type="button" data-sa="close">${I('x')}Close ${A}</button>`)]]],
     ];
   }
-
-  const dialog = a => `<dialog class="p-dialog" id="s-stop" aria-labelledby="sstop-t" aria-describedby="sstop-d"><h2 id="sstop-t">Stop the lead for ${esc(a)}?</h2>
-      <p id="sstop-d">Nothing new starts until you start it again. Running tasks finish the try they are on.</p>
-      <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Keep it running</button><button class="btn btn-danger" type="button" value="go">Stop the lead</button></div></dialog>`;
-  const head = a => `<header class="hf-head" data-r="head">${a ? `<a class="back" href="#/p/${encodeURIComponent(a)}/overview">${I('chevron-left')}<span>${esc(a)}</span></a>` : ''}<h1>Settings</h1><span class="hf-sum">${a ? `${esc(a)} only` : 'For every project'}</span><span class="end">${liveLine()}${talkBtn(a)}</span></header>`;
+  // Drawn in the box the project's page keeps for it; the page around it says loading, unknown and not reached.
+  function showOne(a) {
+    const box = document.querySelector('#view [data-host="settings"]'), p = proj(a);
+    if (!box || !p) return;
+    if (p.error) { mounted = ''; box.innerHTML = loadError(`Settings for ${a}`); return; }
+    vers = p.versions || {};
+    const groups = one(p), regions = groups.flatMap(g => g[1]), root = box.querySelector('.sets');
+    if (mounted === a && root) return patch(root, regions);
+    mounted = a; parts = new Map(regions); io?.disconnect(); io = null;
+    box.innerHTML = `<div class="sets" data-a="${esc(a)}"><form class="pp sets2 s-form" novalidate>${groups.map(([h, l]) => `<section class="s-group"><h2>${h}</h2><div>${l.map(x => x[1]).join('')}</div></section>`).join('')}
+      <p class="p-quiet">${p.closed ? '' : 'To restart or stop the lead, use its button at the top of the page. '}<a class="link" href="#/settings">Settings for every project</a></p></form></div>`;
+  }
+  // #/p/<alias>/settings/<key>: that line, open and in sight.
+  function openAt(key) {
+    const s = $(`set-${key}`); if (!s) return;
+    s.open = true; s.scrollIntoView({ block: 'center' }); s.querySelector('summary').focus({ preventScroll: true });
+  }
+  const head = () => `<header class="hf-head" data-r="head"><h1>Settings</h1><span class="hf-sum">For every project</span><span class="end">${liveLine()}${talkBtn('')}</span></header>`;
 
   function show() {
-    const a = q().get('p') || '';
-    const view = $('view');
-    const p = a && proj(a);
-    if (a && !p) { mounted = ''; view.innerHTML = `<div class="scr sets">${head('')}<div class="hf-body"><p class="p-empty"><b>There’s no project called ${esc(a)}.</b><span><a class="link" href="#/settings">Settings for every project</a></span></p></div></div>`; return; }
-    if (p?.error) { mounted = ''; view.innerHTML = `<div class="scr sets">${head(a)}<div class="hf-body">${loadError(`Settings for ${a}`)}</div></div>`; return; }
-    const key = a || '*';
-    if (!a) loadDevs(mounted !== key);
-    if (!a && state.agentAccount?.state === 'ready' && !state.agentAccount.switching) loadWarnings(mounted !== key);
-    vers = p?.versions || {};
-    const S = p ? one(p) : global();
-    const regions = [['head', head(a)], ...S.map(x => [x[0], sec(...x)])];
+    const a = aliasNow(), view = $('view'), key = '*';
+    if (a) return showOne(a);
+    loadDevs(mounted !== key);
+    if (state.agentAccount?.state === 'ready' && !state.agentAccount.switching) loadWarnings(mounted !== key);
+    vers = {};
+    const S = global(), regions = [['head', head()], ...S.map(x => [x[0], sec(...x)])];
     const root = view.querySelector(':scope > .sets');
     if (mounted === key && root) { patch(root, regions); return; }
     mounted = key; parts = new Map(regions);
-    const nav = `<nav class="s-nav" aria-label="Settings sections">${S.map(([k, t], i) => `<a class="nav-item" href="#ss-${k}" data-sec="${k}"${i === 0 ? ' aria-current="true"' : ''}>${t}</a>`).join('')}
-      ${a ? `<a class="nav-item s-other" href="#/settings">${I('settings')}Every project</a>` : ''}</nav>`;
-    view.innerHTML = `<div class="scr sets" data-a="${esc(a)}">${regions[0][1]}<div class="hf-body"><div class="s-grid">${nav}<form class="f-form s-form" novalidate>${regions.slice(1).map(r => r[1]).join('')}</form></div></div>${a ? dialog(a) : ''}</div>`;
+    const nav = `<nav class="s-nav" aria-label="Settings sections">${S.map(([k, t], i) => `<a class="nav-item" href="#ss-${k}" data-sec="${k}"${i === 0 ? ' aria-current="true"' : ''}>${t}</a>`).join('')}</nav>`;
+    view.innerHTML = `<div class="scr sets" data-a="">${regions[0][1]}<div class="hf-body"><div class="s-grid">${nav}<form class="f-form s-form" novalidate>${regions.slice(1).map(r => r[1]).join('')}</form></div></div></div>`;
     follow();
   }
 
@@ -3398,11 +3577,12 @@ const Settings = (() => {
         if (!old || old.hasAttribute('data-hold')) continue;
         const f = document.activeElement;
         if (old.contains(f) && f.matches('input:not([type=radio]):not([type=checkbox])')) continue;
-        const sel = !old.contains(f) ? '' : f.name ? `[name="${CSS.escape(f.name)}"]${f.type === 'radio' || f.name === 'gate' ? `[value="${CSS.escape(f.value)}"]` : ''}` : f.dataset.sa ? `[data-sa="${f.dataset.sa}"]` : 'h2';
+        const sel = !old.contains(f) ? '' : f.name ? `[name="${CSS.escape(f.name)}"]${f.type === 'radio' || f.name === 'gate' ? `[value="${CSS.escape(f.value)}"]` : ''}` : f.dataset.sa ? `[data-sa="${f.dataset.sa}"]` : old.matches('details') ? 'summary' : 'h2';
         const tpl = document.createElement('template'); tpl.innerHTML = html;
         const el = tpl.content.firstElementChild;
+        if (old.open) el.open = true; // a line the owner opened stays open
         old.replaceWith(el); parts.set(r, html);
-        if (sel) (el.querySelector(sel) || el.querySelector('h2')).focus({ preventScroll: true });
+        if (sel) (el.querySelector(sel) || el.querySelector('h2, summary')).focus({ preventScroll: true });
       }
     });
     if (io) root.querySelectorAll('.s-sec').forEach(s => io.observe(s));
@@ -3487,7 +3667,7 @@ const Settings = (() => {
       return null;
     } finally { release(el, body); redraw(); }
   }
-  const DIAL_SEC = { trust: 'Gating', autonomy: 'Shipping', reporting: 'Reporting', summaryStyle: 'What you read' };
+  const DIAL_SEC = { trust: 'How much the lead may do alone', autonomy: 'Finished work', reporting: 'Reports', summaryStyle: 'Written in' };
 
   document.addEventListener('change', async e => {
     const t = e.target;
@@ -3607,7 +3787,7 @@ const Settings = (() => {
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest?.('.sets') && e.target.dataset.amount) { e.preventDefault(); amountSave(e.target); } });
   document.addEventListener('submit', e => { if (e.target.closest('.sets')) e.preventDefault(); });
 
-  // ── The lead (R16): restart is instant, stop confirms; and the section nav ──
+  // ── The agents' account, closing and reopening a project, and the section nav (the lead's own are on its button) ──
   document.addEventListener('click', async e => {
     const nav = e.target.closest('.sets .s-nav [data-sec]');
     if (nav) {
@@ -3645,24 +3825,17 @@ const Settings = (() => {
     // While a switch waits, agents are still not on their own account, so that is the version (false) this sends.
     if (b.dataset.sa === 'acct-cancel') go({ action: 'agent-account', on: false, version: 'false' }, 'Agents still run as you, and waiting tasks can start', 'Cancelling…');
     if (b.dataset.sa === 'acct-off' && confirm('Run agents as you again? They can reach your files and secrets again, as before the switch. You can switch back here.')) go({ action: 'agent-account', on: false, version: 'true' }, 'Agents run as you again', 'Switching back…');
-    if (b.dataset.sa === 'restart') go({ action: 'lead-restart', project: a }, `Restarting the lead for ${a} with a fresh start`, 'Restarting…');
     if (b.dataset.sa === 'close' && confirm(`Close ${a}? Its lead stops, nothing more is pushed, and it leaves your Inbox. You can reopen it here.`)) go({ action: 'project-close', project: a }, `Closed ${a}`, 'Closing…');
     if (b.dataset.sa === 'reopen') go({ action: 'project-close', project: a, reopen: true }, `Reopened ${a}. Start its lead when you want it working.`, 'Reopening…');
-    if (b.dataset.sa === 'start') go({ action: 'lead-start', project: a }, `Starting the lead for ${a} in a terminal on this PC`, 'Starting…');
-    if (b.dataset.sa === 'stop') {
-      const d = $('s-stop'); if (!d) return;
-      d.querySelectorAll('button').forEach(x => { x.onclick = () => { d.close(); if (x.value === 'go') go({ action: 'lead-stop', project: a }, `Stopped the lead for ${a}`, 'Stopping…'); else b.focus(); }; });
-      d.showModal();
-    }
   });
 
   // Before the first overview: three skeleton blocks; if it doesn't come: the neutral notice (DESIGN Settings states).
   const here = () => location.hash.split('?')[0].split('/')[1] === 'settings';
-  const frame = body => { const a = q().get('p') || ''; mounted = ''; $('view').innerHTML = `<div class="scr sets">${head(a)}<div class="hf-body">${body}</div></div>`; };
+  const frame = body => { mounted = ''; $('view').innerHTML = `<div class="scr sets">${head()}<div class="hf-body">${body}</div></div>`; };
   const loading = () => frame(`<div class="s-grid" aria-busy="true" aria-label="Loading settings"><span></span><div class="f-form">${[120, 96, 140].map(h => `<span class="skeleton" style="display:block;height:${h}px"></span>`).join('')}</div></div>`);
-  const error = () => { const a = q().get('p'); frame(loadError(a ? `Settings for ${a}` : 'Settings')); };
+  const error = () => frame(loadError('Settings'));
 
-  return { show, here, loading, error };
+  return { show, openAt, here, loading, error };
 })();
 
 // =====================================================================================================
@@ -3785,7 +3958,11 @@ const MapTab = (() => {
   const box = document.createElement('div');
   box.className = 'p-map-in';
   let map = null, coming = null, on = '', turn = 0, timer = 0, v, down = false, making = false;
-  const code = () => (coming ||= import('./map/map.js').then(m => (map = m), e => { coming = null; throw e; }));
+  // The map as it is, and what it knows of its things (V), to find the one an address names (#/p/<alias>/map/<subject>).
+  let known = null, want = '';
+  const code = () => (coming ||= Promise.all([import('./map/map.js'), import('./map/base.js')]).then(([m, b]) => { known = b.V; return (map = m); }, e => { coming = null; throw e; }));
+  const arrive = () => { const o = want && on && known?.P?.by?.[want]; if (o) { want = ''; map.show(o); } };
+  function goTo(id) { want = id; arrive(); }
   const at = (port, p) => (port && p ? `${location.protocol}//${location.hostname}:${vport(port)}${p}` : null);
 
   // It fails rather than hangs, or the map would stand on "Opening the map".
@@ -3816,7 +3993,7 @@ const MapTab = (() => {
   // "Talk about this": the conversation with this project's lead opens with the thing named, and nothing is sent. Talk has
   // its own chip for a task, a document and a task's picture (the same button every page draws). Anything else, an idea
   // or a decision, is named in the message itself, where the owner sees it and can change it.
-  const WORDS = { part: 'the subject', piece: 'the piece', idea: 'the idea', rule: 'the decision', said: 'what I said', pic: 'the picture' };
+  const WORDS = { outcome: 'the outcome', part: 'the subject', piece: 'the piece', idea: 'the idea', rule: 'the decision', said: 'what I said', pic: 'the picture' };
   const taskPicture = id => /^p:(\w+):(.+)$/.exec(id)?.slice(1).join('/');
   let named = '';
   async function tell(a, { id, kind, name, picture }) {
@@ -3852,7 +4029,7 @@ const MapTab = (() => {
       if (mine !== turn) return;
       box.textContent = '';
       map.mount(box, {
-        load: ({ v: had }) => (!had && last.has(a) ? Promise.resolve(last.get(a)) : ask(a, had)),
+        load: ({ v: had }) => { const m = !had && last.has(a) ? Promise.resolve(last.get(a)) : ask(a, had); m.then(() => setTimeout(arrive, 50), () => {}); return m; }, // once the map has drawn it
         onTalk: typeof Talk === 'undefined' ? undefined : x => tell(a, x),
         // The dashboard's own viewer. A task's picture is known to the lead by its file; any other says its own name.
         onOpen: typeof Talk !== 'undefined' && Talk.look && (({ list, index, from }) => Talk.look(list.map(x => ({
@@ -3870,347 +4047,253 @@ const MapTab = (() => {
     on = ''; turn++; down = making = false;
     box.remove();
   }
-  return { show, leave, warm: () => { (window.requestIdleCallback || setTimeout)(() => { code().catch(() => { /* asked again when the tab opens */ }); }); } };
+  return { show, goTo, tell, leave, warm: () => { (window.requestIdleCallback || setTimeout)(() => { code().catch(() => { /* asked again when the tab opens */ }); }); } };
 })();
 
+// =====================================================================================================
+// A project's page: six tabs (atelier/design/pages, accepted by the owner). A thing is said once, where the owner would
+// look for it, and the rest waits one tap away. Overview: what is going on, what waits, the round, where the work is.
+// Activity is a page under Overview, and the project's Settings are a tab: both draw into this page's own box.
+// =====================================================================================================
 const Project = (() => {
   const seen = new Map(); // alias → the last read, so switching to the page paints at once
   let parts = new Map(), pageKey = '';
-  const TABS = ['overview', 'map', 'messages', 'tasks', 'outcomes', 'audits', 'docs', 'activity', 'settings'];
-  const href = (a, tab = 'overview', sub) => `#/p/${encodeURIComponent(a)}/${tab}${sub ? `/${sub}` : ''}`;
-  const dot = (k, word) => Office.dotOf(k, word);
-  // The status glyph is the Office's window at text size: lit while working, a tick when done (the words carry it).
-  const win = k => `<span class="p-win" data-k="${k}" aria-hidden="true"><svg viewBox="0 0 12 16"><path d="M1 15V6a5 5 0 0 1 10 0v9z"/><path class="t" d="M3.4 9.6 5.3 11.5 8.8 7.6"/></svg></span>`;
-  const moneyWords = S => `${money(S.spentToday)} of ${money(S.dayLimit)} today${S.atLimit ? ', at its limit' : S.dayLimit && S.spentToday >= 0.8 * S.dayLimit ? ', most of it used' : ''}`;
-  const SHIP = { merge: 'Straight to main after review', pr: 'Draft pull requests you merge', branch: 'Local branches only' };
-  // What the owner approves is the project's ownerGates, the list the server enforces (F-5): "You approve the brief and the design".
-  const gating = p => { const g = (p.ownerGates || []).filter(x => PHASES.includes(x)).map(x => `the ${x}`); return g.length ? `You approve ${g.length > 1 ? `${g.slice(0, -1).join(', ')} and ${g.at(-1)}` : g[0]}` : 'The lead approves every phase'; };
-  const SEVERITY = { high: 'important', medium: 'worth fixing', low: 'minor' };
-  const FINDING_STATE = { open: 'waiting for you', confirmed: 'you asked for a fix · with the lead', 'sent-to-lead': 'small: the auditor sent it to the lead', fixed: 'the lead fixed it · the next audit checks', dismissed: 'you said it’s fine', withdrawn: 'withdrawn: nothing was built yet' };
-
-  // ── Now (R13): what is going on, in a sentence, and the one thing to open ──
-  function nowOf(p, S, own) {
-    const a = p.alias, top = own[0];
-    if (p.charter?.tampered) return ['Your charter changed after you approved it.', 'Read what changed, and approve it again if the change is yours.', ['Open the charter', href(a, 'docs', 'charter')]];
-    if (top?.kind === 'budget') return [`Today’s ${money(S.dayLimit)} is used, so new work waits.`, 'The tries already running finish. Nothing new starts until midnight, unless you raise today’s limit.', ['Review the budget', `#/inbox/${encodeURIComponent(top.key)}`]];
-    if (top && S.waiting) return [S.needsNow ? (S.needsNow === 1 ? 'Something here needs you now.' : `${S.needsNow} things here need you now.`) : S.waiting === 1 ? 'One decision waits for you.' : `${S.waiting} decisions wait for you.`,
-      `First: ${Inbox.describe(top).title.replace(/([^.?!…])$/, '$1.')} The team keeps going on anything that doesn’t depend on it.`, [S.waiting === 1 ? 'Open it in the Inbox' : 'Open the first in the Inbox', `#/inbox/${encodeURIComponent(top.key)}`]];
-    if (!S.lead) return S.working ? ['The lead is off; the work already started carries on.', 'Nothing new starts until you start the lead again.', null]
-      : ['The lead is off, so nothing new starts.', 'Start it with the button above, then talk with it right here.', null];
-    if (!p.charter && p.phase === 'brief') return ['The lead is reading your description.', 'It drafts a charter next. You approve it in the Inbox; nothing else to do now.', null];
-    const PH = { brief: 'The lead is shaping the brief.', spec: 'The spec is being written.', design: 'The design is being drawn.', contracts: 'The contracts are being drafted.' };
-    if (PH[p.phase]) return [PH[p.phase], 'It comes to your Inbox for your OK when it is ready.', null];
-    const queued = S.tasks?.queued || 0;
-    const paced = S.paced ? `${S.paced} waiting for your plan window` : '';
-    // A reviewing task still counts as running, so review alone is asked of the agents: nobody else busy, nothing is being built.
-    const busy = (p.team?.agents || []).filter(x => isBusy(x.state));
-    if (busy.length && busy.every(x => x.state === 'reviewing' || x.kind === 'reviewer')) return [busy.length === 1 ? 'A task is being reviewed.' : `${busy.length} tasks are being reviewed.`, `${[paced, queued && `${queued} queued`].filter(Boolean).map((s, i) => i ? s : cap1(s)).join(', ')}${paced || queued ? '. ' : ''}Nothing needs you right now.`, null];
-    // "Building" only while a task of this project runs; a busy lead or auditor alone says what it is doing (F-19).
-    if (S.tasks?.running) return ['The team is building.', `${S.working} working${paced ? `, ${paced}` : ''}${queued ? `, ${queued} queued` : ''}. Nothing needs you right now.`, null];
-    if (S.working) {
-      const ag = p.team?.agents || [], planning = ag.some(x => x.kind === 'lead' && x.state === 'working'), checking = ag.some(x => x.kind === 'auditor' && x.state === 'auditing');
-      const t = planning && checking ? 'The lead is planning and the auditor is checking the work.' : planning ? 'The lead is planning.' : checking ? 'The auditor is checking the work.' : 'The team is at work.';
-      const rest = [paced, queued && `${queued} queued`].filter(Boolean).join(', ');
-      return [t, `${rest ? `${cap1(rest)}. ` : ''}Nothing needs you right now.`, null];
-    }
-    if (S.paced) return ['The team is waiting for your plan window.', `${S.paced === 1 ? 'Its task carries' : `${S.paced} tasks carry`} on by ${S.paced === 1 ? 'itself' : 'themselves'} when the window has room. Nothing needs you right now.`, null];
-    if (queued) return ['Work is queued.', `${queued} task${queued === 1 ? '' : 's'} start${queued === 1 ? 's' : ''} as soon as a teammate is free.`, null];
-    if (S.tasks?.paused) return ['Work is paused.', `${S.tasks.paused === 1 ? 'One task is' : `${S.tasks.paused} tasks are`} paused. The lead decides what happens next.`, null];
-    if (p.tasks.length) return ['All current work is finished.', 'Tell the lead what’s next, right here.', null];
-    return ['The lead is planning the build.', 'Task plans come to your Inbox for your OK.', null];
+  const TABS = ['overview', 'map', 'tasks', 'outcomes', 'docs', 'settings', 'activity'];
+  const href = Rows.to, { dot, win, fold, openRow, row, many, inbox } = Rows;
+  // The addresses things had before the six tabs (C-23). They are in old Inbox items, chats and the owner's history.
+  const OLD = { messages: '/docs/questions', audits: '/outcomes/audits', criteria: '/outcomes' };
+  function newAddress(hash) {
+    const [at, query] = hash.split('?'), [, kind, a, tab, sub] = at.split('/'), q = new URLSearchParams(query || ''), of = q.get('p');
+    if (kind === 'p' && OLD[tab]) return `#/p/${a}${OLD[tab]}`;
+    if (kind === 'p' && tab === 'docs' && sub === 'messages') return `#/p/${a}/docs/team`;
+    if ((kind === 'activity' || kind === 'settings') && of) return `#/p/${encodeURIComponent(of)}/${kind}${kind === 'activity' && q.get('only') === 'problems' ? '?only=problems' : ''}`;
+    return null;
   }
 
-  const phaseTrack = (p, S) => {
-    const i = PHASES.indexOf(p.phase), o = S.outcomes || { met: 0, of: 0 };
-    return `<ol class="p-phases" aria-label="Phase: ${cap1(p.phase)}${o.of ? `, ${o.met} of ${o.of} outcomes met` : ''}">${PHASES.map((n, j) => `<li class="${j < i ? 'past' : j === i ? 'now' : ''}"${j === i ? ' aria-current="step"' : ''}>
-      <span class="bar">${j === i && o.of ? `<span class="pips">${Array.from({ length: o.of }, (_, m) => `<i${m < o.met ? ' class="met"' : ''}></i>`).join('')}</span>` : ''}</span><span class="n">${cap1(n)}</span></li>`).join('')}</ol>`;
-  };
-  const figs = S => `<p class="p-figs num">
-      <span><b>${S.working}</b> working</span>
-      ${S.paced ? `<span><b>${S.paced}</b> waiting for your plan window</span>` : ''}
-      ${S.needsNow ? `<span class="is-needs"><b>${S.needsNow}</b> need${S.needsNow === 1 ? 's' : ''} you now</span>` : ''}
-      <span><b>${S.waiting}</b> waiting on you</span>
-      ${S.outcomes?.of ? `<span><b>${S.outcomes.met}</b> of ${S.outcomes.of} outcomes met</span>` : ''}
-      <span${S.atLimit ? ' class="is-needs"' : ''}><b>${money(S.spentToday)}</b>${moneyWords(S).slice(money(S.spentToday).length)}</span></p>`;
-  const now = (p, S, own) => {
-    const [t, more, act] = nowOf(p, S, own);
-    return `<section class="p-now" aria-labelledby="now-h" data-r="now"><h2 class="section-label" id="now-h">Now</h2>
-      <p class="p-now-t">${esc(t)}</p><p class="lede">${esc(more)}</p>
-      ${act ? `<div class="p-now-act"><a class="btn btn-primary" href="${esc(act[1])}">${esc(act[0])}${I('chevron-right')}</a></div>` : ''}
-      ${phaseTrack(p, S)}${figs(S)}</section>`;
-  };
-
-  // ── Needs you here: the project's Inbox items, each opening the Inbox at that item ──
-  // Two groups under the Inbox's own headings (F-32): each heading's number is the summary's figure for exactly the
-  // rows under it, needsNow for "Needs you now" and the rest of waiting for "When you have a minute".
-  const needRow = q => { const d = Inbox.describe(q), w = q.needs ? 'Needs you now' : 'Waiting';
-    return `<a class="p-row" href="#/inbox/${encodeURIComponent(q.key)}" aria-label="${esc(`${d.title}. ${w}, ${d.kind}${q.at ? `, ${longAgo(q.at)}` : ''}`)}">${dot(q.needs ? 'needs' : '', w)}<span class="t"><b>${esc(d.title)}</b><span class="s">${esc(d.kind)}</span></span><span class="m num">${esc(longAgo(q.at))}</span></a>`; };
+  // ── Overview: what is going on, in a sentence (the same one as on the Projects page), and what waits ──
+  const nowOf = (p, S) => Rows.say(p, S);
+  const phaseTrack = p => { const i = PHASES.indexOf(p.phase); return p.phase === 'build' || i < 0 ? '' : `<ol class="p-phases" aria-label="Phase: ${cap1(p.phase)}">${PHASES.map((n, j) => `<li class="${j < i ? 'past' : j === i ? 'now' : ''}"${j === i ? ' aria-current="step"' : ''}><span class="bar"></span><span class="n">${cap1(n)}</span></li>`).join('')}</ol>`; };
+  const now = (p, S) => { const [t, more] = nowOf(p, S); return `<section class="p-now" aria-labelledby="now-h" data-r="now"><h2 class="p-now-t" id="now-h">${esc(t)}</h2><p class="lede">${esc(more)}</p>${phaseTrack(p)}</section>`; };
+  // The project's Inbox items right under the sentence, each opening the Inbox at that item: what needs the owner now,
+  // then what can wait. Five at most; the Inbox has the rest.
+  const MOST = 5;
+  const needRow = q => { const d = Inbox.describe(q); return Rows.row({ glyph: Rows.dot(q.needs ? 'needs' : ''), title: d.title, href: Rows.inbox(q), sub: esc(d.kind), meta: `<span>${esc(longAgo(q.at))}</span>` }); };
   const needs = (S, own) => {
     if (!own.length) return '<div data-r="needs" hidden></div>';
-    const now = own.filter(q => q.needs), later = own.filter(q => !q.needs), first = now.length ? 'needs-h' : 'later-h';
-    return `<section class="p-sec" aria-labelledby="${first}" data-r="needs">
-      ${now.length ? `<h2 class="p-h" id="needs-h">Needs you now <span class="n is-needs" data-count="needs-now">${S.needsNow}</span></h2>
-      <div class="p-rows">${now.map(needRow).join('')}</div>` : ''}
-      ${later.length ? `<h2 class="p-h${now.length ? ' p-h-next' : ''}" id="later-h">When you have a minute <span class="n" data-count="later">${Math.max(0, S.waiting - S.needsNow)}</span></h2>
-      <div class="p-rows">${later.map(needRow).join('')}</div>` : ''}</section>`;
+    const top = [...own.filter(q => q.needs), ...own.filter(q => !q.needs)].slice(0, MOST), now = top.filter(q => q.needs), later = top.filter(q => !q.needs);
+    return `<section class="p-sec" aria-label="Waiting for you" data-r="needs">
+      ${now.length ? `<ul class="rows">${now.map(needRow).join('')}</ul>` : ''}
+      ${later.length ? `${now.length ? '<h3 class="p-h3">When you have a minute</h3>' : ''}<ul class="rows">${later.map(needRow).join('')}</ul>` : ''}
+      ${own.length > MOST ? `<a class="link p-more" href="#/inbox">All ${own.length} in the Inbox</a>` : ''}</section>`;
   };
-
-  // ── In progress: a card per task, the Office's window as its glyph and the five stages under it ──
-  function taskView(p, t) {
-    const x = p.team.agents.find(a => a.id === t.id) || {};
-    const s = taskStatus(t), review = s === 'review' || x.kind === 'reviewer';
-    const v = { id: t.id, title: titleWords(t.title), k: '', who: cap1(review ? 'reviewer' : t.role || 'builder'), stage: 1, step: '', prog: '', ago: '' };
-    if (s === 'queued') Object.assign(v, { who: 'Next', stage: 0, step: reasonWords(t) || 'Starts when a teammate is free' });
-    else if (s === 'done') Object.assign(v, { k: 'done', stage: 4, step: reasonWords(t) || 'Finished' });
-    else if (s === 'needs-you') v.step = askOf(t.id).step;
-    else if (s === 'stalled') v.step = 'Stalled. The lead decides what happens next';
-    else if (x.state === 'paced') Object.assign(v, { stage: review ? 3 : 1, step: pacedWords(x), paced: true });
-    else if (review) Object.assign(v, { k: x.state === 'reviewing' ? 'active' : '', stage: 3, step: x.quietMin ? `Quiet for ${x.quietMin} min, longer than usual` : x.step || 'The reviewer is checking it' });
-    else if (s === 'running') Object.assign(v, { k: 'active', step: x.quietMin ? `Quiet for ${x.quietMin} min, longer than usual` : x.step || 'Getting started' });
-    else v.step = reasonWords(t) || STATUS_WORD[s] || s;
-    v.ago = v.paced ? '' : x.lastAt ? longAgo(x.lastAt) : s === 'done' ? longAgo(t.updated) : '';
-    // The runner's heartbeat touches a paced task's card every minute: its time is when it last did something.
-    v.at = v.paced && x.lastAt ? x.lastAt : t.updated;
-    v.word = v.k === 'active' ? 'Working' : v.k === 'done' ? 'Done' : s === 'needs-you' ? (askOf(t.id).needs ? 'Needs you' : 'Waiting') : v.paced ? 'Waiting' : v.who === 'Next' ? 'Next' : STATUS_WORD[s] || 'Waiting';
-    if (screenAsk(t.title) && !(s === 'needs-you' && askOf(t.id).needs)) Object.assign(v, { k: '', word: 'Needs you', step: SCREEN_STEP });
-    return v;
-  }
-  const stageTrack = st => `<span class="p-stages" role="img" aria-label="Stage: ${STAGES[st]}">${STAGES.map((n, i) => `<i class="${i < st ? 'past' : i === st ? 'now' : ''}"></i>`).join('')}</span>`;
-  const card = v => `<a class="p-task" href="#/t/${encodeURIComponent(v.id)}" data-id="${esc(v.id)}" data-k="${v.k}" aria-label="${esc(`${v.title}. ${v.word}. ${v.step}. ${[v.who !== 'Next' && `${v.who}, ${STAGES[v.stage]}`, v.prog, v.ago].filter(Boolean).join(', ')}`)}">
-      ${win(v.k)}<span class="p-task-b"><span class="p-task-t">${esc(v.title)}</span><span class="p-task-s">${esc(v.step)}</span>
-      <span class="p-task-m">${stageTrack(v.stage)}<span class="w">${esc(v.who === 'Next' ? 'Next' : `${v.who} · ${STAGES[v.stage]}`)}</span><span class="num">${esc([v.prog, v.ago].filter(Boolean).join(' · '))}</span></span></span></a>`;
-  const work = (p, S) => {
-    const live = p.tasks.filter(t => ['running', 'needs-you', 'review', 'stalled', 'paused'].includes(t.status));
-    const next = p.tasks.filter(t => t.status === 'queued').slice(0, 3);
-    const list = [...live, ...next].map(t => taskView(p, t));
-    // The count is the summary's open tasks (the Tasks tab shows the same); more than three queued are left to that tab.
-    const more = S.tasksOpen > list.length;
-    return `<section class="p-sec" aria-labelledby="work-h" data-r="work"><h2 class="p-h" id="work-h">In progress${S.tasksOpen ? ` <span class="n">${S.tasksOpen}</span>` : ''}</h2>
-      ${list.length ? `<div class="p-tasks">${list.map(card).join('')}</div>${more ? `<a class="link p-more" href="${href(p.alias, 'tasks')}">All ${S.tasksOpen} open tasks</a>` : ''}`
-        : `<p class="p-quiet">${S.lead ? `Nothing is being built ${p.tasks.length ? 'right now. New tasks appear here once the lead plans them.' : 'yet. Tasks appear here once the lead plans them.'}` : 'Nothing running. The lead is off, so nothing new starts.'}</p>`}</section>`;
-  };
-
-  // ── Recent: the newest few events, in words ──
-  // One plain sentence an event, as on Activity (F-6, F-15): the event's own technical words wait under Details.
-  const eventLine = (p, e) => { const s = eventSay({ ...e, task: p.tasks.find(x => x.id === e.id)?.title || null }, p.alias); return `${esc(sayLine(s))}${s.task ? ` · ${esc(s.task)}` : ''}${rawDetails(s)}`; };
-  // Good news is the server's call (eventTone), the same as on Activity.
+  // Every open task the round doesn't show (Rows.otherOpen has the rule).
+  const work = p => { const l = Rows.otherOpen(p); return l ? `<section class="p-sec" aria-label="Other work" data-r="work">${l}</section>` : '<div data-r="work" hidden></div>'; };
+  // One plain sentence an event, as on Activity (F-6, F-15), where its technical words wait under Details.
+  const eventLine = (p, e) => { const s = eventSay({ ...e, task: p.tasks.find(x => x.id === e.id)?.title || null }, p.alias); return `${esc(sayLine(s))}${s.task ? ` · ${esc(s.task)}` : ''}`; };
   const feed = (p, list) => `<ol class="p-feed">${list.map(e => `<li${e.k === 'done' ? ' data-k="done"' : ''}><time class="num" datetime="${esc(e.ts)}">${esc(when(e.ts))}</time><span>${eventLine(p, e)}</span></li>`).join('')}</ol>`;
-  const recent = p => `<section class="p-sec" aria-labelledby="rec-h" data-r="recent"><h2 class="p-h" id="rec-h">Recent</h2>
-      ${p.events.length ? feed(p, p.events.slice(0, 4)) : '<p class="p-quiet">Nothing has happened here yet.</p>'}
-      <a class="link p-more" href="#/activity?p=${encodeURIComponent(p.alias)}">All activity for ${esc(p.alias)}</a></section>`;
-
-  // ── Facts (R14): money, the plan, the team, how it runs ──
-  function facts(p, S, C) {
-    const a = esc(p.alias), plan = C.plan?.fiveHour, week = C.plan?.sevenDay, pw = planWords(C.plan, state.pace), sp = S.split || {};
-    const planMeter = (label, w, foot) => `<div class="meter"><div class="meter-head"><span>${label}</span><b class="num">${w ? `${w.used}%` : '–'} <small>used</small></b></div><div class="meter-track${w && w.used >= 100 ? ' is-full' : ''}" role="img" aria-label="${w ? `${label}: ${w.used}% used${weekPace(w) ? `, even pace ${weekPace(w).at}%` : ''}` : `${label}: not known yet`}"><i style="--value:${w ? Math.min(100, w.used) : 0}%"></i>${w ? paceTick(w) : ''}</div>
-            <span class="meter-foot">${esc(foot)}</span></div>`;
-    const pct = S.dayLimit ? Math.min(100, Math.round(S.spentToday / S.dayLimit * 100)) : 0;
-    const gh = p.autonomy === 'branch' || !p.github ? '' : p.github.problem ? `<span class="is-needs">Not on GitHub</span>: ${esc(p.github.problem)}` : 'On GitHub';
-    const team = Office.desks(p);
-    return `<aside class="p-facts" aria-label="Money and facts" data-r="facts"><details class="p-factsfold" data-key="facts" open>
-      <summary><span>Money and facts</span><span class="num${S.atLimit ? ' is-needs' : ''}">${money(S.spentToday)} of ${money(S.dayLimit)} today</span>${I('chevron-down')}</summary>
-      <div class="p-facts-in">
-        <section class="p-fact" aria-labelledby="f-money"><h3 class="section-label" id="f-money">Spent on ${a}</h3>
-          <div class="meter"><div class="meter-head"><span>Today</span><b class="num">${money(S.spentToday)} <small>of ${money(S.dayLimit)}</small></b></div>
-            <div class="meter-track${S.atLimit ? ' is-full' : ''}" role="img" aria-label="${esc(moneyWords(S))}"><i style="--value:${pct}%"></i></div>
-            <span class="meter-foot${S.atLimit ? ' is-needs' : ''}">${S.atLimit ? 'At its limit: new work waits until midnight' : S.dayLimit && S.spentToday >= 0.8 * S.dayLimit ? 'Most of it used · resets at midnight' : 'Daily limit · resets at midnight'}</span></div>
-          <div class="meter-head p-total"><span>So far</span><b class="num">${money(S.spentTotal)}</b></div>
-          <details class="details p-split" data-key="split"><summary>Where it went${I('chevron-down')}</summary><div class="details-body">
-            <dl class="p-dl num"><dt>Tasks</dt><dd>${money(sp.tasks)}</dd><dt>Lead</dt><dd>${money(sp.lead)}</dd><dt>Audits</dt><dd>${money(sp.audits)}</dd></dl>
-            <span>API-equivalent cost, not a bill.</span></div></details></section>
-        <section class="p-fact" aria-labelledby="f-plan"><h3 class="section-label" id="f-plan">Your Claude plan</h3>
-          ${planMeter('This week', week, pw.week ? `${pw.week.rest} Shared by every project.` : 'Shows after the first run')}</section>
-        <section class="p-fact" aria-labelledby="f-team"><h3 class="section-label" id="f-team">Team</h3>
-          <ul class="p-team">${team.map(d => `<li>${dot(d.k === 'off' ? '' : d.k, d.word)}<b>${esc(d.role)}</b><span class="w${d.k && d.k !== 'off' ? ` is-${d.k}` : ''}">${esc(d.word)}</span></li>`).join('')}</ul>
-          <a class="link p-more" href="#/office">Open the Office</a></section>
-        <section class="p-fact" aria-labelledby="f-how"><h3 class="section-label" id="f-how">How it runs</h3>
-          <dl class="p-dl is-stack"><dt>Shipping</dt><dd>${SHIP[p.autonomy] || esc(p.autonomy)}</dd><dt>Gating</dt><dd>${esc(gating(p))}</dd>
-            <dt>In the Claude app</dt><dd>${S.lead ? `“${a} lead”` : 'Not running: start the lead'}</dd>${gh ? `<dt>GitHub</dt><dd>${gh}</dd>` : ''}</dl>
-          <a class="link p-more" href="#/settings?p=${encodeURIComponent(p.alias)}">Change in Settings</a></section>
-      </div></details></aside>`;
+  const recent = p => `<section class="p-sec" aria-labelledby="rec-h" data-r="recent"><h2 class="p-h" id="rec-h">Lately</h2>
+      ${p.events.length ? feed(p, p.events.slice(0, 3)) : '<p class="p-quiet">Nothing has happened here yet.</p>'}
+      <a class="link p-more" href="${href(p.alias, 'activity')}">Everything that happened</a></section>`;
+  // Beside it: where the work is, and today's money in one line that opens (by itself only once it is at its limit).
+  function facts(p, S) {
+    const over = S.atLimit, pct = S.dayLimit ? Math.min(100, Math.round(S.spentToday / S.dayLimit * 100)) : 0, sp = S.split || {};
+    return `<div class="side" data-r="facts">${Rows.mini(p)}<section class="o-money" aria-label="Money">${fold('money', `<span class="num${over ? ' is-needs' : ''}">${money(S.spentToday)} of ${money(S.dayLimit)}</span> spent today${over ? ', at its limit' : pct >= 80 ? ', most of it used' : ''}`, `
+      <div class="meter"><div class="meter-track${over ? ' is-full' : ''}" role="img" aria-label="${pct}% of today’s limit"><i style="--value:${pct}%"></i></div><span class="meter-foot">${over ? 'New work waits until midnight, or until you raise the limit.' : 'The limit starts again at midnight.'}</span></div>
+      <dl class="p-dl num"><dt>So far, all of it</dt><dd>${money(S.spentTotal)}</dd><dt>Tasks</dt><dd>${money(sp.tasks)}</dd><dt>The lead</dt><dd>${money(sp.lead)}</dd><dt>Audits</dt><dd>${money(sp.audits)}</dd></dl>
+      <p>What it would cost through the API. It is not a bill.</p><a class="link" href="${href(p.alias, 'settings', 'day')}">Change the limit</a>`, !!over)}</section></div>`;
   }
 
-  // ── Tasks: grouped by status in today's order; an empty group is left out and the line under the heading says so ──
-  // A task held for the plan window has its own group (the summary counts it as paced), so Working counts only work.
-  const groupOf = (p, t) => p.team.agents.some(x => x.id === t.id && x.state === 'paced') ? 'paced' : taskStatus(t);
-  const GROUP = [['needs-you', 'Asked a question', ''], ['running', 'Working', 'active'], ['paced', 'Waiting for your plan window', ''], ['review', 'In review', 'active'], ['queued', 'Queued', ''], ['planned', 'Waiting for your OK', ''], ['requested', 'Requests', ''], ['stalled', 'Stalled', ''], ['paused', 'Paused', ''], ['done', 'Done', 'done'], ['failed', 'Failed', ''], ['cancelled', 'Cancelled', '']];
+  // ── Tasks: stuck, now, next, finished; what was cancelled or failed is folded away ──
+  const FIRST = 5, MORE = 20, FOUND = 30;
+  let find = '', older = FIRST;
+  const findBox = (words, id = 'p-find') => `<label class="find"><span class="sr-only">${words}</span>${I('search')}<input class="input" id="${id}" type="search" placeholder="${words}" value="${esc(find)}" autocomplete="off"></label>`;
+  function tasksFound(p) {
+    const q = find.trim().toLowerCase(), hit = t => !q || `${titleWords(t.title)} ${t.id} ${t.place?.[1] || ''} ${Rows.roleOf(t.role)}`.toLowerCase().includes(q);
+    const l = p.tasks.filter(hit).map(t => [Rows.stateOf(p, t), t]), of = (...s) => l.filter(x => s.includes(x[0])).map(x => x[1]);
+    const sec = (h, list, most = list.length, extra = '') => (list.length ? `<section class="p-sec"><h2 class="p-h">${h} <span class="n">${list.length}</span></h2><ul class="rows">${list.slice(0, most).map(t => Rows.taskRow(p, t)).join('')}</ul>${extra}</section>` : '');
+    const stuck = of('stalled', 'asked', 'screen', 'asked-later', 'asked-lead'), at = of('running', 'review', 'quiet', 'to-check', 'paced'), done = of('done'), gone = of('failed', 'cancelled');
+    // Everything open that isn't stuck or at work is next, so a state nobody has thought of yet still has its place.
+    const next = l.map(x => x[1]).filter(t => !Rows.isOver(t) && !stuck.includes(t) && !at.includes(t));
+    const most = q ? FOUND : older, more = done.length - most;
+    return `${sec('Stuck', Rows.byRank(p, stuck))}${sec('Now', Rows.byRank(p, at))}${sec('Next', next)}
+      ${sec('Finished', done, most, more > 0 ? `<button class="btn btn-secondary p-older" type="button" data-pa="older">Show ${Math.min(MORE, more)} older</button>` : '')}
+      ${gone.length ? fold('gone', `${gone.length} cancelled or failed`, `<ul class="rows">${gone.map(t => Rows.taskRow(p, t)).join('')}</ul>`, !!q) : ''}${l.length ? '' : `<p class="p-empty"><b>No task matches “${esc(find.trim())}”</b><span>Try a word from its name, or a place on the map.</span></p>`}`;
+  }
   function tasksTab(p, S) {
-    if (!p.tasks.length) return empty('Tasks', 'No tasks yet', 'The lead plans tasks after you approve the spec. They appear here, grouped by status.');
-    const by = S.tasks || {};
-    const groups = GROUP.filter(([s]) => by[s]).map(([s, label, k]) => {
-      const rows = p.tasks.filter(t => groupOf(p, t) === s).map(t => {
-        const v = taskView(p, t);
-        // A paced task stays in its status group (the summary counts it there) but reads as waiting: no ETA, not lit.
-        const sub = v.paced ? `${v.who} · ${v.step}${v.prog ? ` · ${v.prog}` : ''}` : s === 'running' ? `${v.who} · ${STAGES[v.stage]}${v.prog ? ` · ${v.prog}` : ''}` : `${cap1(t.role || 'builder')}${reasonWords(t) ? ` · ${reasonWords(t)}` : ''}`;
-        const eta = s === 'running' && t.eta && !v.paced ? `about ${t.eta.low}–${t.eta.high} min left` : '';
-        // a question is red only when it's in the Inbox's "Needs you now" (F-14)
-        const asked = s === 'needs-you', rowWord = v.paced || asked ? v.word : label, rowK = v.paced ? '' : asked ? (v.word === 'Needs you' ? 'needs' : '') : k;
-        return `<a class="p-row p-trow" href="#/t/${encodeURIComponent(t.id)}" aria-label="${esc(`${v.title}. ${rowWord}. ${sub}${eta ? `, ${eta}` : ''}, ${longAgo(v.at)}`)}">${dot(rowK, rowWord)}<span class="t"><b>${esc(v.title)}</b><span class="s">${esc(sub)}${eta ? ` · <span class="p-eta">${eta}</span>` : ''}</span></span><span class="m num">${esc(when(v.at))}</span></a>`;
-      }).join('');
-      return `<section class="p-sec"><h3 class="p-h3">${label} <span class="n">${by[s]}</span></h3><div class="p-rows">${rows}</div></section>`;
-    }).join('');
-    return `<section class="p-sec"><h2 class="p-h">Tasks <span class="n">${S.tasksOpen} open of ${p.tasks.length}</span></h2>
-      <p class="p-quiet">Grouped by status; empty groups are hidden.</p></section>${groups}`;
+    if (!p.tasks.length) return empty('No tasks yet', 'The lead plans them once you have approved the spec. Each one shows here with its state and its place on the map.');
+    const open = p.tasks.filter(t => !Rows.isOver(t)).length, done = p.tasks.filter(t => Rows.stateOf(p, t) === 'done').length;
+    return `<div class="pp pp-one"><div class="p-bar"><h2 class="p-say">${open ? `${many(open, 'task')} open, ${done} finished.` : 'No task is open.'}</h2>${findBox('Find a task')}</div><div class="pp" id="p-found" data-found="tasks">${tasksFound(p)}</div></div>`;
   }
 
-  // ── Outcomes (UX-14 A): the owner's outcomes with a ring each; the team's checks folded under them ──
+  // ── Outcomes: the owner's, unmet first, each opening in place; the team's checks folded under them ──
+  const okMark = k => `<span class="p-ok" data-k="${k}" aria-hidden="true">${k === 'met' ? I('check') : ''}</span>`;
   function outcomesTab(p, S) {
-    const live = p.criteria.filter(c => !['draft', 'retired', 'rejected'].includes(c.status));
-    const mine = live.filter(c => (c.level || (c.kind === 'owner' ? 'owner' : 'team')) === 'owner');
-    const checks = live.filter(c => !mine.includes(c));
-    // Drafts waiting for the owner's OK were dropped here, so the tab said "No outcomes yet" while one waited (F-36).
-    // They're listed first, plainly labelled, each opening its Inbox item (a single draft, or the batch it's in).
-    const inboxOf = c => (state?.queue || []).find(q => q.project === p.alias && !Inbox.isHidden(q.key)
-      && ((q.kind === 'criterion' && q.id === c.id) || (q.kind === 'criteria' && String(q.id).split(',').includes(c.id))));
-    const drafts = p.criteria.filter(c => c.status === 'draft' && inboxOf(c));
-    const draftList = !drafts.length ? '' : `<h3 class="p-h3">Waiting for your approval <span class="n">${drafts.length}</span></h3>
-      <ul class="p-outs">${drafts.map(c => `<li data-met="false"><span class="p-ok" role="img" aria-label="Draft"></span><span class="t"><b>${esc(c.statement)}</b><span class="s">Drafted by the lead, not yet yours · <a class="link p-out-go" href="#/inbox/${encodeURIComponent(inboxOf(c).key)}">Approve it in the Inbox</a></span></span></li>`).join('')}</ul>`;
-    if (!mine.length && !checks.length && !drafts.length) return empty('Outcomes', 'No outcomes yet', 'The lead drafts them with the spec. You approve each one in the Inbox.');
-    const met = c => c.status === 'pass' || c.status === 'accepted';
-    const last = c => (c.history || []).at(-1) || {};
-    const building = c => p.tasks.find(t => ['running', 'review', 'needs-you', 'queued'].includes(t.status) && String(t.criteria || '').toUpperCase().split(/[\s,;]+/).includes(c.id));
-    const words = c => {
-      if (met(c)) return `Met ${when(last(c).at)}${c.status === 'accepted' ? ' · you accepted it' : ' · its check passed'}`;
-      if (c.status === 'awaiting-owner') return 'Waiting for your judgement in the Inbox';
-      const t = building(c);
-      if (t) return `${t.status === 'queued' ? 'Next' : 'Being built'}: ${titleWords(t.title)}`;
-      return c.status === 'fail' ? 'Not yet: its check is failing' : 'Not started';
+    const live = p.criteria.filter(c => !['draft', 'retired', 'rejected'].includes(c.status)), isMine = c => (c.level || (c.kind === 'owner' ? 'owner' : 'team')) === 'owner';
+    const mine = live.filter(isMine), checks = live.filter(c => !isMine(c)), own = Rows.own(p);
+    // A draft waiting for the owner's OK stands first, opening its Inbox item (a single draft, or the batch it's in; F-36).
+    const drafts = p.criteria.filter(c => c.status === 'draft').map(c => [c, own.find(q => ['criterion', 'criteria'].includes(q.kind) && Rows.ids(q.id).includes(String(c.id).toUpperCase()))]).filter(x => x[1]);
+    if (!live.length && !drafts.length) return empty('No outcomes yet', 'They say what must be true when the project is finished. The lead drafts them with the spec, and you approve each one in the Inbox.');
+    const met = c => c.status === 'pass' || c.status === 'accepted', last = c => (c.history || []).at(-1);
+    const taskOf = c => Rows.byRank(p, p.tasks.filter(t => !Rows.isOver(t) && Rows.ids(t.criteria).includes(String(c.id).toUpperCase())))[0];
+    // Where it stands, in a word, and what is behind it. "Not started" only when nothing has been tried.
+    const stands = c => {
+      const t = taskOf(c), at = last(c) ? ` ${when(last(c).at)}` : '';
+      if (met(c)) return ['met', 'is-done', 'Met', c.status === 'accepted' ? `You accepted it${at}` : `Its check passed${at}`];
+      if (c.status === 'awaiting-owner') return ['', own.some(q => q.kind === 'owner-criterion' && q.id === c.id && q.needs) ? 'is-needs' : '', 'Built, and waiting for you', 'Try it, and say whether it holds'];
+      if (t) { const [k, w] = Rows.taskWords(p, t); return [k === 'stuck' ? 'bad' : '', Rows.INK[k] || '', { running: 'Being built', queued: 'Next' }[Rows.stateOf(p, t)] || w, titleWords(t.title)]; }
+      return c.status === 'fail' ? ['', '', 'Not yet', 'Its check is failing, and no task is on it'] : ['', '', 'Not started', ''];
     };
-    const ring = (c, yes, no) => met(c) ? `<span class="p-ok" role="img" aria-label="${yes}">${I('check')}</span>` : `<span class="p-ok" role="img" aria-label="${no}"></span>`;
-    const row = (c, yes, no) => `<li data-met="${met(c)}">${ring(c, yes, no)}<span class="t"><b>${esc(c.statement)}</b><span class="s">${esc(c.id)} · ${esc(words(c))}</span></span></li>`;
-    const order = list => [...list.filter(c => c.status === 'fail'), ...list.filter(c => !met(c) && c.status !== 'fail'), ...list.filter(met)];
-    return `<section class="p-sec"><h2 class="p-h">Outcomes <span class="n">${S.outcomes.met} of ${S.outcomes.of} met</span></h2>
-      <p class="p-quiet">What the project must do to be finished, in the charter’s words.</p>
-      ${draftList}
-      ${mine.length ? `${drafts.length ? `<h3 class="p-h3">Your outcomes <span class="n">${mine.length}</span></h3>` : ''}<ul class="p-outs">${mine.map(c => row(c, 'Met', 'Not met yet')).join('')}</ul>` : drafts.length ? '' : '<p class="p-quiet">No outcomes of yours yet. The lead drafts them with the spec.</p>'}
-      ${checks.length ? `<details class="details p-doc" data-key="checks"><summary><span class="t"><b>Team checks</b><span class="s num">${S.checks.passing} of ${S.checks.of} passing · the tests behind the outcomes</span></span>${I('chevron-down')}</summary><div class="details-body">
-        <ul class="p-outs">${order(checks).map(c => row(c, 'Passing', 'Not passing')).join('')}</ul></div></details>` : ''}</section>`;
-  }
-
-  // ── Audits: the running audit, when the next one starts, the findings by who has them, past audits ──
-  // ── Messages: everything between the owner and the lead (lib/asks.mjs), newest first. Writing to it is the talk's (talk.js) ──
-  const ASK_STATE = { open: 'Waiting for you', unread: 'New', answered: 'Answered', seen: 'Read', withdrawn: 'Withdrawn by the lead', 'for-lead': 'Waiting for the lead', replied: 'The lead replied' };
-  function messagesTab(p) {
-    const a = esc(p.alias), list = p.asks || [];
-    const verdictWord = { approve: 'Approved', decline: 'Not yet', seen: 'Read' };
-    const line = t => `<div class="m-line is-${t.from === 'owner' ? 'you' : 'lead'}"><span class="p-lbl">${t.from === 'owner' ? 'You' : t.from === 'atelier' ? 'Atelier' : 'The lead'}${t.verdict && verdictWord[t.verdict] ? ` · ${verdictWord[t.verdict]}` : ''} · ${esc(when(t.at))}</span>${t.text ? md(t.text) : ''}</div>`;
-    const fold = m => {
-      const waiting = m.status === 'open' || m.status === 'unread';
-      return `<details class="details p-doc m-thread" data-key="m-${esc(m.id)}"${waiting || m.status === 'for-lead' ? ' open' : ''}><summary><span class="t"><b>${esc(m.title)}</b><span class="s${waiting ? ' is-needs' : ''}">${esc([m.from === 'owner' ? 'You wrote' : ASK_KIND[m.kind] || 'Message', ASK_STATE[m.status] || m.status, when(m.at)].join(' · '))}</span></span>${I('chevron-down')}</summary>
-      <div class="details-body">
-        ${m.from === 'owner' ? line({ from: 'owner', at: m.at, text: m.body }) : `${m.body ? md(m.body) : ''}${askMedia(m, { hero: false })}${m.options?.length ? `<p class="p-quiet">Options: ${m.options.map(esc).join(' · ')}${m.recommend ? ` (the lead suggested ${esc(m.recommend)})` : ''}</p>` : ''}${askRun(m)}`}
-        ${(m.thread || []).map(line).join('')}
-        ${waiting ? `<p class="p-quiet"><a class="link" href="#/inbox/${encodeURIComponent(`ask:${p.alias}:${m.id}`)}">Answer it in the Inbox</a></p>` : m.status === 'withdrawn' ? '' : `<p>${talkAbout(p.alias, 'ask', m.id, m.title)}</p>`}
-      </div></details>`;
+    const sub = ([, ink, w, more]) => (more ? `<b class="${ink}">${esc(w)}</b> · ${esc(more)}` : esc(w));
+    const outcome = c => {
+      const t = taskOf(c), s = stands(c), [, w, step] = t ? Rows.taskWords(p, t) : [], judge = own.find(q => q.kind === 'owner-criterion' && q.id === c.id);
+      const more = met(c) ? '<p>If it stops being true, the team is told and it shows here as not met.</p>'
+        : c.status === 'awaiting-owner' ? `<a class="btn btn-primary" href="${judge ? Rows.inbox(judge) : '#/inbox'}">Judge it in the Inbox</a>`
+        : t ? `<p>${esc(w)} · ${esc(Rows.stop(step))} <a class="link" href="${Rows.link(t)}">Open the task</a>${t.place ? ` · <a class="link" href="${esc(Rows.to(p.alias, 'map', t.place[0]))}">${esc(t.place[1])} on the map</a>` : ''}</p>`
+        : c.status === 'fail' ? `<p>Its check last failed${last(c) ? ` ${esc(when(last(c).at))}` : ''}. The lead plans the work that makes it pass.</p>` : '<p>No task is working on it yet. The lead plans one when its turn comes.</p>';
+      const talk = p.closed || typeof Talk === 'undefined' ? '' : `<button class="btn btn-ghost btn-sm" type="button" data-pa="talk" data-kind="outcome" data-name="${esc(c.statement)}">${I('talk')}Talk about this</button>`;
+      return Rows.openRow(`o-${c.id}`, okMark(s[0]), c.statement, sub(s), `${more}<p class="faint">The team calls it ${esc(c.id)}.</p>${talk}`);
     };
-    const compose = `<section class="p-sec"><h2 class="p-h">Messages</h2>
-      <p class="p-quiet">What the lead brought you to decide, answer or see, with your replies. Anything still waiting is also in your Inbox. To ask or tell the ${a} lead something, use Talk.</p></section>`;
-    if (!list.length) return compose + '<p class="p-empty"><b>Nothing yet</b><span>When the lead needs you, or has something to show you, it appears here and in your Inbox.</span></p>';
-    const waiting = list.filter(m => ['open', 'unread', 'for-lead'].includes(m.status)), rest = list.filter(m => !waiting.includes(m));
-    return compose + (waiting.length ? `<section class="p-sec"><h3 class="p-h3">Open <span class="n">${waiting.length}</span></h3><div class="p-docs">${waiting.map(fold).join('')}</div></section>` : '')
-      + (rest.length ? `<section class="p-sec"><h3 class="p-h3">Earlier</h3><div class="p-docs">${rest.map(fold).join('')}</div></section>` : '');
+    const first = c => (met(c) ? 2 : c.status === 'awaiting-owner' ? 0 : 1), order = [...mine].sort((a, b) => first(a) - first(b)), bad = checks.filter(c => !met(c)).sort((a, b) => (b.status === 'fail') - (a.status === 'fail'));
+    const check = c => { const [mark, ink, w, more] = stands(c), fails = c.status === 'fail'; return Rows.row({ glyph: okMark(fails ? 'bad' : mark), title: c.statement, sub: met(c) ? `Passed${last(c) ? ` ${esc(when(last(c).at))}` : ''}` : fails ? `<b class="is-needs">Fails</b>${taskOf(c) ? ` · ${esc(w)}: ${esc(more)}` : ' · No task is on it yet'}` : sub(['', ink, w, more]), meta: `<span>${esc(c.id)}</span>` }); };
+    return `<div class="pp pp-one"><section class="p-sec"><h2 class="p-say">${mine.length ? `${S.outcomes.met} of ${S.outcomes.of} outcomes are met.` : 'No outcomes of yours yet.'}</h2><p class="p-quiet">${mine.length ? 'What must be true when the project is finished, in your charter’s words.' : 'The lead drafts them with the spec, and you approve each one in the Inbox.'}</p></section>
+      ${drafts.length ? `<section class="p-sec"><h2 class="p-h">Waiting for your OK <span class="n">${drafts.length}</span></h2><ul class="rows">${drafts.map(([c, q]) => Rows.row({ glyph: Rows.dot(q.needs ? 'needs' : ''), title: c.statement, href: Rows.inbox(q), sub: 'The lead drafted it · Approve it in the Inbox' })).join('')}</ul></section>` : ''}
+      ${mine.length || checks.length ? `<section class="p-sec">${mine.length ? `<h2 class="p-h">Yours <span class="n">${mine.length}</span></h2><div class="rows">${order.map(outcome).join('')}</div>` : ''}
+      ${checks.length ? Rows.fold('checks', `${bad.length ? `${S.checks.passing} of ${S.checks.of}` : `All ${S.checks.of}`} team checks pass`, `<p>The tests behind your outcomes. The team keeps them; there is nothing for you to do.</p><ul class="rows">${[...bad, ...checks.filter(met)].map(check).join('')}</ul>`) : ''}</section>` : ''}</div>`;
   }
 
-  function auditsTab(p, S) {
-    const a = esc(p.alias);
-    const run = p.team.agents.find(x => x.kind === 'auditor')?.audit;
-    const panel = run ? `<div class="p-audit" role="status" aria-label="Audit running">${win('active')}
-        <span class="t"><b>Audit running · ${run.startedMin ? `${run.startedMin} min` : 'just started'}</b><span class="s">${esc(cap1(run.stage || 'getting ready'))}${run.quietMin ? ` · quiet for ${run.quietMin} min, longer than usual` : ''}</span></span>
-        ${run.checkers ? `<span class="p-stages" role="img" aria-label="${run.finished} of ${run.checkers} checkers done">${Array.from({ length: run.checkers }, (_, i) => `<i class="${i < run.finished ? 'past' : i === run.finished ? 'now' : ''}"></i>`).join('')}</span>` : ''}</div>` : '';
-    const lastLine = `${p.lastAudit ? `Last audit ${when(p.lastAudit.at)}, on what was built by then.` : 'No audit has run yet.'} ${p.auditMode === 'auto' ? 'Audits start on their own once 3 tasks have finished since the last one (or a day after work lands), or when you run one.' : 'Audits run when you or the lead start one: the lead runs one at the end of each milestone.'}`;
-    const by = (...s) => [...p.findings].reverse().filter(f => s.includes(f.status));
-    const fold = f => `<details class="details p-doc p-find" data-key="f-${esc(f.id)}"><summary><span class="t"><b>${esc(f.headline || f.claim)}</b><span class="s">${esc([cap1(SEVERITY[f.severity] || f.severity || ''), f.reversibility === 'hard' ? 'costly to change later' : '', FINDING_STATE[f.status] || f.status].filter(Boolean).join(' · '))}</span></span>${I('chevron-down')}</summary>
-      <div class="details-body">
-        ${f.impact ? `<div><span class="p-lbl">If nobody fixes it</span>${md(f.impact)}</div>` : ''}
-        ${f.ownerNote ? `<div><span class="p-lbl">Your call</span><p>“${esc(f.ownerNote)}”</p></div>` : ''}
-        <details class="details p-tech" data-key="ft-${esc(f.id)}"><summary>${I('chevron-down')}Technical details</summary><div class="details-body">${md(`**What you asked for:** ${f.expected || ''}\n\n**What the auditor found:** ${f.observed || ''}\n\n**Evidence:** ${f.evidence || ''}`)}</div></details>
-        ${f.status === 'open' ? `<div class="p-decide" data-item="finding:${esc(f.id)}"${vAttr(f.version)}><div class="field"><label class="field-label" for="fn-${esc(f.id)}">Note <span class="faint">(optional)</span></label><textarea class="input" id="fn-${esc(f.id)}" rows="2" placeholder="Why, in a few words"></textarea></div>
-          <div class="p-act"><button class="btn btn-primary" type="button" data-pa="finding" data-verdict="confirm" data-id="${esc(f.id)}"${vAttr(f.version)}>Yes, fix it</button><button class="btn btn-secondary" type="button" data-pa="finding" data-verdict="dismiss" data-id="${esc(f.id)}"${vAttr(f.version)}>No, it’s fine</button></div></div>` : ''}
-      </div></details>`;
-    const group = (title, list) => list.length ? `<section class="p-sec"><h3 class="p-h3">${title} <span class="n">${list.length}</span></h3><div class="p-docs">${list.map(fold).join('')}</div></section>` : '';
-    const past = p.events.filter(e => e.type === 'audit');
-    const head = `<section class="p-sec"><h2 class="p-h">Audits</h2>${panel}<p class="p-quiet">${esc(lastLine)}</p>
-      <div class="p-act"><button class="btn btn-secondary" type="button" data-pa="audit"${run ? ' disabled' : ''}>${I('finding')}Run an audit now…</button></div></section>`;
-    if (!p.findings.length && !run && !p.lastAudit) return head + `<p class="p-empty"><b>Nothing from the auditor yet</b><span>Audits start once there is something built to check. What they find that only you can decide comes to your Inbox.</span></p>`;
-    return head + group('Your call', by('open')) + group('Being fixed', by('confirmed', 'sent-to-lead')) + group('Settled', by('fixed', 'dismissed', 'withdrawn'))
-      + (past.length ? `<section class="p-sec"><h3 class="p-h3">Past audits</h3>${feed(p, past.slice(0, 6))}</section>` : '')
-      + '<p class="p-quiet">The auditor is your check on the whole team, the lead included: it judges what’s built against your own words and reports only to you. The reviewer is different: it checks each task before it ships.</p>';
+  // ── What the auditor found, under the outcomes it is about ──
+  const SEVERITY = { high: 'Important', medium: 'Worth fixing', low: 'Minor' };
+  const FINDING_STATE = { 'sent-to-lead': 'Small, so it went straight to the lead', confirmed: 'You asked for a fix. The lead has it', fixed: 'Fixed. The next audit checks it', dismissed: 'You said it’s fine', withdrawn: 'Withdrawn. Nothing was built yet' };
+  function auditsTab(p) {
+    const by = (...s) => [...p.findings].reverse().filter(f => s.includes(f.status)), mine = by('open'), fixing = by('confirmed', 'sent-to-lead'), old = by('fixed', 'dismissed', 'withdrawn');
+    const run = p.team.agents.find(x => x.kind === 'auditor')?.audit, past = p.events.filter(e => e.type === 'audit');
+    const panel = run ? `<div class="p-audit" role="status" aria-label="Audit running">${win(run.quietMin ? 'quiet' : 'active')}
+        <span class="t"><b>Audit running · ${run.startedMin ? `${run.startedMin} min` : 'just started'}</b><span class="s">${run.quietMin ? `Gone quiet: nothing for ${run.quietMin} min, longer than usual` : esc(cap1(run.stage || 'getting ready'))}${run.checkers ? ` · ${run.finished} of ${run.checkers} checks done` : ''}</span></span></div>` : '';
+    const how = f => `${esc(SEVERITY[f.severity] || cap1(f.severity || ''))}${f.reversibility === 'hard' ? ' · Costly to change later' : ''}`, harm = f => (f.impact ? `<div><b>If nobody fixes it</b>${md(f.impact)}</div>` : '');
+    const TECH = [['expected', 'You asked for'], ['observed', 'The auditor found'], ['evidence', 'Where']];
+    const tech = f => (TECH.some(([k]) => f[k]) ? fold(`ft-${f.id}`, 'Technical details', TECH.filter(([k]) => f[k]).map(([k, h]) => `<div><b>${h}</b>${md(f[k])}</div>`).join('')) : '');
+    const open = f => openRow(`f-${f.id}`, dot('needs'), f.headline || f.claim, `<b class="is-needs">Your call</b> · ${how(f)}`, `${harm(f)}${tech(f)}
+        <div class="p-decide" data-item="finding:${esc(f.id)}"${vAttr(f.version)}><div class="field"><label class="field-label" for="fn-${esc(f.id)}">Add a note, if you like</label><textarea class="input" id="fn-${esc(f.id)}" rows="2"></textarea></div>
+          <div class="p-act"><button class="btn btn-primary" type="button" data-pa="finding" data-verdict="confirm" data-id="${esc(f.id)}"${vAttr(f.version)}>Yes, fix it</button><button class="btn btn-secondary" type="button" data-pa="finding" data-verdict="dismiss" data-id="${esc(f.id)}"${vAttr(f.version)}>No, it’s fine</button></div></div>`, true);
+    const rest = (f, k) => openRow(`f-${f.id}`, okMark(k), f.headline || f.claim, `${esc(FINDING_STATE[f.status] || cap1(f.status))} · ${how(f)}`, `${harm(f)}${f.ownerNote ? `<p class="p-said">You said “${esc(f.ownerNote)}”</p>` : ''}${tech(f)}`);
+    return `<div class="pp pp-one"><section class="p-sec p-audits" id="audits" tabindex="-1" aria-labelledby="aud-h"><header><h2 class="p-h" id="aud-h">What the auditor found</h2><button class="btn btn-secondary btn-sm" type="button" data-pa="audit"${run ? ' disabled' : ''}>${I('finding')}Run an audit…</button></header>
+      <p class="p-quiet">${p.lastAudit ? `Last looked ${esc(longAgo(p.lastAudit.at))}, on what was built by then.` : 'It hasn’t looked yet.'}${mine.length ? '' : ' Nothing here is waiting for you.'}</p>${panel}
+      ${mine.length || fixing.length ? `<div class="rows">${mine.map(open).join('')}${fixing.map(f => rest(f, '')).join('')}</div>` : ''}
+      ${old.length ? fold('settled-f', `${old.length} settled`, `<div class="rows">${old.map(f => rest(f, f.status === 'fixed' ? 'met' : '')).join('')}</div>`) : ''}
+      ${past.length ? fold('past', 'Past audits', feed(p, past.slice(0, 6))) : ''}
+      ${fold('how', 'How audits work', `<p>The auditor is your check on the whole team, the lead included. It compares what is built with your own words and reports only to you.</p><p>${p.auditMode === 'auto' ? 'One starts by itself once 3 tasks have finished since the last one, or a day after work goes in.' : 'The lead runs one at the end of each milestone.'} You can run one whenever you like; it costs from today’s limit.</p><p>The reviewer is somebody else: they check each task before it goes in.</p>`)}</section></div>`;
   }
 
-  // ── Docs: one list of folds; #/p/<alias>/docs/<key> opens one. Long documents render only when opened. ──
+  // ── Docs: a list, and the one you are reading. On a narrow page the list first, then the document as a page. ──
+  const bare = s => String(s || '').replace(/^# .*\n+/, '').trim();
+  // The ledger alone can be hundreds of kilobytes: each document is turned into a page once, until it changes.
+  const pages = new Map();
+  const page = (key, src) => { const had = pages.get(key); if (had?.src === src) return had.html; const html = md(src); pages.set(key, { src, html }); return html; };
   const gateLine = (p, ph) => {
-    const g = p.gates?.[ph];
-    if (!g) return 'Not written yet';
-    if (g.status === 'approved') return `Approved by ${/^delegated to the lead/i.test(g.quote || '') ? 'the lead' : 'you'} ${day(g.at)}`;
-    if (g.status === 'requested') return 'Waiting for your OK in the Inbox';
-    if (g.status === 'skipped') return `Skipped ${day(g.at)}`;
-    return cap1(g.status);
+    const g = p.gates?.[ph], r = p.reviews?.[ph];
+    const said = !g ? (r?.doc ? 'Being written' : 'Not written yet') : g.status === 'approved' ? `Approved by ${/^delegated to the lead/i.test(g.quote || '') ? 'the lead' : 'you'} ${day(g.at)}` : g.status === 'requested' ? 'Waits for your OK in the Inbox' : g.status === 'skipped' ? `Skipped ${day(g.at)}` : cap1(g.status);
+    return `${said}${r && (r.doc || r.open) && !r.merged ? ' · not in the project yet' : ''}`;
   };
-  const lazy = new Map(); // fold key → body html, made when the fold opens
-  function docsTab(p, sub) {
-    const a = esc(p.alias);
-    const FILE = { charter: 'CHARTER.md', rulings: 'RULINGS.md', brief: 'BRIEF.md', spec: 'SPEC.md', design: 'DESIGN.md', contracts: 'contracts', plan: 'PLAN.md', ledger: 'LEDGER.md' };
-    const doc = (key, t, s, inner, { red = false, big = false } = {}) => {
-      const about = FILE[key] && !p.closed ? `<div class="d-talk">${talkAbout(p.alias, 'doc', `atelier/${FILE[key]}`)}</div>` : '';
-      const body = typeof inner === 'function' ? () => about + inner() : about + inner;
-      if (big) lazy.set(`doc-${key}`, body);
-      const open = sub === key;
-      return `<details class="details p-doc" data-doc="${key}" data-key="doc-${key}"${open ? ' open' : ''}><summary><span class="t"><b>${t}</b><span class="s${red ? ' is-needs' : ''}">${s}</span></span>${I('chevron-down')}</summary><div class="details-body"${big ? ' data-lazy' : ''}>${big && !open ? '' : typeof body === 'function' ? body() : body}</div></details>`;
-    };
-    const ch = p.charter;
-    // A blank charter with the lead's draft waiting (the Inbox's charter item, F-2): the editor starts from the draft, unsaved.
-    const draft = !ch ? (state?.queue || []).find(q => q.kind === 'charter' && q.project === p.alias && q.draft)?.draft : '';
-    const charter = `<form class="p-charter" data-pa-form="charter-save" data-item="charter"${vAttr(p.versions?.charter)}>
-        <div class="field"><label class="field-label" for="ch-text">The charter, in your words</label>
-          <textarea class="input p-chtext" id="ch-text" rows="9" aria-describedby="ch-h"${draft ? ' data-draft' : ''}>${esc(draft || p.docs.charter)}</textarea>
-          <span class="field-help" id="ch-h">${draft ? 'This is the lead’s draft, not saved yet. Change anything that isn’t in your words, then save it or approve it below.' : 'The team works from this. A change after you approved it asks you to approve again.'}</span></div>
-        <div class="p-act"><button class="btn btn-secondary" type="submit" data-ch-save${draft ? '' : ' disabled'}>${draft ? 'Save the draft' : 'Save changes'}</button></div></form>
-      ${ch && !ch.tampered ? `<div class="p-approved"><span class="p-lbl">You approved it ${day(ch.approvedAt)}</span>${ch.quote ? `<p>“${esc(ch.quote)}”</p>` : ''}</div>` : ''}
-      ${!ch || ch.tampered ? `<form class="p-chapprove" data-pa-form="charter-approve"${vAttr(p.versions?.charter)}>
-        <div class="p-decide" data-item="charter-approve"><div class="field"><label class="field-label" for="ch-q">Approve in your own words</label><textarea class="input" id="ch-q" rows="2" placeholder="Say in a few words what you approve" aria-describedby="ch-qe"></textarea><span class="field-error" id="ch-qe" hidden>${I('alert')}Say in a few words what you approve, so the team knows what you read.</span></div>
-        <div class="p-act"><button class="btn btn-primary" type="submit">Approve the charter</button></div></div></form>` : ''}`;
-    const rulings = `${p.rulings?.length ? `<ol class="p-rulings">${p.rulings.map(r => `<li><b class="num">${esc(r.n)}</b><span class="t"><span>${esc(r.text)}</span>${r.note ? `<span class="s">${esc(r.note)}</span>` : ''}</span></li>`).join('')}</ol>` : '<p class="p-quiet">No rulings yet.</p>'}
-      <form class="p-ruling" data-pa-form="ruling">
-        <div class="field"><label class="field-label" for="r-new">Add a ruling</label><textarea class="input" id="r-new" rows="2" placeholder="For example: no modal dialogs, edit in place" aria-describedby="r-h"></textarea><span class="field-help" id="r-h">Every agent on ${a} follows it from their next step.</span></div>
-        <div class="p-act"><button class="btn btn-secondary" type="submit" data-r-add disabled>Add the ruling</button></div></form>`;
-    const review = ph => () => {
-      const r = p.reviews?.[ph];
-      if (!r || (!r.doc && !r.open)) return `<p class="p-quiet">No ${ph} yet.</p>`;
-      return `<p class="p-meta">${r.merged ? 'Merged into the project' : 'The latest version, not merged yet'}, ${r.files} file${r.files === 1 ? '' : 's'}${r.open ? ` · <a class="link" href="${esc(viewUrl(r))}" target="_blank" rel="noopener">${ph === 'design' ? 'Open the clickable screens' : 'Open it'}${I('external')}</a>` : ''}</p>${md(r.doc || '')}`;
-    };
-    const rv = ph => { const r = p.reviews?.[ph]; return r && (r.doc || r.open) ? `${gateLine(p, ph)} · ${r.merged ? 'merged' : 'not merged yet'} · ${r.files} file${r.files === 1 ? '' : 's'}` : gateLine(p, ph); };
-    const msgs = () => p.messages.length ? `<p class="p-quiet">Specialists message each other directly. Nothing here binds anyone; decisions go through the lead.</p><ol class="p-msgs">${p.messages.map(m => `<li><span class="p-msg-h"><b>${esc(cap1(m.fromRole || m.from))}</b> to <b>${esc(cap1(m.to))}</b> · ${esc(m.type)}<time class="num" datetime="${esc(m.at)}">${esc(when(m.at))}</time></span><span>${esc(m.text)}</span></li>`).join('')}</ol>` : '<p class="p-quiet">No messages yet.</p>';
-    const text = (k, none) => () => p.docs[k]?.trim() ? md(p.docs[k]) : `<p class="p-quiet">${none}</p>`;
-    lazy.clear();
-    return `<section class="p-sec"><h2 class="p-h">Documents</h2><div class="p-docs">
-      ${doc('charter', 'Charter', ch ? ch.tampered ? 'Changed after you approved it · approve it again' : `Approved by you ${day(ch.approvedAt)} · unchanged since` : p.docs.charter?.trim() ? 'Not approved yet' : 'Not written yet', charter, { red: !!ch?.tampered })}
-      ${doc('rulings', `Rulings${p.rulings?.length ? ` <span class="n num">${p.rulings.length}</span>` : ''}`, 'Your decisions the team follows, newest last', rulings)}
-      ${doc('brief', 'Brief', gateLine(p, 'brief'), text('brief', 'No brief yet.'), { big: true })}
-      ${doc('spec', 'Spec', gateLine(p, 'spec'), text('spec', 'No spec yet.'), { big: true })}
-      ${doc('design', 'Design', rv('design'), review('design'), { big: true })}
-      ${doc('contracts', 'Contracts', rv('contracts'), review('contracts'), { big: true })}
-      ${doc('plan', 'Lead’s plan', 'What the lead plans next', text('plan', 'No plan yet.'), { big: true })}
-      ${doc('ledger', 'Lead’s ledger', 'What the lead decided without you', text('ledger', 'Nothing yet.'), { big: true })}
-      ${doc('messages', 'Team messages', p.messages.length ? `${p.messages.length === 100 ? 'The latest 100' : p.messages.length} message${p.messages.length === 1 ? '' : 's'}` : 'None yet', msgs, { big: true })}
-    </div></section>`;
+  // A blank charter with the lead's draft waiting (the Inbox's charter item, F-2): the editor starts from it, unsaved.
+  const draftOf = p => (p.charter ? '' : Rows.own(p).find(q => q.kind === 'charter' && q.draft)?.draft || '');
+  const docList = p => {
+    const c = p.charter, words = bare(p.docs.charter) || bare(draftOf(p)), asks = p.asks || [], n = asks.filter(a => ['open', 'unread'].includes(a.status)).length, m = p.messages.length;
+    return [['Yours', [['charter', 'Charter', c ? (c.tampered ? 'Changed after you approved it' : `Approved by you ${day(c.approvedAt)}`) : words ? 'Waits for you to approve it' : 'Not written yet', c?.tampered || (!c && !!words)], ['rulings', 'Rulings', p.rulings?.length ? `${p.rulings.length} the team follows` : 'None yet'], ['questions', 'Questions and answers', asks.length ? `${asks.length} between you and the lead${n ? ` · ${n} for you` : ''}` : 'None yet']]],
+      ['The plan', [['brief', 'Brief', gateLine(p, 'brief')], ['spec', 'Spec', gateLine(p, 'spec')], ['design', 'Design', gateLine(p, 'design')], ['contracts', 'Contracts', gateLine(p, 'contracts')]]],
+      ['Behind the scenes', [['plan', 'What the lead plans next', ''], ['ledger', 'What the lead decided alone', ''], ['team', 'What the team tells each other', m ? (m === 100 ? 'The latest 100 messages' : many(m, 'message')) : 'Nothing yet']]]];
+  };
+
+  // One thing between the owner and the lead (lib/asks.mjs). Its line says how it stands now; opened, what kind it was
+  // and everything said since. Writing to the lead is Talk's.
+  const ASKED = { approval: 'The lead asked for your OK', question: 'The lead asked', feedback: 'The lead asked what you think', update: 'The lead told you', note: 'You wrote' };
+  const VERDICT = { approve: 'You approved it', decline: 'You said not yet', seen: 'You read it' };
+  const isOpen = m => ['open', 'unread', 'for-lead'].includes(m.status), short = s => { const t = String(s).replace(/\s+/g, ' ').trim(); return t.length > 120 ? `${t.slice(0, 119).trimEnd()}…` : t; };
+  function standsNow(m, mine) {
+    const last = (m.thread || []).filter(t => t.from === 'owner').at(-1), red = mine?.needs ? 'is-needs' : '';
+    if (m.status === 'open') return `<b class="${red}">Waiting for you</b>`;
+    if (m.status === 'unread') return `<b class="${red}">${(m.thread || []).at(-1)?.from === 'lead' ? 'The lead replied. New' : 'New'}</b>`;
+    if (m.status === 'for-lead') return `<b>Waiting for the lead</b>${m.from !== 'owner' && last?.text ? ` · You said “${esc(short(last.text))}”` : ''}`;
+    if (m.status === 'withdrawn') return m.from === 'owner' ? 'You wrote this · Closed by the lead' : 'Withdrawn by the lead';
+    if (m.run?.state === 'failed') return '<b>You approved it</b> · It ran, and it failed';
+    if (m.from === 'owner') return m.status === 'replied' ? 'The lead replied' : m.status === 'seen' ? 'The lead read it' : 'You wrote this';
+    return last?.text ? `You said “${esc(short(last.text))}”${last.verdict === 'decline' ? ' · Not yet' : ''}` : VERDICT[last?.verdict || { seen: 'seen' }[m.status]] || 'Answered';
+  }
+  function askRow(p, m, own) {
+    const mine = own.find(q => q.ask?.id === m.id), waits = m.status === 'open' || m.status === 'unread';
+    const line = t => (t.from === 'owner' ? `<div class="p-said"><b>${VERDICT[t.verdict] || 'You'}, ${esc(when(t.at))}</b>${t.text ? md(t.text) : ''}</div>` : `<div><b>${t.from === 'atelier' ? 'Atelier' : 'The lead'}, ${esc(when(t.at))}</b>${t.text ? md(t.text) : ''}</div>`);
+    return openRow(`m-${m.id}`, waits ? dot(mine?.needs ? 'needs' : '') : '<span></span>', m.title, `${standsNow(m, mine)} · ${esc(when(m.at))}`, `<p>${ASKED[m.from === 'owner' ? 'note' : m.kind] || 'The lead wrote'}, ${esc(when(m.at))}.</p>
+      ${m.from === 'owner' ? `<div class="p-said">${md(m.body || '')}</div>` : `${m.body ? md(m.body) : ''}${askMedia(m, { hero: false })}${m.options?.length ? `<p>Choices: ${m.options.map(esc).join(' or ')}.${m.recommend ? ` The lead suggested ${esc(m.recommend)}.` : ''}</p>` : ''}${askRun(m)}`}
+      ${(m.thread || []).map(line).join('')}
+      ${mine || waits ? `<a class="btn btn-primary" href="${mine ? inbox(mine) : `#/inbox/${encodeURIComponent(`ask:${p.alias}:${m.id}`)}`}">${m.status === 'unread' ? 'Open it in the Inbox' : 'Answer it in the Inbox'}</a>` : m.status === 'withdrawn' || p.closed ? '' : talkAbout(p.alias, 'ask', m.id, m.title)}`);
+  }
+  function questionsFound(p) {
+    const q = find.trim().toLowerCase(), own = Rows.own(p), l = (p.asks || []).filter(m => !q || [m.title, m.body, ...(m.thread || []).map(t => t.text)].join(' ').toLowerCase().includes(q));
+    if (!l.length) return `<p class="p-empty"><b>Nothing matches “${esc(find.trim())}”</b><span>Try a word from the question or from your answer.</span></p>`;
+    return [['Still open', l.filter(isOpen)], ['Earlier', l.filter(m => !isOpen(m))]].map(([h, x]) => (x.length ? `<section class="p-sec"><h3 class="p-h3">${h}</h3><div class="rows">${x.map(m => askRow(p, m, own)).join('')}</div></section>` : '')).join('');
   }
 
-  const empty = (h, t, m) => `<section class="p-sec"><h2 class="p-h">${h}</h2><p class="p-empty"><b>${t}</b><span>${m}</span></p></section>`;
+  // The charter reads first; Edit opens its words in a box under it. The form is around both, so a charter that changes
+  // meanwhile is said where the owner is looking, and what they typed keeps the version it was written over (sayChanged).
+  function charterDoc(p) {
+    const c = p.charter, draft = draftOf(p), words = bare(p.docs.charter) || bare(draft);
+    const approve = (!c && words) || c?.tampered ? `<form class="p-warn" data-pa-form="charter-approve"${vAttr(p.versions?.charter)}>${I('alert')}
+        <div class="p-decide" data-item="charter-approve"><p><b>${c ? 'This changed after you approved it.' : draft ? 'The lead’s draft, waiting for you.' : 'Not approved yet.'}</b> ${c ? 'Read it, and approve it again if the change is yours.' : 'The team starts from this once you approve it. Edit anything that isn’t in your words first.'}</p>
+        <div class="field"><label class="field-label" for="ch-q">Approve it in your own words</label><textarea class="input" id="ch-q" rows="2" aria-describedby="ch-qe"></textarea><span class="field-error" id="ch-qe" hidden>${I('alert')}Say in a few words what you approve, so the team knows what you read.</span></div>
+        <div class="p-act"><button class="btn btn-primary" type="submit">Approve the charter</button>${c ? changedItem(p) : ''}</div></div></form>` : '';
+    return `${approve}<form class="p-charter" data-pa-form="charter-save" data-item="charter"${vAttr(p.versions?.charter)}>
+      ${words ? '' : '<p class="p-quiet">The lead is writing it from your description. It comes to your Inbox, and you can change every word.</p>'}
+      <details class="p-edit" data-key="ch-edit"><summary class="btn btn-secondary btn-sm"><span class="is-shut">${words ? 'Edit' : 'Write it yourself'}</span><span class="is-open">Close the editor</span></summary>
+        <div class="field"><label class="field-label" for="ch-text">The charter, in your words</label>
+          <textarea class="input p-chtext" id="ch-text" rows="18" aria-describedby="ch-h"${draft ? ' data-draft' : ''}>${esc(draft || p.docs.charter)}</textarea>
+          <span class="field-help" id="ch-h">${draft ? 'This is the lead’s draft, not saved yet. Change anything that isn’t in your words.' : 'The team works from this. After a change you approve it again.'}</span></div>
+        <div class="p-act"><button class="btn btn-primary" type="submit" data-ch-save${draft ? '' : ' disabled'}>${draft ? 'Save the draft' : 'Save changes'}</button></div></details>
+      ${words ? `<div class="p-read">${page('charter', words)}</div>` : ''}</form>
+      ${c && !c.tampered && c.quote ? `<p class="p-said">You approved it with “${esc(c.quote)}”</p>` : ''}`;
+  }
+  // What changed in a charter is drawn, both versions, in its Inbox item.
+  const changedItem = p => { const q = Rows.own(p).find(x => x.kind === 'charter-tampered'); return q ? `<a class="btn btn-secondary" href="${inbox(q)}">See what changed</a>` : ''; };
+  const DOC = {
+    charter: charterDoc,
+    rulings: p => `<p class="p-quiet">Every agent follows these from its next step.</p>
+      <form class="p-ruling" data-pa-form="ruling"><div class="field"><label class="field-label" for="r-new">Add a ruling</label><textarea class="input" id="r-new" rows="2" placeholder="For example: no pop-ups, edit in place"></textarea></div>
+        <div class="p-act"><button class="btn btn-secondary" type="submit" data-r-add disabled>Add it</button></div></form>
+      ${p.rulings?.length ? `<ol class="p-rulings">${[...p.rulings].reverse().map(r => { const on = /^\d{4}-\d\d-\d\d/.exec(r.note || '')?.[0], note = String(r.note || '').slice(on ? 10 : 0).replace(/^\s*·\s*/, ''); return `<li><span class="t"><span>${esc(r.text)}</span>${note && note !== 'you' ? `<span class="s">${esc(note)}</span>` : ''}</span><b class="num">${esc(r.n)}${on ? ` · ${day(on)}` : ''}</b></li>`; }).join('')}</ol>` : '<p class="p-empty"><b>No rulings yet</b><span>When you decide how something must always be, it is kept here.</span></p>'}`,
+    questions: p => (p.asks?.length ? `<p class="p-quiet">Everything the lead asked or showed you, with what you said. New ones come to your Inbox.</p>${findBox('Find a question')}<div class="pp" id="p-found" data-found="docs">${questionsFound(p)}</div>` : '<p class="p-empty"><b>Nothing yet</b><span>When the lead asks you something, it comes to your Inbox, and your answer is kept here.</span></p>'),
+    team: p => `<p class="p-quiet">Specialists write to each other directly. Nothing here decides anything; that goes through the lead.</p>${p.messages.length ? `<ol class="p-msgs">${p.messages.map(m => `<li><span class="p-msg-h"><b>${esc(Rows.roleOf(m.fromRole || m.from))}</b> to <b>${esc(Rows.roleOf(m.to))}</b> · ${esc(m.type)}<time class="num" datetime="${esc(m.at)}">${esc(when(m.at))}</time></span><span>${esc(m.text)}</span></li>`).join('')}</ol>` : '<p class="p-quiet">No messages yet.</p>'}`,
+  };
+  const review = (p, ph, open, none) => { const r = p.reviews?.[ph]; return !r || (!r.doc && !r.open) ? `<p class="p-quiet">${none}</p>` : `<p class="p-quiet">${r.merged ? 'In the project' : 'The newest version, not in the project yet'}, ${many(r.files, 'file')}.${r.open ? ` <a class="link" href="${esc(viewUrl(r))}" target="_blank" rel="noopener">${open}${I('external')}</a>` : ''}</p>${page(ph, bare(r.doc))}`; };
+  DOC.design = p => review(p, 'design', 'Open the clickable screens', 'Not drawn yet.');
+  DOC.contracts = p => review(p, 'contracts', 'Open them', 'Not written yet.');
+  for (const [k, none] of [['brief', 'Not written yet.'], ['spec', 'Not written yet.'], ['plan', 'No plan yet.'], ['ledger', 'Nothing yet.']]) DOC[k] = p => (bare(p.docs[k]) ? page(k, bare(p.docs[k])) : `<p class="p-quiet">${none}</p>`);
+  const FILE = { charter: 'CHARTER.md', rulings: 'RULINGS.md', brief: 'BRIEF.md', spec: 'SPEC.md', design: 'DESIGN.md', contracts: 'contracts', plan: 'PLAN.md', ledger: 'LEDGER.md' };
+  function docsTab(p, sub) {
+    const all = docList(p), key = DOC[sub] ? sub : 'charter', [, title, state, red] = all.flatMap(g => g[1]).find(x => x[0] === key);
+    return `<div class="pp docs" data-open="${DOC[sub] ? 1 : 0}"><nav class="d-nav" aria-label="Documents">${all.map(([h, l]) => `<div><h2>${h}</h2>${l.map(([k, t, s, r]) => `<a href="${href(p.alias, 'docs', k)}"${k === key ? ' aria-current="true"' : ''}><b>${t}</b>${s ? `<span class="s${r ? ' is-needs' : ''}">${esc(s)}</span>` : ''}${I('chevron-right')}</a>`).join('')}</div>`).join('')}</nav>
+      <article class="read" data-doc="${key}"><header><a class="back" href="${href(p.alias, 'docs')}">${I('chevron-left')}All documents</a><div><h2 class="p-say" tabindex="-1">${title}</h2>${state && !red ? `<p class="p-quiet">${esc(state)}</p>` : ''}</div>${FILE[key] && !p.closed ? talkAbout(p.alias, 'doc', `atelier/${FILE[key]}`) : ''}</header>${DOC[key](p)}</article></div>`;
+  }
+
+  const empty = (t, m) => `<div class="pp pp-one"><section class="p-empty"><h2 class="p-say">${t}</h2><span>${m}</span></section></div>`;
 
   // ── Head and tabs ──
+  // How fresh the page is, only when it isn't: "Last updated 14:05 · Retrying".
+  const late = () => (failedAt ? liveLine() : '');
+  const headOf = (a, inner, end) => `<header class="hf-head" data-r="head"><a class="back" href="#/projects" aria-label="Projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1>${inner}<span class="end">${late()}${end}</span></header>`;
   const head = (p, S) => {
-    const a = esc(p.alias);
-    const gh = p.github?.problem && p.autonomy !== 'branch' ? `<span class="p-gh" title="${esc(p.github.problem)}">${I('blocked')}Not on GitHub</span>` : '';
-    const lead = S.lead
-      ? `<span class="p-lead">${dot('active', 'Lead on')}<span>Lead on</span></span>
-         <div class="p-menu"><button class="btn btn-secondary" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lead-menu" data-pa="menu">Lead${I('chevron-down')}</button>
-           <div class="p-pop" id="lead-menu" hidden><button type="button" data-pa="restart">${I('refresh')}<span>Restart the lead<small>It picks up where it left off</small></span></button><button type="button" data-pa="stop">${I('x')}<span>Stop the lead…<small>Running tasks finish first</small></span></button></div></div>`
-      : `<span class="p-lead is-off">${dot('', 'Lead off')}<span>Lead off</span></span><button class="btn btn-secondary" type="button" data-pa="start">${I('play')}Start the lead</button>`;
-    return `<header class="hf-head" data-r="head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${a}</h1>${gh}${lead}<span class="end">${liveLine()}${talkBtn(p.alias)}</span></header>`;
+    const a = esc(p.alias), gh = p.github?.problem && p.autonomy !== 'branch' && !p.closed, q = gh && Rows.own(p).find(x => x.kind === 'github');
+    const lead = p.closed ? '<span class="p-lead is-off"><span>Closed</span></span>' : S.lead
+      ? `<div class="p-menu"><button class="btn btn-secondary lead-b p-lead" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lead-menu" data-pa="menu">${dot('active')}Lead on${I('chevron-down')}</button>
+           <div class="p-pop" id="lead-menu" hidden><button type="button" data-pa="restart">${I('refresh')}<span>Restart the lead<small>It picks up where it left off</small></span></button><button type="button" data-pa="stop">${I('x')}<span>Stop the lead…<small>Running tasks finish first</small></span></button><p>In the Claude app it is called “${a} lead”.</p></div></div>`
+      : `<button class="btn btn-primary lead-b" type="button" data-pa="start">${I('play')}Start the lead</button>`;
+    return headOf(p.alias, `${gh ? `<a class="p-gh" href="${q ? inbox(q) : href(p.alias, 'settings', 'github')}" title="${esc(p.github.problem)}">${I('blocked')}<span>Not on GitHub</span></a>` : ''}${lead}`, talkBtn(p.alias));
   };
-  const tabs = (a, tab, S) => `<nav class="tabs p-tabs" aria-label="${esc(a)}" data-r="tabs">${[
-    ['overview', 'Overview'], ['map', 'Map'], ['messages', 'Messages', S?.asksOpen || ''], ['tasks', 'Tasks', S?.tasksOpen || ''], ['outcomes', 'Outcomes', S?.outcomes?.of ? `${S.outcomes.met}/${S.outcomes.of}` : ''], ['audits', 'Audits', S?.findingsOpen || ''], ['docs', 'Docs'], ['activity', 'Activity'], ['settings', 'Settings'],
-  ].map(([k, t, c]) => `<a class="tab" href="${k === 'activity' || k === 'settings' ? `#/${k}?p=${encodeURIComponent(a)}` : href(a, k)}"${tab === k ? ' aria-current="page"' : ''}>${t}${c ? `<span class="count">${c}</span>` : ''}</a>`).join('')}</nav>`;
+  // The red dot: something behind this tab needs the owner now.
+  const needsYou = (a, S) => {
+    const p = seen.get(a), own = (state?.queue || []).filter(q => q.project === a && !Inbox.isHidden(q.key)), has = (...k) => own.some(q => q.needs && k.includes(q.kind));
+    return { overview: S.needsNow > 0, tasks: has('question', 'screen'), outcomes: (p ? p.findings.some(f => f.status === 'open') : S.findingsOpen > 0) || has('owner-criterion', 'criterion', 'criteria'), docs: has('charter', 'charter-tampered', 'ask') };
+  };
+  const tabs = (a, tab, S) => { const red = S ? needsYou(a, S) : {}; return `<nav class="tabs p-tabs" aria-label="${esc(a)}" data-r="tabs">${[
+    ['overview', 'Overview'], ['map', 'Map'], ['tasks', 'Tasks', S?.tasksOpen || ''], ['outcomes', 'Outcomes', S?.outcomes?.of ? `${S.outcomes.met}/${S.outcomes.of}` : ''], ['docs', 'Docs'], ['settings', 'Settings'],
+  ].map(([k, t, c]) => `<a class="tab" href="${href(a, k)}"${tab === k || (k === 'overview' && tab === 'activity') ? ' aria-current="page"' : ''}>${t}${c ? `<span class="count">${c}</span>` : ''}${red[k] ? `${dot('needs')}<span class="sr-only">, needs you</span>` : ''}</a>`).join('')}</nav>`; };
 
   // ── Mounting and patching ──
   const dialogs = a => `<dialog class="p-dialog" id="p-stop" aria-labelledby="pstop-t" aria-describedby="pstop-d"><h2 id="pstop-t">Stop the lead for ${esc(a)}?</h2>
@@ -4220,8 +4303,16 @@ const Project = (() => {
       <p id="paud-d">Independent checkers look over what’s built so far, against your charter, outcomes and spec. It costs from today’s spend. Anything only you can decide comes to your Inbox.</p>
       <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Not now</button><button class="btn btn-primary" type="button" value="go">Run the audit</button></div></dialog>`;
 
-  const patch = (root, regions) => patchRegions(root, regions, parts, (el, old) => { fillLazy(el); sayChanged(el, old); });
-  const fillLazy = root => root.querySelectorAll('details[open] > [data-lazy]').forEach(b => { if (!b.childElementCount) b.innerHTML = lazy.get(b.parentElement.dataset.key)?.() || ''; });
+  // The list under a find box is drawn by itself as the owner types, and when news comes while they are still in the box
+  // (a region being typed in is left alone, so without this it would stand still). Open rows stay open.
+  const FOUND_IN = { tasks: tasksFound, docs: questionsFound };
+  function refill(p) {
+    const box = $('p-found'); if (!box || !p) return;
+    const html = FOUND_IN[box.dataset.found](p), tpl = document.createElement('template'); tpl.innerHTML = html;
+    box.querySelectorAll('details[data-key]').forEach(d => { const n = [...tpl.content.querySelectorAll('details[data-key]')].find(x => x.dataset.key === d.dataset.key); if (n && d.open) n.open = true; });
+    box.replaceChildren(...tpl.content.children);
+  }
+  const patch = (root, regions) => { patchRegions(root, regions, parts, sayChanged); if (document.activeElement?.id === 'p-find') keepPlace(() => refill(seen.get(pa()))); };
 
   function draw(p, tab, sub) {
     const C = counts(), a = p.alias;
@@ -4230,13 +4321,15 @@ const Project = (() => {
     const regions = [['head', head(p, S)], ['tabs', tabs(a, tab, S)]];
     let body;
     if (tab === 'overview') {
-      const r = [['round', roundCard(p)], ['now', now(p, S, own)], ['facts', facts(p, S, C)], ['needs', needs(S, own)], ['work', work(p, S)], ['recent', recent(p)]];
+      const r = [['round', roundCard(p)], ['now', now(p, S, own)], ['facts', facts(p, S)], ['needs', needs(S, own)], ['work', work(p)], ['recent', recent(p)]], of = Object.fromEntries(r);
       regions.push(...r);
-      body = `<div class="p-grid${failedAt ? ' is-stale' : ''}">${r[0][1]}${r[1][1]}${r[2][1]}<div class="p-col">${r[3][1]}${r[4][1]}${r[5][1]}</div></div>`;
+      body = `<div class="pp pp-over${failedAt ? ' is-stale' : ''}"><div class="p-col">${of.now}${of.needs}${of.round}${of.work}${of.recent}</div>${of.facts}</div>`;
     } else if (tab === 'map') {
       body = ''; // MapTab's box goes in here, and no redraw goes near it
+    } else if (tab === 'settings' || tab === 'activity') {
+      body = `<div data-host="${tab}" data-a="${esc(a)}"></div>`; // Settings and Activity draw and patch what is in here themselves
     } else {
-      const html = tab === 'messages' ? messagesTab(p) : tab === 'tasks' ? tasksTab(p, S) : tab === 'outcomes' ? outcomesTab(p, S) : tab === 'audits' ? auditsTab(p, S) : docsTab(p, sub);
+      const html = tab === 'tasks' ? tasksTab(p, S) : tab === 'outcomes' ? `${outcomesTab(p, S)}${auditsTab(p)}` : docsTab(p, sub);
       const one = `<div class="p-col p-list" data-r="list">${html}</div>`;
       regions.push(['list', one]);
       body = one;
@@ -4247,30 +4340,30 @@ const Project = (() => {
     // What to hold on to: only from a tab of this project. Read before the page or the row is replaced.
     // A task page's root is a `.project` too, with no key.
     const mine = !!root?.dataset.key?.startsWith(`${a}/`);
-    // On the phone the tab row scrolls sideways; a new one starts at its left end, with the tab just pressed off screen.
+    // On a very narrow phone the tab row scrolls sideways; a new one starts at its left end, with the tab just pressed off screen.
     const x = mine ? root.querySelector('.p-tabs')?.scrollLeft : 0;
     const keepSide = () => { if (x) view.querySelector(':scope > .project').querySelector('.p-tabs').scrollLeft = x; };
     if (root && root.dataset.key === key) { patch(root, regions); if (tab === 'map') MapTab.show(a); return keepSide(); }
     // The Map tab doesn't scroll: how far the head had gone is kept in --up there (keepTabs).
     const fromMap = mine && root.dataset.key === `${a}/map/`, y0 = !sub && mine ? (fromMap ? parseFloat(view.style.getPropertyValue('--up')) || 0 : scrollY) : 0;
+    // What Settings or Activity had already drawn while this page was still loading stays.
+    const host = body.startsWith('<div data-host') ? view.querySelector(`[data-host="${tab}"][data-a="${CSS.escape(a)}"]`) : null;
     view.innerHTML = `<div class="project" data-key="${esc(key)}">${regions[0][1]}${regions[1][1]}<div class="hf-body${tab === 'map' ? ' p-map' : ''}">${body}</div>${dialogs(a)}</div>`;
+    if (host) view.querySelector(`[data-host="${tab}"]`).replaceWith(host);
     parts = new Map(regions); pageKey = key;
     if (tab === 'map') { keepSide(); view.style.removeProperty('--up'); if (y0) keepTabs(view.querySelector(':scope > .project'), y0); return MapTab.show(a); }
-    const f = view.querySelector('details[data-key="facts"]');
-    if (f && isPhone()) f.open = false;
-    fillLazy(view);
     keepSide();
-    // Lay the new page out first: asked straight after the draw, the browser could still measure the opened document
-    // as closed and stop short, leaving it under the head (seen headless, linking from a scrolled tab).
+    // Documents were folds here once, and test/docs-tab.test.mjs still asks for this line. land() is what opens a
+    // document at its top now; asked of the lead: take this line and that test out together.
     if (sub && tab === 'docs') { void view.offsetHeight; view.querySelector(`details[data-doc="${CSS.escape(sub)}"]`)?.scrollIntoView({ block: 'start' }); }
     if (y0) keepTabs(view.querySelector(':scope > .project'), y0);
     if (y0 && fromMap) scrollTo({ top: y0 });
   }
 
-  // A tab can be far shorter than the one left (Docs is a list of closed folds, hardly taller than the window). The
-  // browser then pulls the scroll back, and the head and tab row jump under the pointer that just pressed Docs (the
-  // owner: "the whole screen moves up"). Give the page just enough height to leave them where they were: up to the
-  // scroll where the tab row reaches the bar it sticks to, or on the phone, where it doesn't stick, the app bar.
+  // A tab can be far shorter than the one left (a new project's Docs is hardly taller than the window). The browser then
+  // pulls the scroll back, and the head and tab row jump under the pointer that just pressed the tab (the owner: "the
+  // whole screen moves up"). Give the page just enough height to leave them where they were: up to the scroll where the
+  // tab row reaches the bar it sticks to.
   // The map fills the room under the tab row, so its page can't scroll: it stands that much higher instead.
   function keepTabs(page, y0) {
     const tabs = page.querySelector('.p-tabs'), css = getComputedStyle(tabs);
@@ -4285,55 +4378,78 @@ const Project = (() => {
     scrollTo({ top: need });
   }
 
-  // Before the first read: Now, facts and two sections as skeletons, counts hidden (States).
-  function loading(a, tab) {
-    const sk = (w, h) => `<span class="skeleton" style="width:${w};height:${h}px"></span>`;
-    // The map needs nothing of this page's own data: it opens at once and stays while the head fills in. The empty
-    // p-lead keeps the lead's line free: on a phone it is a row of its own, and the map must not move when it comes.
-    if (tab === 'map') {
-      $('view').style.removeProperty('--up');
-      $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="p-lead" aria-hidden="true">&nbsp;</span><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}<div class="hf-body p-map"></div></div>`;
-      pageKey = '';
-      return MapTab.show(a);
+  // An address can name a part of a tab: a document, the audits under Outcomes, one setting, a place on the map. Opened
+  // once, when the owner goes there, never on a refresh.
+  const lands = hash => /^#\/p\/[^/]+\/(outcomes\/audits|settings\/\w)/.test(hash);
+  function land(a, tab, sub, y0) {
+    const root = $('view').querySelector(':scope > .project');
+    if (!root || !sub) return;
+    if (tab === 'map') return MapTab.goTo(sub);
+    if (tab === 'outcomes') { const s = $(sub); s?.scrollIntoView({ block: 'start' }); return s?.focus({ preventScroll: true }); }
+    if (tab === 'settings') return Settings.openAt(sub);
+    // The next document starts at its top, with the head and the tabs where they were.
+    if (tab === 'docs' && y0) {
+      const row = root.querySelector('.p-tabs'), at = root.querySelector(':scope > .hf-body').getBoundingClientRect().top + scrollY - row.offsetHeight - (parseFloat(getComputedStyle(row).top) || 0);
+      keepTabs(root, y0);
+      if (scrollY > at) scrollTo({ top: Math.max(0, at) });
     }
-    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}
-      <div class="hf-body"><div class="p-grid" aria-busy="true" aria-label="Loading ${esc(a)}">
-        <section class="p-now">${sk('48px', 12)}${sk('70%', 28)}${sk('90%', 16)}${sk('100%', 28)}</section>
-        <aside class="p-facts"><div class="p-facts-in p-skel">${sk('100%', 120)}${sk('100%', 72)}</div></aside>
-        <div class="p-col">${[3, 2].map(n => `<section class="p-sec">${sk('120px', 16)}${Array.from({ length: n }, () => sk('100%', 44)).join('')}</section>`).join('')}</div></div></div></div>`;
+  }
+
+  // Before the first read: the page's own shape as skeletons, counts hidden (States). The map, Settings and Activity
+  // need nothing of this page's data: they open at once and stay while the head fills in.
+  function loading(a, tab) {
+    const sk = (w, h) => `<span class="skeleton" style="width:${w};height:${h}px"></span>`, alone = ['map', 'settings', 'activity'].includes(tab);
+    const body = tab === 'map' ? '' : alone ? `<div data-host="${tab}" data-a="${esc(a)}"></div>`
+      : `<div class="pp pp-over p-skel" aria-busy="true" aria-label="Loading ${esc(a)}"><div class="p-col"><section class="p-now">${sk('70%', 32)}${sk('50%', 16)}</section>${[3, 4].map(n => `<section class="p-sec">${sk('120px', 16)}${Array.from({ length: n }, () => sk('100%', 44)).join('')}</section>`).join('')}</div>${tab === 'overview' ? `<div class="side">${sk('100%', 220)}</div>` : ''}</div>`;
+    if (tab === 'map') $('view').style.removeProperty('--up');
+    $('view').innerHTML = `<div class="project" data-key="">${headOf(a, '', talkBtn(a))}${tabs(a, tab, null)}<div class="hf-body${tab === 'map' ? ' p-map' : ''}">${body}</div></div>`;
     pageKey = '';
+    if (tab === 'map') MapTab.show(a);
   }
   function error(a, tab) {
-    if (tab === 'map') return; // the map says it itself, and keeps trying
-    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}<div class="hf-body">${loadError(`The ${a} page`)}</div></div>`;
+    if (tab === 'map' || tab === 'settings') return; // the map says it itself, and keeps trying; Settings has what it needs
+    $('view').innerHTML = `<div class="project" data-key="">${headOf(a, '', talkBtn(a))}${tabs(a, tab, null)}<div class="hf-body">${loadError(`The ${a} page`)}</div></div>`;
     pageKey = '';
   }
   // The server doesn't know this project (404): say so with a way back, and don't retry (Settings' unknown project).
   function missing(a) {
     MapTab.leave();
-    $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}</span></header><div class="hf-body"><p class="p-empty"><b>There’s no project called ${esc(a)}.</b><span><a class="link" href="#/projects">All projects</a></span></p></div></div>`;
+    $('view').innerHTML = `<div class="project" data-key="">${headOf(a, '', '')}<div class="hf-body"><p class="p-empty"><b>There’s no project called ${esc(a)}.</b><span><a class="link" href="#/projects">All projects</a></span></p></div></div>`;
     pageKey = `missing:${a}`;
   }
 
+  // What draws itself inside this page's box.
+  const inside = (tab, refreshing, wait) => (tab === 'settings' ? Settings.show() : tab === 'activity' ? Activity.show(refreshing, wait) : null);
+
   async function show(a, tab, sub, refreshing, wait) {
-    if (tab === 'criteria') tab = 'outcomes';
     if (!TABS.includes(tab)) tab = 'overview';
-    const hash = location.hash;
-    const had = seen.get(a);
+    const hash = location.hash, had = seen.get(a), y0 = scrollY;
     if (refreshing && pageKey === `missing:${a}`) return;
-    if (had && !(refreshing && pageKey.startsWith(`${a}/`))) draw(had, tab, sub);
-    else if (!had) loading(a, tab);
+    // A tab or a document pressed with the keyboard is gone with the old page: the focus goes to the one opened.
+    const from = refreshing ? null : document.activeElement?.closest?.('.p-tabs') ? '.p-tabs [aria-current]' : document.activeElement?.closest?.('.d-nav, .read .back') ? (sub ? '.read .p-say' : '.d-nav a') : null;
+    if (!refreshing) { find = ''; older = FIRST; }
+    const fresh = !had || !(refreshing && pageKey.startsWith(`${a}/`));
+    let own = null, landed = refreshing;
+    const arrive = () => { if (landed) return; landed = true; if (from) $('view').querySelector(from)?.focus({ preventScroll: true }); land(a, tab, sub, y0); };
+    if (fresh) {
+      if (had) draw(had, tab, sub); else loading(a, tab);
+      own = inside(tab, false, wait);
+      if (had) arrive();
+    }
     let p;
     try { p = await get(`/api/project/${encodeURIComponent(a)}${wait ? '?wait' : ''}`); } catch (e) {
       if (e.message === 'signed out') throw e;
       if (location.hash === hash && e.message === 'HTTP 404') { seen.delete(a); missing(a); return; }
-      if (location.hash === hash && !had) error(a, tab);
-      return;
+      if (location.hash === hash) { if (had) draw(had, tab, sub); else error(a, tab); } // keep what's shown; the head says it's retrying
+      return own;
     }
     if (location.hash !== hash) return; // the owner has already moved on
     seen.set(a, p);
     draw(p, tab, sub);
+    if (tab === 'settings' || !fresh) own = inside(tab, true, wait);
+    arrive();
     MapTab.warm(); // the map's code is there before its tab is pressed
+    return own;
   }
 
   // ── Acting in place: the lead menu, the confirms, audits, findings, charter and rulings ──
@@ -4366,6 +4482,14 @@ const Project = (() => {
       case 'restart': closeMenu(); mb?.focus(); run(null, { action: 'lead-restart', project: a }, `Restarting the lead for ${a}`); break;
       case 'stop': closeMenu(); confirmIn('p-stop', () => { mb?.focus(); run(mb, { action: 'lead-stop', project: a }, `Stopped the lead for ${a}`, 'Stopping…'); }); break;
       case 'start': run(b, { action: 'lead-start', project: a }, `Starting the lead for ${a} in a terminal on this PC`, 'Starting…'); break;
+      case 'talk': MapTab.tell(a, { id: '', kind: b.dataset.kind, name: b.dataset.name }); break;
+      case 'older': {
+        const had = new Set([...document.querySelectorAll('#p-found a.hit')].map(x => x.getAttribute('href')));
+        older += MORE; refill(seen.get(a));
+        // The keyboard carries on at the first of the ones that came.
+        [...document.querySelectorAll('#p-found > .p-sec a.hit')].find(x => !had.has(x.getAttribute('href')))?.focus({ preventScroll: true });
+        break;
+      }
       case 'audit': confirmIn('p-audit', () => { b.focus(); run(b, { action: 'audit', project: a }, `Started an audit of ${a}`, 'Starting…'); }); break;
       case 'finding': {
         if (justChanged(b)) return;
@@ -4376,9 +4500,11 @@ const Project = (() => {
     }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { const [b, pop] = menu(); if (pop && !pop.hidden) { closeMenu(); b.focus(); } } });
-  document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('.project details[open]')) fillLazy(d.parentElement); }, true);
+  // Opening the charter's editor is asking to write: the cursor goes in it.
+  document.addEventListener('toggle', e => { if (e.target.matches?.('.p-edit[open]') && e.target.contains(document.activeElement)) $('ch-text')?.focus({ preventScroll: true }); }, true);
   document.addEventListener('input', e => {
     const t = e.target;
+    if (t.id === 'p-find') { find = t.value; return refill(seen.get(pa())); }
     if (t.id === 'ch-text') { const s = document.querySelector('[data-ch-save]'); if (s) s.disabled = t.value === t.defaultValue && !t.hasAttribute('data-draft'); }
     if (t.id === 'r-new') { const s = document.querySelector('[data-r-add]'); if (s) s.disabled = !t.value.trim(); }
     if (t.id === 'ch-q' && t.value.trim()) { $('ch-qe').hidden = true; t.removeAttribute('aria-invalid'); }
@@ -4413,9 +4539,8 @@ const Project = (() => {
     const cur = $(ta.id);
     if (r !== null && cur) { if (f.dataset.paForm === 'charter-save') cur.defaultValue = cur.value = ta.value; else cur.value = cur.defaultValue = ''; }
   });
-  addEventListener('resize', () => { if (!isPhone()) document.querySelectorAll('.project details[data-key="facts"]:not(.is-fold)').forEach(d => { d.open = true; }); });
 
-  return { show, nowOf };
+  return { show, nowOf, newAddress, lands };
 })();
 
 // ---------- task page (D6 Task page; UX-4 A, UX-5 A, UX-10 A; R17-R20) ----------
@@ -5017,11 +5142,12 @@ const New = (() => {
 // with the lead menu's 44 px rows (nearest pattern, R-1; DECISIONS).
 const Keys = (() => {
   const PLACES = [['inbox', 'Inbox', 'inbox', 'I'], ['office', 'Office', 'office', 'O'], ['projects', 'Projects', 'projects', 'P'], ['activity', 'Activity', 'activity', 'A'], ['new', 'New project', 'plus', ''], ['settings', 'Settings', 'settings', '']];
-  const TABS = [['overview', 'Overview'], ['map', 'Map', 'pictures ideas montage board'], ['messages', 'Messages', 'lead inbox ask'], ['tasks', 'Tasks'], ['outcomes', 'Outcomes', 'criteria'], ['audits', 'Audits', 'findings'], ['docs', 'Docs', 'documents']];
-  const DOCS = [['charter', 'Charter'], ['rulings', 'Rulings'], ['brief', 'Brief'], ['spec', 'Spec'], ['design', 'Design'], ['contracts', 'Contracts'], ['plan', 'Lead’s plan'], ['ledger', 'Lead’s ledger'], ['messages', 'Team messages']];
+  const TABS = [['overview', 'Overview'], ['map', 'Map', 'pictures ideas montage board'], ['tasks', 'Tasks'], ['outcomes', 'Outcomes', 'criteria'], ['outcomes/audits', 'What the auditor found', 'audits findings'], ['docs', 'Docs', 'documents'], ['docs/questions', 'Questions and answers', 'messages lead inbox ask'], ['settings', 'Settings'], ['activity', 'Everything that happened', 'activity events']];
+  const DOCS = [['charter', 'Charter'], ['rulings', 'Rulings'], ['brief', 'Brief'], ['spec', 'Spec'], ['design', 'Design'], ['contracts', 'Contracts'], ['plan', 'What the lead plans next', 'lead’s plan'], ['ledger', 'What the lead decided alone', 'lead’s ledger'], ['team', 'What the team tells each other', 'team messages']];
   // Settings sections, as Settings draws them (keys are its #ss-<key> ids); the third word is what people may type instead.
   const SETS_ALL = [['plan', 'Claude plan', 'limits pace spread window'], ['look', 'Appearance', 'theme dark light'], ['device', 'This device', 'phone token home screen'], ['projects', 'Each project', ''], ['about', 'About', 'version']];
-  const SETS_ONE = [['lead', 'Lead', 'start stop restart'], ['gates', 'Approvals', 'gates approve'], ['trust', 'Gating', 'trust'], ['money', 'Money', 'budget spend limit'], ['ship', 'Shipping', 'autonomy merge pull requests'], ['report', 'Reporting', 'digest'], ['read', 'What you read', 'summaries plain technical'], ['team', 'Team', 'roster model roles'], ['numbers', 'Numbers', 'metrics']];
+  // One project's settings, by the key of their line (Settings.openAt).
+  const SETS_ONE = [['gates', 'Phases you approve', 'approvals gates'], ['trust', 'How much the lead may do alone', 'gating trust'], ['day', 'Limit for a day', 'money budget spend'], ['task', 'Limit for a task', 'money budget spend'], ['autonomy', 'Finished work', 'shipping merge pull requests'], ['reporting', 'Reports', 'reporting digest'], ['summaryStyle', 'Written in', 'what you read summaries plain technical'], ['model', 'The lead’s model', 'opus sonnet fable'], ['atonce', 'Tasks at once', 'agents parallel'], ['team', 'Who is on the team', 'roster model roles'], ['numbers', 'Numbers and folder', 'metrics'], ['github', 'GitHub', 'push'], ['close', 'Close or reopen', '']];
   const GROUPS = ['Go to', 'Projects', 'Tasks', 'Documents', 'Settings'];
   const LIVE = ['needs-you', 'running', 'review', 'planned'];
   const signedOut = () => document.body.classList.contains('is-login') || document.body.hasAttribute('data-signed-out');
@@ -5036,13 +5162,12 @@ const Keys = (() => {
       out.push({ g: 1, t: a, href: `${h}/overview`, ic: 'projects', sub: `${cap1(p.phase || '')} · Lead ${p.lead?.running ? 'on' : 'off'}`, find: '', top: true });
       if (!p.closed && typeof Talk !== 'undefined') out.push({ g: 1, t: `${a} · Talk with the lead`, href: `${h}/overview`, run: () => Talk.open(a), ic: 'talk', find: 'message chat write' });
       for (const [k, t, w] of TABS.slice(1)) out.push({ g: 1, t: `${a} · ${t}`, href: `${h}/${k}`, ic: 'projects', find: w || '' });
-      out.push({ g: 1, t: `${a} · Activity`, href: `#/activity?p=${encodeURIComponent(a)}`, ic: 'activity', find: 'events' });
       for (const t of p.tasks || []) {
         const s = taskStatus(t);
         out.push({ g: 2, t: titleWords(t.title) || t.id, href: `#/t/${encodeURIComponent(t.id)}`, ic: s === 'needs-you' ? 'question' : s === 'done' ? 'check' : 'plan', sub: `${t.id} · ${a} · ${STATUS_WORD[s] || s}`, id: t.id, find: '', top: LIVE.includes(s) });
       }
-      for (const [k, t] of DOCS) out.push({ g: 3, t, href: `${h}/docs/${k}`, ic: 'log', sub: a, find: 'document' });
-      for (const [k, t, w] of SETS_ONE) out.push({ g: 4, t, href: `#/settings?p=${encodeURIComponent(a)}`, sec: k, ic: 'settings', sub: `${a} settings`, find: w });
+      for (const [k, t, w] of DOCS) out.push({ g: 3, t, href: `${h}/docs/${k}`, ic: 'log', sub: a, find: `document ${w || ''}` });
+      for (const [k, t, w] of SETS_ONE) out.push({ g: 4, t, href: `${h}/settings/${k}`, ic: 'settings', sub: `${a} settings`, find: w });
     }
     for (const [k, t, w] of SETS_ALL) out.push({ g: 4, t, href: '#/settings', sec: k, ic: 'settings', sub: 'Settings for every project', find: w });
     return out;

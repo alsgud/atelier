@@ -47,9 +47,10 @@
 .p-pop button .icon { width: 16px; height: 16px; margin-top: 2px; color: var(--text-2); flex: none; }
 .p-pop small { display: block; color: var(--text-2); font-size: var(--text-xs); line-height: var(--leading-xs); }
 
-/* The page: reading column ≤ 760 + facts 280 */
+/* A task's page: reading column ≤ 760 + facts 280, each part placed by name. The project's own Overview is .pp-over,
+   below: placed by name there, a part nobody named (the round) went to the very bottom. */
 .p-grid { display: grid; grid-template-columns: minmax(0, var(--size-focus-max)) 280px; grid-template-areas: "now facts" "rest facts"; grid-template-rows: auto 1fr; gap: var(--space-10) var(--space-12); align-items: start; }
-.p-now { grid-area: now; }
+.p-grid .p-now { grid-area: now; }
 .p-facts { grid-area: facts; position: sticky; top: calc(var(--size-topbar) + 44px + var(--space-6)); }
 .p-grid > .p-col { grid-area: rest; }
 .p-col { display: grid; gap: var(--space-10); min-width: 0; }
@@ -279,7 +280,7 @@
   :is(.project, .scr) .hf-head .p-menu, .hf-head [data-start] { order: 4; margin-left: auto; }
   :is(.project, .scr) .hf-head .end { order: 5; flex-basis: 100%; margin: 0; }
   .hf-head .btn { height: var(--size-control-lg); }
-  .p-tabs { padding: 0 var(--space-4); position: static; }
+  .p-tabs { padding: 0 var(--space-4); }
   .p-pop { left: auto; right: 0; }
   .p-now-t { font-size: var(--text-xl-phone); line-height: var(--leading-xl-phone); }
   .p-now-act, .p-now-act .btn { width: 100%; }
@@ -328,3 +329,240 @@
 .m-thread .frames { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .m-thread .frame-img { max-height: 200px; overflow: hidden; }
 .m-thread .frame-img img { object-fit: cover; object-position: top; }
+
+/* ══ A project's six tabs (atelier/design/pages, accepted by the owner), over the parts above: the round and the map
+   beside it, one row for everything, folds, the document reader and the settings lines. Every rule is under .project,
+   because the words here (row, open, set, read) are plain ones another page may want.
+   The page is a container, so Talk opening beside it narrows the layout the same way a smaller window does. Not on the
+   Map tab, whose map measures the window itself, and not on a task's page (it has no data-key). ══ */
+.project[data-key]:not(:has(> .p-map)) { container: page / inline-size; -webkit-tap-highlight-color: transparent; } /* the row itself answers a tap */
+.project .pp { display: grid; gap: var(--space-10); min-width: 0; }
+.project .pp-one { max-width: 860px; }
+.project .p-now-t { max-width: 34ch; }
+.project .p-say { margin: 0; font-family: var(--font-display); font-weight: var(--weight-regular); font-size: 24px; line-height: 30px; letter-spacing: var(--tracking-display); text-wrap: balance; max-width: 40ch; }
+.project .p-say:focus { outline: 0; } /* the focus lands here after a document is opened, for whoever reads by ear */
+.project .p-tabs { gap: var(--space-6); }
+.project .p-tabs .dot { width: 6px; height: 6px; }
+.project .p-sec { gap: var(--space-2); }
+.project .p-h { flex-wrap: wrap; }
+.project :is(.p-sec, .fold .in) .p-more { min-height: 36px; }
+.project .p-older { justify-self: start; }
+.project .faint { color: var(--text-3); }
+
+/* The lead: its state and its menu are one control */
+.project .lead-b { gap: var(--space-2); }
+.project .btn-secondary.lead-b { color: var(--text); }
+.project .lead-b .dot { flex: none; }
+.project .p-pop p { margin: 0; padding: var(--space-2) var(--space-2-5); color: var(--text-3); font-size: var(--text-xs); line-height: var(--leading-xs); }
+
+/* ── One row: what waits, a line of the round, a task, an outcome ── */
+.project .rows { list-style: none; margin: 0 calc(-1 * var(--space-3)); padding: 0; display: grid; }
+.project .row { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 var(--space-3); padding: var(--space-3); border-radius: var(--radius-sm); transition: background-color var(--dur-fast); }
+.project .rows > li + li, .project .rows > .open + .open { background: linear-gradient(var(--border), var(--border)) top center / calc(100% - 2 * var(--space-3)) 1px no-repeat; }
+.project .row:has(.hit):hover, .project summary.row:hover { background: var(--surface-hover); }
+.project .row:has(.hit):active, .project summary.row:active, .project .set > summary:active, .project .d-nav a:active { background: var(--surface-selected); }
+.project .row > .g { display: grid; place-items: center; height: 20px; }
+.project .row .g :is(.p-win, .p-ok) { margin: 0; }
+.project .row .t { min-width: 0; display: grid; gap: 1px; }
+.project .row .t b { font-weight: var(--weight-medium); text-wrap: pretty; overflow-wrap: anywhere; }
+/* The whole row opens what its name opens; a place on the map lies on top of that, with a finger's room round it. */
+.project .row .hit::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm); }
+.project .row .hit:focus-visible { outline: 0; }
+.project .row .hit:focus-visible::after { outline: var(--focus-width) solid var(--focus-ring); outline-offset: -2px; }
+.project .row .s { color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); overflow-wrap: anywhere; }
+/* A title the lead wrote as a whole brief, or a long reason, shows a few lines; the task's page has the rest. */
+.project li > .row .t > :is(.hit > b, b) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.project .row .s b { color: var(--text); }
+.project .row .s .is-active { color: var(--active); }
+.project .row .s .is-needs { color: var(--needs); }
+.project .row .s .is-done { color: var(--done); }
+.project .row .m { display: grid; justify-items: end; align-content: start; gap: 1px; color: var(--text-3); font-size: var(--text-xs); line-height: 20px; white-space: nowrap; }
+.project .place { position: relative; z-index: 1; color: var(--text-2); font-size: var(--text-sm); line-height: 20px; border-radius: var(--radius-xs); }
+.project .place::before { content: ""; position: absolute; inset: -12px -8px; }
+.project .place:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+/* The window: red edge stuck, dark with nobody in it, lilac edge gone quiet (the light is out, but it was working) */
+.project .p-win[data-k="stuck"] path:first-child { fill: transparent; stroke: var(--needs); stroke-width: 1.5; }
+.project .p-win[data-k="off"] path:first-child { fill: transparent; }
+.project .p-win[data-k="quiet"] path:first-child { fill: transparent; stroke: var(--active); stroke-width: 1.5; }
+
+/* ── Folds: closed they are one quiet line; an opened row shows the rest of itself in place ── */
+.project .fold { border: 0; min-width: 0; }
+.project .fold > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; list-style: none; cursor: pointer; color: var(--text-2); font-size: var(--text-sm); border-radius: var(--radius-sm); }
+.project .fold > summary::-webkit-details-marker, .project .open > summary::-webkit-details-marker, .project .set > summary::-webkit-details-marker, .project .p-edit > summary::-webkit-details-marker { display: none; }
+.project .fold > summary .icon { width: 14px; height: 14px; flex: none; color: var(--text-3); transition: transform var(--dur-base) var(--ease-out); }
+.project .fold[open] > summary .icon { transform: rotate(90deg); }
+.project .fold > summary:hover { color: var(--text); }
+.project .fold > .in { padding: var(--space-1) 0 var(--space-3) 22px; display: grid; gap: var(--space-3); color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.project .fold > .in > p { margin: 0; max-width: var(--measure); }
+.project .fold > .in > .rows { margin-left: calc(-1 * var(--space-3)); font-size: var(--text-base); }
+.project .fold > .in > .link { justify-self: start; display: inline-flex; align-items: center; min-height: 24px; }
+.project .open { display: grid; }
+.project .open > summary { list-style: none; cursor: pointer; }
+.project .open > summary .chev { width: 16px; height: 16px; margin-top: 2px; color: var(--text-3); transition: transform var(--dur-base) var(--ease-out); }
+.project .open[open] > summary .chev { transform: rotate(180deg); }
+.project .open > summary:focus-visible, .project .set > summary:focus-visible { outline-offset: -2px; }
+.project .open > .in { display: grid; justify-items: start; gap: var(--space-3); padding: 0 var(--space-3) var(--space-5) 44px; max-width: calc(var(--measure) + 44px); color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.project .open > .in > p { margin: 0; }
+.project .open > .in > :is(.p-decide, .p-said, .fold), .project .open > .in .field { width: 100%; }
+.project .open > .in .md { font-size: inherit; line-height: inherit; }
+.project .open > .in .md > :last-child { margin-bottom: 0; }
+.project .p-ok[data-k="met"] { background: var(--done); box-shadow: none; color: var(--surface); }
+.project .p-ok[data-k="bad"] { box-shadow: inset 0 0 0 1.5px var(--needs); }
+.project .p-audits > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.project .p-audits:focus { outline: 0; }
+.project .p-said { margin: 0; padding: var(--space-2) var(--space-3); border-left: 2px solid var(--border-strong); background: var(--surface-sunken); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; color: var(--text); }
+
+/* ── Overview: the round and what waits on the left, where the work is beside it ── */
+.project .side { display: grid; gap: var(--space-10); min-width: 0; align-content: start; }
+.project .mini { display: grid; gap: var(--space-3); min-width: 0; }
+.project .mini > header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.project .mini > header .link { display: inline-flex; align-items: center; min-height: 24px; font-size: var(--text-sm); }
+.project .mini-plan { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); grid-auto-rows: minmax(44px, auto); gap: 5px; }
+.project .mini-plan a { display: flex; min-width: 0; padding: 6px 7px; border-radius: var(--radius-sm); background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-2); font-size: var(--text-xs); line-height: 15px; overflow: hidden; transition: background-color var(--dur-fast); }
+.project .mini-plan a span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.project .mini-plan a:hover { background: var(--surface-hover); color: var(--text); }
+.project .mini-plan a[data-k="active"] { color: var(--text); background: radial-gradient(130% 120% at 12% 116%, color-mix(in srgb, var(--active) 38%, transparent), transparent 74%), var(--surface-sunken); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--active) 62%, transparent); }
+.project .mini-plan a[data-k="stuck"] { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--needs); }
+.project .mini-plan a[data-k="quiet"] { color: var(--text); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--active) 62%, transparent); }
+.project .mini > p { margin: 0; color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.project .mini-line { display: none; }
+.project .o-money .meter-foot { color: var(--text-2); }
+.project .o-money .p-dl { grid-template-columns: minmax(0, 1fr) auto; }
+.project .o-money .is-needs { color: var(--needs); }
+.project .pp-over .p-feed li { grid-template-columns: 64px minmax(0, 1fr); }
+.project .pp-over.is-stale { opacity: 0.85; }
+
+@container page (min-width: 900px) {
+  .project .pp-over { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+  .project .pp-over > .side { position: sticky; top: calc(var(--size-topbar) + 44px + var(--space-8)); }
+}
+@container page (min-width: 1080px) { .project .pp-over { grid-template-columns: minmax(0, 720px) minmax(340px, 400px); justify-content: space-between; } }
+/* One column: both halves give their parts to it, in this order. The round comes right after what waits, always. */
+@container page (max-width: 899px) {
+  .project .pp-over > :is(.p-col, .side) { display: contents; }
+  .project .pp-over [data-r="now"] { order: 1; }
+  .project .pp-over [data-r="needs"] { order: 2; }
+  .project .pp-over [data-r="round"] { order: 3; }
+  .project .pp-over .mini { order: 4; }
+  .project .pp-over [data-r="work"] { order: 5; }
+  .project .pp-over [data-r="recent"] { order: 6; }
+  .project .pp-over .o-money { order: 7; }
+}
+
+/* ── Tasks, and any list with a box to look through it ── */
+.project .p-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); }
+.project .p-top { display: grid; gap: var(--space-1); }
+.project .find { position: relative; flex: 1 1 220px; max-width: 320px; }
+.project .find .icon { position: absolute; left: var(--space-3); top: 50%; width: 16px; height: 16px; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.project .find .input { width: 100%; padding-left: var(--space-8); }
+.project .acts { display: grid; gap: var(--space-8); max-width: 860px; }
+
+/* ── Docs: a list and a reader; on a narrow page the list first, then the document as a page ── */
+.project .p-list { max-width: none; }
+.project .docs { gap: var(--space-8); }
+.project .d-nav { display: grid; gap: var(--space-5); align-content: start; }
+.project .d-nav h2 { margin: 0 0 var(--space-1); padding: 0 var(--space-3); font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-medium); color: var(--text-3); }
+.project .d-nav a { display: grid; gap: 0 var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); }
+.project .d-nav a:hover { background: var(--surface-hover); }
+.project .d-nav a[aria-current] { background: var(--surface-selected); }
+.project .d-nav b { font-weight: var(--weight-medium); }
+.project .d-nav .s { color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.project .d-nav .s.is-needs { color: var(--needs); }
+.project .d-nav .icon { display: none; }
+.project .read { min-width: 0; display: grid; gap: var(--space-5); align-content: start; max-width: 680px; }
+.project .read > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.project .read > header > div { flex: 1 1 240px; }
+.project .read .back, .project .read .field-error[hidden] { display: none; }
+.project .read > .md, .project .p-read .md { font-size: var(--text-md); line-height: var(--leading-md); }
+.project .read textarea { width: 100%; font-size: var(--text-md); line-height: var(--leading-md); }
+.project .read form { display: grid; gap: var(--space-3); }
+.project .read .p-quiet .icon { width: 14px; height: 14px; margin-left: var(--space-1); vertical-align: -2px; }
+.project .p-rulings li { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4); align-items: baseline; padding: var(--space-3) 0; font-size: var(--text-md); line-height: var(--leading-md); }
+.project .p-rulings li b { color: var(--text-3); font-size: var(--text-xs); }
+.project .p-warn { grid-template-columns: 20px minmax(0, 1fr); padding: var(--space-4); border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--needs); }
+.project .p-warn > .icon { width: 20px; height: 20px; color: var(--needs); }
+.project .p-warn p { margin: 0; }
+/* The editor's button opens it; while it is open the text below would say everything twice. */
+.project .p-edit { display: grid; gap: var(--space-3); }
+.project .p-edit > summary { justify-self: start; list-style: none; cursor: pointer; }
+.project .p-edit:not([open]) .is-open, .project .p-edit[open] .is-shut { display: none; }
+.project .p-edit[open] > :not(summary) { margin-top: var(--space-3); }
+.project .p-charter:has(.p-edit[open]) .p-read { display: none; }
+@container page (min-width: 820px) {
+  .project .docs { grid-template-columns: 260px minmax(0, 1fr); gap: var(--space-12); align-items: start; }
+  .project .read > header .p-quiet { display: none; }
+  .project .d-nav { position: sticky; top: calc(var(--size-topbar) + 44px + var(--space-6)); margin-left: calc(-1 * var(--space-3)); }
+}
+@container page (max-width: 819px) {
+  .project .d-nav a { grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 56px; margin: 0 calc(-1 * var(--space-3)); }
+  .project .d-nav h2 { padding: 0; }
+  .project .d-nav .icon { display: block; width: 16px; height: 16px; color: var(--text-3); grid-row: 1 / 3; grid-column: 2; }
+  .project .d-nav a:not(:has(.s)) b { grid-row: 1 / 3; }
+  .project .docs[data-open="0"] .d-nav a[aria-current] { background: none; }
+  .project .docs[data-open="1"] .d-nav, .project .docs[data-open="0"] .read { display: none; }
+  .project .read .back { display: inline-flex; flex-basis: 100%; align-items: center; gap: var(--space-1); min-height: 44px; color: var(--text-2); font-size: var(--text-sm); }
+}
+
+/* ── Settings: every setting is a line that says what it is set to ── */
+.project .sets2 { gap: var(--space-8); max-width: 760px; }
+.project .sets2 h2 { margin: 0 0 var(--space-2); font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--text-2); }
+.project .set { border-top: var(--border-width) solid var(--border); }
+.project .set:last-child { border-bottom: var(--border-width) solid var(--border); }
+.project .set > summary { display: grid; grid-template-columns: 220px minmax(0, 1fr) 16px; gap: var(--space-1) var(--space-4); align-items: center; min-height: 52px; padding: var(--space-2) 0; list-style: none; cursor: pointer; border-radius: var(--radius-sm); }
+.project .set > summary b { font-weight: var(--weight-medium); }
+.project .set > summary .v { color: var(--text-2); overflow-wrap: anywhere; }
+.project .set > summary .v.is-needs { color: var(--needs); }
+.project .set > summary .icon { width: 16px; height: 16px; color: var(--text-3); transition: transform var(--dur-base) var(--ease-out); }
+.project .set[open] > summary .icon { transform: rotate(180deg); }
+.project .set > summary:hover :is(.v, .icon) { color: var(--text); }
+.project .set > .in { padding: var(--space-1) 0 var(--space-6) calc(220px + var(--space-4)); display: grid; gap: var(--space-3); }
+.project .set > .in > p:not(.s-earned) { margin: 0; color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.project .set > .in > .btn { justify-self: start; }
+
+/* Motion: a tab is there at once and only what is under it fades in. A refresh never redraws this box, so it never fades. */
+.project[data-key]:not([data-key=""]) > .hf-body:not(.p-map) { animation: pg-in var(--dur-base) var(--ease-out); }
+@keyframes pg-in { from { opacity: 0; } }
+[data-motion="reduce"] .project[data-key]:not([data-key=""]) > .hf-body:not(.p-map) { animation: none; }
+[data-motion="reduce"] .project :is(.fold, .open, .set) > summary .icon { transition: none; }
+
+/* ── Phone ── */
+@media (max-width: 767px) {
+  /* six tabs, all in sight: the gap gives way, never a tab */
+  .project .p-tabs { gap: 0; justify-content: space-between; padding: 0 var(--space-3); position: sticky; top: var(--size-topbar); }
+  .project .p-tabs .count { display: none; }
+  /* one line: back, the name, what is wrong with GitHub, the lead. Talk is in the bar below */
+  .project[data-key] > .hf-head { flex-wrap: nowrap; }
+  .project[data-key] > .hf-head h1 { flex: 1; flex-basis: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .project[data-key] > .hf-head .back { min-width: 44px; margin-right: calc(-1 * var(--space-6)); }
+  .project[data-key] > .hf-head .back span { display: none; }
+  .project[data-key] > .hf-head :is(.p-menu, .lead-b) { order: 4; margin: 0; }
+  .project[data-key] > .hf-head .p-gh { min-width: 44px; min-height: 44px; justify-content: center; }
+  .project[data-key] > .hf-head .p-gh span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .project[data-key] > .hf-head .end { display: none; }
+  .project[data-key] > .hf-head:has(.end .hf-live) { flex-wrap: wrap; }
+  .project[data-key] > .hf-head:has(.end .hf-live) .end { display: flex; flex-basis: 100%; }
+  .project .p-say { font-size: 21px; line-height: 27px; }
+  .project .pp, .project .side { gap: var(--space-8); }
+  .project .row:has(.place) { grid-template-columns: 20px minmax(0, 1fr); }
+  .project .row:has(.place) .m { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 var(--space-3); justify-content: flex-start; }
+  .project :is(.fold > summary, .p-more, .fold > .in > .link, .p-sec > .btn, .p-audits > header .btn, .open > .in .btn, .set .btn, .read .btn) { min-height: 44px; }
+  /* the map as one line */
+  .project .mini > :is(header, .mini-plan, p) { display: none; }
+  .project .mini-line { display: grid; grid-template-columns: 72px minmax(0, 1fr) 16px; gap: var(--space-4); align-items: center; padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border); }
+  .project .mini-line > .icon { width: 16px; height: 16px; color: var(--text-3); }
+  .project .mini-line b { display: block; font-weight: var(--weight-medium); }
+  .project .mini-line .s { color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+  .project .mini-line em { font-style: normal; color: var(--needs); }
+  .project .mini-line .gl { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 9px; gap: 2px; }
+  .project .mini-line .gl i { border-radius: 2px; background: var(--surface-selected); }
+  .project .mini-line .gl i[data-k="active"] { background: var(--active); }
+  .project .mini-line .gl i[data-k="stuck"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--needs); }
+  .project .mini-line .gl i[data-k="quiet"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--active); }
+  .project .find { max-width: none; flex-basis: 100%; }
+  .project .find .input, .project .set .input { min-height: 44px; font-size: 16px; }
+  .project .set > summary { grid-template-columns: minmax(0, 1fr) 16px; min-height: 60px; }
+  .project .set > summary .v { grid-column: 1; grid-row: 2; font-size: var(--text-sm); line-height: var(--leading-sm); }
+  .project .set > summary .icon { grid-column: 2; grid-row: 1 / 3; }
+  .project .set > .in { padding-left: 0; }
+  .project .act-filters { grid-template-columns: auto minmax(0, 1fr); width: 100%; }
+}
