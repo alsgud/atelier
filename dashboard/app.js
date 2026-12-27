@@ -3989,12 +3989,11 @@ const Project = (() => {
     const x = mine ? root.querySelector('.p-tabs')?.scrollLeft : 0;
     const keepSide = () => { if (x) view.querySelector(':scope > .project').querySelector('.p-tabs').scrollLeft = x; };
     if (root && root.dataset.key === key) { patch(root, regions); if (tab === 'map') MapTab.show(a); return keepSide(); }
-    // The Map tab doesn't scroll: how far the head had gone is kept in --up there (keepUp).
-    const fromMap = mine && !!root.querySelector('.p-map'), y0 = !sub && mine ? (fromMap ? parseFloat(view.style.getPropertyValue('--up')) || 0 : scrollY) : 0;
+    // The Map tab doesn't scroll: how far the head had gone is kept in --up there (keepTabs).
+    const fromMap = mine && root.dataset.key === `${a}/map/`, y0 = !sub && mine ? (fromMap ? parseFloat(view.style.getPropertyValue('--up')) || 0 : scrollY) : 0;
     view.innerHTML = `<div class="project" data-key="${esc(key)}">${regions[0][1]}${regions[1][1]}<div class="hf-body${tab === 'map' ? ' p-map' : ''}">${body}</div>${dialogs(a)}</div>`;
     parts = new Map(regions); pageKey = key;
-    if (tab === 'map') { keepSide(); keepUp(view, y0); return MapTab.show(a); }
-    MapTab.warm();
+    if (tab === 'map') { keepSide(); view.style.removeProperty('--up'); if (y0) keepTabs(view.querySelector(':scope > .project'), y0); return MapTab.show(a); }
     const f = view.querySelector('details[data-key="facts"]');
     if (f && isPhone()) f.open = false;
     fillLazy(view);
@@ -4006,27 +4005,18 @@ const Project = (() => {
     if (y0 && fromMap) scrollTo({ top: y0 });
   }
 
-  // How far a page can go up before its tab row reaches the bar it sticks to, or on the phone the app bar.
-  function tabsReach(page) {
-    const tabs = page.querySelector('.p-tabs'), css = getComputedStyle(tabs);
-    const bar = css.position === 'sticky' ? parseFloat(css.top) : document.querySelector('.hf-top')?.offsetHeight || 0;
-    // The tab row's own place in the page, taken from what follows it: a stuck row reports where it is stuck.
-    return page.querySelector(':scope > .hf-body').getBoundingClientRect().top + scrollY - tabs.offsetHeight - bar;
-  }
-  // The map fills the room under the tab row, so its page can't scroll. Coming from a tab that was scrolled, the head
-  // and the tab row stay where they were all the same: the page stands that much higher, and the map gets the room.
-  function keepUp(view, y0) {
-    view.style.removeProperty('--up');
-    const up = y0 && Math.min(y0, tabsReach(view.querySelector(':scope > .project')));
-    if (up > 0) view.style.setProperty('--up', `${up}px`);
-  }
-
   // A tab can be far shorter than the one left (Docs is a list of closed folds, hardly taller than the window). The
   // browser then pulls the scroll back, and the head and tab row jump under the pointer that just pressed Docs (the
   // owner: "the whole screen moves up"). Give the page just enough height to leave them where they were: up to the
   // scroll where the tab row reaches the bar it sticks to, or on the phone, where it doesn't stick, the app bar.
+  // The map fills the room under the tab row, so its page can't scroll: it stands that much higher instead.
   function keepTabs(page, y0) {
-    const need = Math.min(y0, tabsReach(page)), room = () => document.documentElement.scrollHeight - innerHeight;
+    const tabs = page.querySelector('.p-tabs'), css = getComputedStyle(tabs);
+    const bar = css.position === 'sticky' ? parseFloat(css.top) : document.querySelector('.hf-top')?.offsetHeight || 0;
+    // The tab row's own place in the page, taken from what follows it: a stuck row reports where it is stuck.
+    const at = page.querySelector(':scope > .hf-body').getBoundingClientRect().top + scrollY - tabs.offsetHeight;
+    const need = Math.min(y0, at - bar), room = () => document.documentElement.scrollHeight - innerHeight;
+    if (need > 0 && pageKey.endsWith('/map/')) return $('view').style.setProperty('--up', `${need}px`);
     if (need <= 0 || room() >= need) return;
     // Twice: the first pixels may only fill space the window's height was already giving the page.
     for (let i = 0; i < 2 && room() < need; i++) page.style.minHeight = `${Math.ceil(page.offsetHeight + need - room())}px`;
@@ -4036,10 +4026,11 @@ const Project = (() => {
   // Before the first read: Now, facts and two sections as skeletons, counts hidden (States).
   function loading(a, tab) {
     const sk = (w, h) => `<span class="skeleton" style="width:${w};height:${h}px"></span>`;
-    // The map needs nothing of this page's own data: it opens at once and stays while the head fills in.
+    // The map needs nothing of this page's own data: it opens at once and stays while the head fills in. The empty
+    // p-lead keeps the lead's line free: on a phone it is a row of its own, and the map must not move when it comes.
     if (tab === 'map') {
       $('view').style.removeProperty('--up');
-      $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}<div class="hf-body p-map"></div></div>`;
+      $('view').innerHTML = `<div class="project" data-key=""><header class="hf-head"><a class="back" href="#/projects">${I('chevron-left')}<span>Projects</span></a><h1>${esc(a)}</h1><span class="p-lead" aria-hidden="true">&nbsp;</span><span class="end">${liveLine()}${talkBtn(a)}</span></header>${tabs(a, tab, null)}<div class="hf-body p-map"></div></div>`;
       pageKey = '';
       return MapTab.show(a);
     }
@@ -4080,6 +4071,7 @@ const Project = (() => {
     if (location.hash !== hash) return; // the owner has already moved on
     seen.set(a, p);
     draw(p, tab, sub);
+    MapTab.warm(); // the map's code is there before its tab is pressed
   }
 
   // ── Acting in place: the lead menu, the confirms, audits, findings, charter and rulings ──
@@ -5271,7 +5263,8 @@ document.addEventListener('click', async e => {
 // The owner is typing or reading an open fold: don't redraw under them.
 function busy() {
   const el = document.activeElement;
-  if (el?.closest?.('#tk, .p-map')) return false; // the talk isn't part of the page, and no redraw touches the map: writing there never stops the news
+  if (el?.closest?.('#tk')) return false; // the talk isn't part of the page: writing there never stops the news
+  if (el?.closest?.('.p-map')) return false; // nor does searching the map, which no redraw touches
   return (el && ['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName)) || !!document.querySelector('.legacy details[open]:not([data-auto])');
 }
 
