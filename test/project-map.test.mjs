@@ -13,7 +13,7 @@ process.env.ATELIER_HOME = path.join(tmp, 'home');
 process.env.ATELIER_NO_TICK = '1';
 const HOME = process.env.ATELIER_HOME;
 const map = await import('../lib/project-map.mjs');
-const { readFiles } = map; // moves to lib/git.mjs (TEMPORARY in project-map.mjs)
+const { readFiles } = map; // only this test uses it from outside
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof text === 'string' || Buffer.isBuffer(text) ? text : JSON.stringify(text)); };
