@@ -97,3 +97,6 @@ _2026-12-26 · A-103, owner 27 Dec 2026: Yes, drop the dates_
 
 ## R-32: A mark that waits for the owner (an unread message from a lead, a red item that needs them) keeps glowing or moving gently in its place until they have dealt with it, instead of pulsing once. Anything drawn around a number or icon is exactly centred on it. Red stays for needs-you and wrong; a message is never red; reduced motion shows a steady glow.
 _2026-12-26 · C-57, owner 27 Dec 2026: That circle is not centered on the number... Instead of a one-time thing it should just sit there as something that's visibly moving or glowing in some way to attract attention_
+
+## R-33: A red number that needs the owner has no circle, ring or halo shape around it: the digits themselves glow, gently and visibly moving, until dealt with. The white speech bubble for a lead's message stays exactly as built. Changes R-32 only in how the red number is drawn.
+_2026-12-27 · C-62, owner 27 Dec 2026: i dont like that circle around the number. looks cheap. maybe the text itself can glow instead. but text bubble is good_
