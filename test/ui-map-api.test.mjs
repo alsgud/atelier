@@ -106,6 +106,17 @@ test('while someone has it open, a change to the project reaches the map by itse
   assert.notEqual(later.v, m.v); assert.equal(JSON.stringify(later.places.pc['C-1']), at);
 });
 
+// A task that finishes does several things within seconds. The map file is written a moment before the refresh ends: what
+// changes just then once counted as told already, and the task stayed "working" on the map.
+test('a change that comes while a refresh is under way is told too', async () => {
+  await made(); const file = path.join(HOME, 'projects', 'greengate', 'map', 'map.json'), state = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')).nodes.find(n => n.id === 'mid1')?.state; } catch { return undefined; } };
+  let on = true; const looking = (async () => { while (on) { await S.map(); await sleep(500); } })(); // the open tab
+  try {
+    card('mid1', { status: 'running' }); while (state() !== 'working') await sleep(2);
+    card('mid1', { status: 'done' }); await until(() => state() === 'done', 'the finish to be told', 25_000);
+  } finally { on = false; await looking; fs.rmSync(path.join(HOME, 'board', 'mid1.md')); }
+});
+
 test('the ready names go in once, and never over names that are there', () => {
   const name = a => JSON.parse(fs.readFileSync(path.join(HOME, 'projects', a, 'map', 'names.json'), 'utf8')).subjects[0].name;
   assert.equal(name('voice-assistant'), 'Seeded voice'); assert.equal(name('tuesday-opt-visual'), 'Corrected by hand');
