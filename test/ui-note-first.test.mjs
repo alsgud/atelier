@@ -237,7 +237,12 @@ test('page: plans are named; no note, or nothing to start, asks nothing', async 
 });
 
 // ---------- the round, without dates ----------
-const rounds = vm.runInNewContext(`${[/^const esc = .*$/m, /^const money = .*$/m, /^const roundLines = .*$/m, /^const tokenWords = .*$/m, /^function roundFacts[\s\S]*?^}$/m, /^const LINE_WORD = .*$/m, /^function roundCard[\s\S]*?^}$/m].map(cut).join('\n')}\n({ roundFacts, card: r => roundCard({ checklist: r }) })`);
+// The six-tab project page (atelier/cgwz) draws the round's lines with Rows, where today's page has LINE_WORD.
+const TABS = !APP.includes('const LINE_WORD = ');
+const LINES = TABS ? [/^const taskStatus = .*$/m, /^const Rows = [\s\S]*?^}\)\(\);$/m] : [/^const LINE_WORD = .*$/m];
+// What Rows reads from the rest of the page.
+const ROWS = TABS ? { I: () => '', when: () => '', longAgo: () => '', titleWords: String, cap1: String, reasonWords: () => '', askOf: () => ({}), screenAsk: () => false, NOT_DONE: /cancelled/i, state: { queue: [] }, Inbox: { isHidden: () => false } } : {};
+const rounds = vm.runInNewContext(`${[/^const esc = .*$/m, /^const money = .*$/m, /^const roundLines = .*$/m, /^const tokenWords = .*$/m, /^function roundFacts[\s\S]*?^}$/m, ...LINES, /^function roundCard[\s\S]*?^}$/m].map(cut).join('\n')}\n({ roundFacts, card: r => roundCard({ checklist: r }) })`, ROWS);
 const words = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const items = ['accepted', 'ready', 'sent-back', 'open', 'moved', 'dropped'].map((status, i) => ({ id: `C-${i}`, text: `Line ${i}`, status }));
 const ROUND = { n: 2, goal: 'Order bread', status: 'active', cost: 40, spent: 12.5, items };

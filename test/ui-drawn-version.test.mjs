@@ -526,6 +526,8 @@ test('post() and faceFirst() never take the version the server names for one the
 // ---------- the project page ----------
 const finding = (id, W) => ({ id, status: 'open', severity: 'medium', headline: `${W} headline ${id}`, impact: `${W} impact`, version: `${id}-${W}` });
 const PNOTE = '.project [data-item] > [data-said]';
+// The six-tab project page (atelier/cgwz) draws every finding that is the owner's call already open; today's page only the one opened.
+const TABS = !SRC.includes('const LINE_WORD = ');
 
 test('project page, a finding: the version on screen goes; a change is said with the note kept', async () => {
   const w = world({ project: { findings: [finding('F-1', 'OLD'), finding('F-2', 'OLD')] } }), p = open('#/p/shop/audits', w.serve);
@@ -541,7 +543,7 @@ test('project page, a finding: the version on screen goes; a change is said with
   w.project = { ...w.project, findings: [finding('F-1', 'NEW'), finding('F-2', 'NEW')] };
   await p.pass(15_000);
   assert.match(p.text('details[data-key="f-F-1"]'), /NEW headline/);
-  assert.equal(p.doc.querySelectorAll(PNOTE).length, 1, 'said on the open one only');
+  assert.equal(p.doc.querySelectorAll(PNOTE).length, TABS ? 2 : 1, TABS ? 'said on both, for both are open' : 'said on the open one only');
   assert.match(p.text(PNOTE), SAID);
   assert.equal(p.$('#fn-F-1').value, 'fine on my phone');
   assert.equal(p.doc.activeElement, p.$('#fn-F-1'), 'still writing there');
