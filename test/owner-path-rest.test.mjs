@@ -178,6 +178,55 @@ test('from a copied home, no decision merges, writes into, starts or stops anyth
   cards.update('cp3', { status: 'done' });
 });
 
+// A copy needn't be whole. The review of this task stopped the real runner and lead from a copy without repos.json:
+// cards name their own repo and process, and lead.pid sits in the project's folder.
+test('a copy of only part of the owner’s data is still a copy', async () => {
+  const theirs = path.join(person, '.atelier'), made = '2026-12-01T08:00:00.000Z', mine = path.join(root, 'made-up-repo');
+  const asOwners = (files, fn) => {
+    for (const [rel, text] of Object.entries(files)) { const f = path.join(theirs, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
+    try { return fn(); } finally { fs.rmSync(theirs, { recursive: true, force: true }); }
+  };
+  const repos = fs.readFileSync(paths.repos), projectFile = path.join(HOME, 'projects', `${ALIAS}.json`);
+  const real = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore', windowsHide: true });
+  const leadPid = path.join(project.dir(ALIAS), 'lead.pid');
+  const cp4 = extra => cards.save({ meta: { id: 'cp4', title: 'Running', status: 'running', project: ALIAS, role: 'builder', pid: real.pid, iterations: '3', ...extra }, body: 'x' });
+  const refused = async () => {
+    assert.equal(homeLib.copiedHome(), true);
+    for (const body of [{ action: 'task-stop', id: 'cp4' }, { action: 'lead-stop', project: ALIAS }]) assert.match(nothing(await act(body)).body.error, /copy of the owner/i, body.action);
+    const t = spawnSync(process.execPath, [BIN, 'tick'], { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+    assert.match(t.stdout, /copy of the owner.*nothing is scheduled/, t.stderr);
+    const r = spawnSync(process.execPath, [BIN, 'stop', 'cp4'], { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+    assert.match(r.stderr, /copy of the owner/);
+    assert.ok(homeLib.alive(real.pid), 'the real process still runs');
+    assert.equal(cards.load('cp4').meta.status, 'running');
+  };
+  try {
+    fs.writeFileSync(leadPid, String(real.pid));
+    writeJson(paths.repos, {});
+    // Without repos.json, a card names one of the owner's repos.
+    cp4({ repo });
+    writeJsonAt(REAL_REPOS, { theirs: repo });
+    try { await refused(); } finally { fs.rmSync(theirs, { recursive: true, force: true }); }
+    // A card of the owner's own, even for a repo they never added, or with its repo changed since.
+    cp4({ repo: mine, created: made });
+    fs.mkdirSync(path.join(theirs, 'board'), { recursive: true });
+    fs.copyFileSync(cards.cardPath('cp4'), path.join(theirs, 'board', 'cp4.md'));
+    try { await refused(); } finally { fs.rmSync(theirs, { recursive: true, force: true }); }
+    // Only the projects.
+    asOwners({ [path.join('projects', `${ALIAS}.json`)]: fs.readFileSync(projectFile, 'utf8') }, () => assert.equal(homeLib.copiedHome(), true));
+    // Made-up data that only shares names with the owner's is a home of its own.
+    asOwners({
+      'repos.json': JSON.stringify({ [ALIAS]: path.join(root, 'elsewhere') }),
+      [path.join('projects', `${ALIAS}.json`)]: JSON.stringify({ alias: ALIAS, created: '2026-01-01T00:00:00.000Z' }),
+      [path.join('board', 'cp4.md')]: '---\nid: cp4\ntitle: Another\nstatus: done\ncreated: 2026-01-01T00:00:00.000Z\n---\n\nx\n',
+    }, () => assert.equal(homeLib.copiedHome(), false));
+  } finally {
+    real.kill(); fs.rmSync(leadPid, { force: true });
+    fs.writeFileSync(paths.repos, repos);
+    cards.update('cp4', { status: 'done', pid: '' });
+  }
+});
+
 // ---------- points 1 to 3: Face ID ----------
 // A key made in software: this is also what a local program holding a session could make.
 function phone() {
@@ -279,6 +328,26 @@ test('the dials that hand power away need Face ID; the everyday ones do not', as
     assert.equal((await act({ action: 'dial', project: ALIAS, dial, value })).status, 200, dial);
   }
   assert.equal((await act({ action: 'pace', sevenDay: 70 })).status, 200);
+});
+
+// Found in review: ["trust"] was no power dial to a Set, but became "trust" again as an object key, so it was changed unsigned.
+test('a dial, phase or answer that isn’t plain text is refused, and changes nothing', async () => {
+  const file = path.join(HOME, 'projects', `${ALIAS}.json`), was = fs.readFileSync(file, 'utf8'), n = sigs.records().length;
+  const other = project.TRUST.find(t => t !== project.load(ALIAS).trust);
+  for (const body of [
+    { action: 'dial', dial: ['trust'], value: other }, { action: 'dial', dial: ['autonomy'], value: 'merge' }, { action: 'dial', dial: ['ownerGates'], value: '' },
+    { action: ['dial'], dial: 'trust', value: other }, { action: 'gate-approve', phase: ['design'], quote: 'yes' },
+    { action: 'run-change-decide', id: 'x', verdict: ['accept'] }, { action: 'criterion', id: 'AC-1', verb: ['approve'] },
+  ]) {
+    const r = await act({ project: ALIAS, ...body });
+    assert.equal(r.status, 400, JSON.stringify([body, r.body]));
+    assert.equal(r.body.code, 'bad-value');
+  }
+  assert.throws(() => owner.asOwner(() => owner.setDial(ALIAS, ['trust'], other)), /no setting/);
+  assert.throws(() => owner.asOwner(() => owner.setDial(ALIAS, ['autonomy'], 'merge')), /no setting/);
+  assert.throws(() => owner.asOwner(() => owner.setDial(ALIAS, 'constructor', 'x')), /no setting/);
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+  assert.equal(sigs.records().length, n);
 });
 
 test('an ask that runs a command needs Face ID however its id is written', async () => {
