@@ -97,6 +97,14 @@ test('an answer: refused without a version or for an older question, taken for t
   assert.equal(inbox.answers('qu1').length, 1);
 });
 
+test('an answer to a cancelled task says it was cancelled, with no version asked for', async () => {
+  cards.save({ meta: { id: 'cx1', title: 'Was cancelled', status: 'failed', reason: 'cancelled by the lead (replanned)', project: ALIAS, role: 'builder' }, body: 'x' });
+  const r = await act({ action: 'answer', id: 'cx1', text: 'Red.' });
+  assert.notEqual(r.status, 200);
+  assert.equal(r.body.error, 'That task was cancelled, so it takes no answer. Nothing was sent.');
+  assert.deepEqual(inbox.answers('cx1'), []);
+});
+
 test('a plan: refused without a version or once the brief changed, approved as drawn', async () => {
   const old = (await get('task/pl1')).planVersion;
   assert.ok(old);
