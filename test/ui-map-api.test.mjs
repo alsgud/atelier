@@ -155,7 +155,15 @@ async function browser() {
 const OPEN = '!!document.querySelector(".pm-map") && !document.querySelector(".pm-bare")';
 const LOOK = `(() => { const r = q => document.querySelector(q)?.getBoundingClientRect(), m = r('.pm-map'), t = r('.p-tabs'), bar = r('.hf-tabs'), main = r('.hf-main');
   return { under: Math.round(m.top - t.bottom), foot: Math.round((bar.height ? bar.top : main.bottom) - m.bottom), high: Math.round(m.height), tab: Math.round(t.top), over: document.documentElement.scrollHeight - innerHeight, wide: document.documentElement.scrollWidth - innerWidth, y: scrollY }; })()`;
-const INSIDE = `Promise.all(['base', 'map', 'sheet'].map(f => import('/map/' + f + '.js'))).then(l => { window.M = Object.assign({}, ...l); return true; })`;
+// Every button at the map's foot: do its words spill, does it lie on a neighbour, can both its ends and its middle be pressed?
+const FOOT = `many => {
+  const { V } = M, m = V.m; if (many) { const task = m.nodes.find(n => n.id === 'aa11'), more = (n, state) => Array.from({ length: n }, (_, i) => ({ ...task, id: state + i, state, t: m.now })); M.update({ ...m, v: 'much', problem: 'Made up', nodes: [...m.nodes, ...more(12, 'stuck'), ...more(28, 'done')] }); }
+  const l = [...document.querySelectorAll('.pm-low button')].filter(e => e.offsetWidth).map(e => ({ e, name: e.getAttribute('aria-label') || e.textContent, r: e.getBoundingClientRect() })), wrong = [];
+  l.forEach(({ e, name, r }, i) => { if (e.scrollWidth > e.clientWidth + 1) wrong.push(name + ' spills'); if (i && l[i - 1].r.right > r.left + 1) wrong.push(name + ' lies on ' + l[i - 1].name);
+    for (const x of [r.left + 6, r.left + r.width / 2, r.right - 6]) if (!e.contains(document.elementFromPoint(x, r.top + r.height / 2))) { wrong.push(name + ' cannot be pressed'); break; } });
+  const wide = V.w; if (many) M.update({ ...m, v: 'as it was' }); return { wide, shown: l.map(x => x.name), wrong };
+}`;
+const INSIDE = `Promise.all(['base', 'story', 'map', 'sheet'].map(f => import('/map/' + f + '.js'))).then(l => { window.M = Object.assign({}, ...l); return true; })`;
 
 test('the tab, on a PC and a phone', { skip: SKIP, timeout: 180_000 }, async t => {
   await made(); const b = await browser(); t.after(() => b.close());
@@ -171,6 +179,15 @@ test('the tab, on a PC and a phone', { skip: SKIP, timeout: 180_000 }, async t =
       await p.run(`M.close(); M.open(M.V.P.by['aa11']); document.querySelector('.pm-sheet .pm-main').click()`); await p.until('document.getElementById("tkSay").value === "" && document.querySelector("#tkWith .tk-about")?.dataset.v === "aa11"', 'the task as a chip');
       await p.run(`M.close(); M.open(M.V.P.by['R-1']); document.querySelector('.pm-sheet .pm-main').click()`); await p.until('/^About the decision/.test(document.getElementById("tkSay").value) && !document.querySelector("#tkWith .tk-about")', 'the decision instead');
       await is('beside the conversation');
+      // With a story open as well, little is left for the buttons at the map's foot: each one shown is whole and can be pressed.
+      await p.run(`M.close(); M.leave(); M.tapped(M.V.P.by['C-1'])`); await p.until('!!M.Story.now && !document.querySelector(".pm-story").getAnimations().length', 'the story beside the conversation');
+      for (const wide of [0, 1000, 880, 768]) for (const many of [false, true]) { // as the window leaves it, then down to the narrowest a PC gets; with little and with much to tell
+        if (wide) { await p.run(`document.querySelector('.p-map-in').style.width = '${wide}px'`); await p.until(`M.V.w === ${wide}`, `a map ${wide} px wide`); }
+        const foot = await p.run(`(${FOOT})(${many})`); assert.ok(foot.shown.length >= 2 && foot.shown.includes('1 working'), `there is something to press ${JSON.stringify(foot)}`); assert.deepEqual(foot.wrong, [], `the foot of a map ${wide || foot.wide} px wide, ${many ? 'much' : 'little'} to tell`);
+      }
+      await p.run(`M.leave(); document.querySelector('.p-map-in').style.width = '800px'`); await p.until('M.V.w === 800 && document.querySelector(".pm-told-it").offsetWidth > 0', 'What happened is back without a story');
+      await p.run(`document.querySelector('.pm-told-it').focus(); document.querySelector('.pm-told-it').click()`); await p.until('!!M.Story.now && document.activeElement.offsetWidth > 0 && !!document.activeElement.closest(".pm-map")', 'the keyboard still on the map when the pressed button makes way');
+      await p.run(`document.querySelector('.p-map-in').style.width = ''; document.getElementById('tkSay').focus()`);
     }
     await p.run('Talk.open().then(() => document.querySelector("#tkHead [data-tk=close], #tkHead .tk-x, #tkHead .tk-back"))'); assert.ok(!fs.existsSync(path.join(HOME, 'projects', 'greengate', 'chat.jsonl')), 'nothing was sent');
     await p.run(phone ? 'history.back()' : 'document.querySelector("#tkHead .tk-x").click()'); await p.until('!document.querySelector(".hf").dataset.talk', 'the conversation closed'); await p.run('M.close()'); await is('after the conversation');

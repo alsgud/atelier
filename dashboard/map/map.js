@@ -132,9 +132,18 @@ function status() {
   const b = (cls, icon, text, name, f, key) => { const x = el('button', 'btn', el('span', `sign ${cls}`, icon), text); x.type = 'button'; if (name) x.setAttribute('aria-label', name); if (key) { x.dataset.key = key; x.setAttribute('aria-pressed', V.group?.key === key); } x.onclick = f; s.append(x); return x; };
   const old = V.offline ? ['Offline', `You are offline. This is the map as it was at ${new Date(V.m.at || V.m.now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. It catches up by itself when the connection is back.`] : V.m.problem ? [V.phone ? 'Old' : 'Not up to date', V.m.problem] : null; if (!old) V.ui.why.hidden = true; else { V.ui.why.textContent = old[1]; const x = b('o', svg(ICON.off), old[0], null, () => { V.ui.why.hidden = !V.ui.why.hidden; x.setAttribute('aria-expanded', !V.ui.why.hidden); }); x.setAttribute('aria-expanded', !V.ui.why.hidden); }
   if (!V.offline) for (const [c, f, text, long] of [['s', (o) => o.state === 'stuck', 'stuck', 'Stuck'], ['w', (o) => ['working', 'review'].includes(o.state), 'working', 'Working now'], ['d', isFresh, 'finished today', 'Finished in the last day']]) {
-    const l = P.all.filter(f); if (!l.length || (old && V.phone && c === 'd')) continue; const word = V.phone ? (V.w < 375 ? '' : text.split(' ')[0]) : text; b(c, c === 'd' ? svg(ICON.tick) : windowMark(), `${l.length} ${word}`.trim(), `${l.length} ${text}`, () => gather(long, l, 's:' + c), 's:' + c);
+    const l = P.all.filter(f); if (!l.length || (old && V.phone && c === 'd')) continue; const word = V.phone ? (V.w < 375 ? '' : text.split(' ')[0]) : text; b(c, c === 'd' ? svg(ICON.tick) : windowMark(), el('span', '', `${l.length}`, word && el('span', 'word', ` ${word}`)), `${l.length} ${text}`, () => gather(long, l, 's:' + c), 's:' + c);
   }
-  if (!s.children.length) s.append(el('span', 'btn quiet', V.phone ? 'Nobody at work' : 'Nobody is working right now')); if (held) $(`[data-key="${held}"]`, s)?.focus({ preventScroll: true });
+  if (!s.children.length) s.append(el('span', 'btn quiet', V.phone ? 'Nobody at work' : 'Nobody is working right now')); if (held) $(`[data-key="${held}"]`, s)?.focus({ preventScroll: true }); fitLow();
+}
+/* The bar at the foot keeps clear of the story, and beside an open conversation little room is left for it. It gives up
+   what it can spare, a step at a time, until the rest fits: 1 the words of Replay and What happened, 2 those two, 3 the
+   words after the numbers, 4 the zoom buttons. Measured, because what stands there changes with the project. A phone has
+   its own rules. */
+function fitLow() {
+  const { low, story, box } = V.ui, on = document.activeElement; delete low.dataset.tight; if (V.phone) return;
+  for (let n = 1; n < 5 && low.scrollWidth > low.clientWidth; n++) low.dataset.tight = '1 2 3 4'.slice(0, n * 2 - 1);
+  if (low.dataset.tight && low.contains(on) && !on.offsetParent) (story.hidden ? box : $('h2', story)).focus({ preventScroll: true }); // the pressed button made way
 }
 
 function colours() {
@@ -320,7 +329,7 @@ function listen(signal) {
   on(root, 'keydown', (e) => { if (keys(e)) { e.preventDefault(); e.stopPropagation(); } }); on(document, 'keydown', (e) => { if (e.target === document.body && !e.defaultPrevented && (e.key === '/' || e.key === 'Escape') && keys(e)) e.preventDefault(); });
   on(window, 'online', () => { V.misses = 0; refresh(); }); on(window, 'offline', () => refresh()); // on the PC Atelier is still there without a network: ask, don't assume
   /* A box can get its first size after it is there, and grows with the window: so watch the box, not the window. */
-  V.watch = new ResizeObserver(resized); V.watch.observe(root); V.themes = new MutationObserver(() => { colours(); need(); }); V.themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  V.watch = new ResizeObserver(() => { resized(); if (V.root) fitLow(); }); V.watch.observe(root); V.watch.observe(V.ui.low); V.themes = new MutationObserver(() => { colours(); need(); }); V.themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }
 function resized() {
   if (!V.root || (V.root.clientWidth === V.w && V.root.clientHeight === V.h)) return; if (!V.P) return size(); const still = V.arrived && ['x', 'y', 'k'].every((a) => V.arrived[a] === V.cam[a]), all = Math.abs(V.cam.k / whole().k - 1) < 0.03, phone = V.phone; size(); if (!V.w) return; const anew = reseat(V.P); if (anew) for (const P of Object.values(V.views)) if (P !== V.P) P.cam = null;

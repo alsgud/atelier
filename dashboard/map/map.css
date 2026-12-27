@@ -77,6 +77,9 @@
 /* The story or the list lies over the right edge: in Full the bars make way, in Simple the foot goes. */
 .pm-map:not(.pm-phone):is(.pm-told, .pm-listing) .pm-found, .pm-map:not(.pm-phone).pm-told[data-view="full"] .pm-low { right: calc(var(--pm-panel) + 24px + var(--pm-right)); }
 .pm-told[data-view="simple"] .pm-low, .pm-phone.pm-told .pm-low { display: none; }
+/* Nothing in the foot is ever squeezed; when it is too narrow, fitLow in map.js says what makes way. */
+.pm-low > :not(.pm-grow) { flex: none; } .pm-status .pm-word { white-space: pre; }
+.pm-low[data-tight~="1"] :is(.pm-play, .pm-told-it) span, .pm-map .pm-low[data-tight~="2"] > :is(.pm-play, .pm-told-it), .pm-low[data-tight~="3"] .pm-word, .pm-low[data-tight~="4"] > .pm-seg { display: none; } .pm-map .pm-low[data-tight~="1"] > :is(.pm-play, .pm-told-it) { padding: 0; }
 
 /* ── Who is at work: always readable, at any distance ── */
 .pm-map .pm-live { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 7px; margin: -16px 0 0 -16px; border-radius: 16px; background: var(--surface); color: var(--text); font-size: var(--text-sm); white-space: nowrap; pointer-events: auto; box-shadow: 0 0 0 1.5px var(--pm-c), 0 6px 18px rgba(0, 0, 0, .35); transition: opacity var(--dur-base); --pm-c: var(--active); }
