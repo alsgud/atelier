@@ -74,6 +74,11 @@
    but digits on parts of one, so at the width the digits happen to need the two drift up to a pixel apart. */
 :is(.tk-bub, .hf-rail .rc, .tabbar .badge-n)[data-len="2"] { width: 20px; padding: 0; }
 :is(.tk-bub, .hf-rail .rc, .tabbar .badge-n)[data-len="3"] { width: 26px; padding: 0; text-indent: .5px; } /* the + leaves a little more room on its right */
+/* The side bar's grey count has no light, but the message beside it starts where it ends. */
+.nav-item .count { text-align: right; }
+.nav-item .count[data-len="1"] { width: 8px; }
+.nav-item .count[data-len="2"] { width: 16px; }
+.nav-item .count[data-len="3"] { width: 24px; }
 /* The side bar's red count is a bare number: its light is a ring of the same kind, clear in the middle so it reads. */
 .nav-item .count.is-needs { position: relative; font-size: var(--text-base); text-box: trim-both cap alphabetic; } /* at 14px the digits are 10 tall: an even number, so they sit in the exact middle of the row */
 .nav-item .count.is-needs[data-len="1"] { width: 10px; text-align: center; }
@@ -308,15 +313,24 @@ html.is-talking { overflow: hidden; }
 .tk-open .icon, .tk-this .icon { width: 16px; height: 16px; }
 .hf-head .end:has(.tk-open) { display: inline-flex; align-items: center; gap: var(--space-3); }
 .page-head .tk-open { margin-left: var(--space-2); }
-.nav-item .msg { margin-left: auto; }
-.nav-item .msg + .count { margin-left: var(--space-4); } /* room for both lights */
+/* A project's name in the side bar stays on its one line whatever comes beside it: it gives way at its end, never by
+   wrapping, or a message would push a long name onto a second line and into the row above. */
+.hf-side .nav { grid-template-columns: minmax(0, 1fr); } /* as wide as the bar, never as the longest name */
+.nav-item .tk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-item .count { flex: none; }
+.nav-item .msg { margin-left: calc(-1 * var(--space-1)); } /* closer to the name than the row's gap, which leaves a long name its room */
+.nav-item .msg + .count { margin-left: var(--space-0-5); }
+.nav-item .msg + .count.is-needs { margin-left: var(--space-2-5); } /* two lights side by side: they stay apart, each a little tighter, or they run together and both look off centre */
+.nav-item .msg:has(+ .count.is-needs)::before { box-shadow: 0 0 6px 2px var(--glow); }
+.nav-item .msg + .count.is-needs::before { box-shadow: 0 0 5px 0 var(--glow), inset 0 0 5px var(--glow); }
 .nav-item .msg + .count:empty { display: none; }
 .tk-open[aria-expanded="true"] { background: var(--surface-selected); }
 /* The marks sit over a corner or in a row that is already taller, so nothing changes size when one comes or goes. */
 .hf-rail .tk-bub { position: absolute; top: 3px; right: 1px; }
 .tk-open { position: relative; }
 .tk-open .tk-bub { position: absolute; top: -6px; right: -6px; }
-.pj-name .tk-bub { align-self: center; }
+@media (min-width: 768px) and (max-width: 1279px) { .hf-head .tk-open .tk-bub { top: -1px; } } /* the head touches the window's top here: any higher and the light is cut off */
+.pj-name .tk-bub { align-self: center; will-change: transform; } /* it follows words of any width: drawn as one layer, number and light land on the same pixel */
 .tabbar:has(.tk-tab) { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-columns: repeat(5, round(down, 20%, 2px)); } /* whole pixels: at 393 wide a fifth is 78.6, and the marks drifted off their light */
 .tk-tab { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: var(--size-control-lg); padding: 0; border: 0; background: transparent; color: var(--text-3); font-family: inherit; font-size: 11px; line-height: 14px; font-weight: var(--weight-medium); position: relative; cursor: pointer; }
 .tk-tab .icon { width: 22px; height: 22px; }

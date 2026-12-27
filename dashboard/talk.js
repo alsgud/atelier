@@ -1125,6 +1125,16 @@ const Talk = (() => {
     const next = String(document.title || '').replace(/💬\d+\+? /, '').replace(/^(\(\d+\) )?/, at => `${at}${n ? `💬${short(n)} ` : ''}`);
     if (next !== document.title) document.title = next;
   }
+  // app.js writes a project's name in the sidebar as bare words, which can only wrap. In a box of its own it can end in
+  // an ellipsis instead, so a mark beside it never makes it two lines.
+  function oneLine(a) {
+    const words = [...a.childNodes].find(x => x.nodeType === 3 && x.nodeValue.trim());
+    if (!words) return;
+    const box = document.createElement('span');
+    box.classList.add('tk-name');
+    a.insertBefore(box, words);
+    box.append(words);
+  }
   // The quiet marks in the sidebar, the rail and the phone's tabs, put in after app.js has drawn them.
   function marks() {
     if (!started) return;
@@ -1134,6 +1144,7 @@ const Talk = (() => {
         const a = el(bar)?.querySelector(`a[href="#/p/${alias}/overview"]`);
         if (!a) continue;
         labelled(a, n);
+        if (bar === 'side') oneLine(a);
         mark(a, n, bar === 'side' ? ' msg' : '', bar === 'side' ? a.querySelector('.count') : null);
       }
     }
@@ -1156,9 +1167,12 @@ const Talk = (() => {
   const GLOWS = '.tk-bub, .nav-item .count.is-needs, .hf-rail .rc.is-needs, .tabbar .badge-n';
   function glow() {
     const breath = ms('--dur-pulse'), at = breath ? `${-(Date.now() % breath)}ms` : ''; // 0 with reduced motion: a steady light
-    document.querySelectorAll(GLOWS).forEach(m => {
-      const len = String(m.textContent.length); // its width in whole pixels (talk.css)
+    // Every number's width in whole pixels (talk.css), also a grey count's: a message mark sits where that one ends.
+    document.querySelectorAll(`${GLOWS}, .nav-item .count`).forEach(m => {
+      const len = String(m.textContent.length);
       if (m.dataset.len !== len) m.dataset.len = len;
+    });
+    document.querySelectorAll(GLOWS).forEach(m => {
       // Kept on the mark too: fill() drops a style it did not write, and a second answer would make it jump.
       m._glow ||= at;
       if (m._glow && m.style.getPropertyValue('--glow-at') !== m._glow) m.style.setProperty('--glow-at', m._glow);

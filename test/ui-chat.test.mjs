@@ -744,6 +744,24 @@ test('the mark in the head of a conversation keeps its light when the head is wr
   assert.equal(mark.dataset.len, '1');
 });
 
+test('a project’s name in the side bar keeps its one line beside a mark, and a grey count is a whole number of pixels wide too', async () => {
+  const s = server(), p = await page(s);
+  news(p, { site: 14 }, { site: 't1' });
+  bars(p, { quiet: 12 });
+  const row = p.$('side').querySelector(`a[href="${SITE_ROW}"]`), name = row.querySelector('.tk-name');
+  assert.equal(name.textContent, 'site');
+  assert.deepEqual(row.children.map(n => n.getAttribute('class')), ['tk-name', 'tk-bub msg', 'count'], 'the name, the message, the count');
+  p.ctx.Talk.marks();
+  assert.equal(row.querySelectorAll('.tk-name').length, 1, 'boxed once');
+  assert.ok(p.$('side').querySelector(`a[href="${APP_ROW}"]`).querySelector('.tk-name'), 'also with no message, so nothing shifts when one comes');
+  const grey = p.$('side').querySelector('a[href="#/inbox"] .count');
+  assert.equal(grey.dataset.len, '2');
+  assert.equal(breath(grey), '', 'and it has no light');
+  const css = read('dashboard/talk.css');
+  assert.match(css, /\.nav-item \.tk-name \{[^}]*min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/);
+  for (const len of [1, 2, 3]) assert.match(css, new RegExp(`^\\.nav-item \\.count\\[data-len="${len}"\\] \\{ width: \\d+px;`, 'm'));
+});
+
 test('a new message is said once: not again on another screen or a reload, also with storage blocked', async () => {
   for (const kept of [new Map(), { get: () => undefined, set() {}, delete() {} }]) {
     const s = server(), p = await page(s, kept);
