@@ -66,6 +66,13 @@ function project(alias, task) {
   return { repo, source, picture: area.current };
 }
 
+// The owner's Activity line, worded by the dashboard's own functions.
+const APP = fs.readFileSync(path.join(ROOT, 'dashboard', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+const part = (from, to) => { const a = APP.indexOf(from), b = APP.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return APP.slice(a, b); };
+const words = APP.slice(APP.indexOf('const EVENT_WORD ='), APP.indexOf('\n}\n', APP.indexOf('\nfunction eventWords(')) + 3);
+const eventSay = new Function('state', `${part('const cap1 =', 'const PHASES')}\n${words}\nreturn eventSay;`)({ projects: [] });
+const activity = e => { const s = eventSay({ ...e, task: null }); return `${s.w} ${s.text}`; };
+
 const SPOT = { x: 0.25, y: 0.5, w: 0.1, h: 0.1 };
 const van = project('van', 'ab12');
 const other = project('other', 'zz99');
@@ -86,8 +93,10 @@ test('a note goes sent, being worked on, changed, sent again, changed and closed
 
   const said = logged('owner-note').at(-1);
   assert.deepEqual([said.actor, said.project, said.id], ['owner', 'van', 'van']);
-  assert.match(said.msg, /^Picture note N-1 on “Getting it there” \(area vans\): “Make this button bigger”/);
+  assert.match(said.msg, /^Picture note N-1 on “Getting it there”: “Make this button bigger” \(details: area vans; spot 25% from the left, 50% from the top, 10% wide, 10% high; picture: /);
   assert.ok(said.msg.includes(before), 'the lead is told where the picture is');
+  assert.equal(said.msg.includes('close-up: '), process.platform === 'win32');
+  assert.equal(activity(said), 'Owner note: Picture note on “Getting it there”: “Make this button bigger”');
 
   const w = notes.working('van', n.id, 'ab12');
   assert.deepEqual([w.state, w.task], ['working', 'ab12']);
@@ -112,6 +121,7 @@ test('a note goes sent, being worked on, changed, sent again, changed and closed
   assert.equal(logged('owner-note').length, sends + 1);
   assert.match(logged('owner-note').at(-1).msg, /^Picture note N-1, not right yet, on .*“Still too small”/);
   assert.equal(logged('owner-note').at(-1).actor, 'owner');
+  assert.equal(activity(logged('owner-note').at(-1)), 'Owner note: Picture note, not right yet, on “Getting it there”: “Still too small”');
 
   const c2 = notes.changed('van', n.id, { file: put(path.join(van.repo, 'shots', 'v2.png'), png(20, 20)) });
   assert.equal(c2.after, 'N-1-after-2.png');
@@ -336,6 +346,19 @@ test('the lead can read the words, the picture and a close-up of the spot', { sk
   assert.equal(fs.readFileSync(close).subarray(1, 4).toString(), 'PNG');
   assert.deepEqual(map.imageSize(close), [640, 480]);
   for (const part of ['The owner: This corner', '90% from the left', notes.noteFile('van', n.id, 'before'), close]) assert.ok(text.includes(part), part);
+});
+
+test('a WebP picture gets no close-up, so the lead is told none and still learns the spot', async () => {
+  const bytes = fs.readFileSync(van.source);
+  fs.writeFileSync(van.source, Buffer.from('RIFF\x04\0\0\0WEBP', 'latin1'));
+  const n = add('van', van.picture, { text: 'Move this' });
+  fs.writeFileSync(van.source, bytes);
+  const { msg } = logged('owner-note').at(-1);
+  assert.match(n.before, /\.webp$/);
+  assert.match(msg, /spot 25% from the left, 50% from the top, 10% wide, 10% high; picture: .*-before\.webp\)$/);
+  assert.doesNotMatch(msg, /close-up|-spot\.png/i);
+  assert.doesNotMatch(await notes.forLead('van', n.id), /close-up|-spot\.png/i);
+  assert.equal(notes.noteFile('van', n.id, 'closeUp'), null);
 });
 
 test('the lead’s own watch hears a note as the owner’s decision', async () => {
