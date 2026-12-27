@@ -28,7 +28,7 @@ const subjects = rows('Subjects:', 'Things:'), things = rows('Things:', '\\u0000
 const answer = { things: {} };
 if (input.includes('This project has no subjects yet')) answer.subjects = { a: { name: 'Orders', is: 'What people buy' }, b: { name: 'Delivery', is: 'How it arrives' } };
 else if (input.includes('named after folders')) answer.subjects = Object.fromEntries(subjects.map((s) => [s.id, { name: 'Better ' + s.name, is: 'Said plainly' }]));
-for (const t of things) answer.things[t.id] = { key: 'Key for ' + t.id + ' and much more besides', sub: answer.subjects && !subjects.length ? 'b' : subjects[0].id };
+for (const t of things) answer.things[t.id] = { key: 'Key for ' + t.id + ' and much more besides', sub: /nowhere/.test(t.text) ? undefined : answer.subjects && !subjects.length ? 'b' : subjects[0].id };
 const text = mode === 'garbage' ? 'Sorry, I cannot.' : mode === 'evil' ? JSON.stringify({ things: Object.fromEntries(things.map((t) => [t.id, { key: 'mail bob@example.com now', sub: '../nope' }])) }) : JSON.stringify(answer);
 process.stdout.write(JSON.stringify({ type: 'result', result: text, total_cost_usd: 0.02, usage: { input_tokens: 700, output_tokens: 80 } }) + '\\n');
 `);
@@ -204,6 +204,55 @@ test('a project with no folders gets subjects made from what is in it', async ()
   assert.deepEqual(m.nodes.filter((x) => x.main).map((x) => x.name), ['Delivery'], 'only subjects with something on them');
   assert.equal(nodes('flat')['C-1'].sub, 's-a2');
   assert.equal(m.counts.unplaced, 0);
+});
+
+const places = (m, id) => [m.places.pc[id]?.slice(0, 2), m.simple.places.pc.at[id]?.slice(0, 2), m.simple.places.phone.at[id]?.slice(0, 2)];
+
+test('drafted subjects stay, with their things in the same places, when a project’s first folders arrive', async () => {
+  const repo = project('grow', { files: ['app.js'] });
+  const first = ['People can order a box from their phone', 'Get a text the evening before'];
+  wishes('grow', first);
+  map.refreshMapNow('grow');
+  map.markOpened('grow');
+  assert.equal((await nameNew('grow')).ran, true);
+  const before = map.readMap('grow');
+
+  // More new folders with something on them than there were drafted subjects.
+  for (const f of ['kitchen', 'billing', 'garden']) for (const g of ['a.js', 'b.js']) put(path.join(repo, f, g), 'x');
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'code');
+  wishes('grow', [...first, 'The kitchen has a wall screen', 'Billing is never wrong', 'A garden page for the growers']);
+  map.refreshMapNow('grow');
+  const after = map.readMap('grow');
+  assert.deepEqual(after.nodes.filter((x) => x.main).map((x) => x.name).sort(), ['Billing', 'Delivery', 'Garden', 'Kitchen']);
+  for (const id of ['s-a2', 'C-1', 'C-2']) {
+    assert.equal(nodes('grow')[id].sub, 's-a2', id);
+    assert.equal(nodes('grow')[id].name, before.nodes.find((x) => x.id === id).name, id);
+    assert.deepEqual(places(after, id), places(before, id), `${id} stayed`);
+  }
+});
+
+test('a thing whose machine-chosen subject is gone is asked again once and keeps its keyword', async () => {
+  project('later');
+  wishes('later', ['Get a text the evening before', 'This one belongs nowhere at all', 'The vans ring the bell']);
+  map.refreshMapNow('later');
+  map.markOpened('later');
+  assert.equal((await nameNew('later')).ran, true);
+  assert.equal(nodes('later')['C-1'].sub, 's-shop');
+  assert.equal(nodes('later')['C-3'].sub, 's-vans', 'from its words');
+
+  put(namesFile('later', 'names.json'), { subjects: [{ id: 'boxes', name: 'Boxes' }, { id: 'road', name: 'On the road' }] });
+  const auto = json(namesFile('later', 'auto-names.json'));
+  put(namesFile('later', 'auto-names.json'), { ...auto, day: 'before' }); // the next day
+  const n = calls().length;
+  await map.refreshMap('later', { force: true });
+  await map.naming('later');
+  assert.equal(calls().length, n + 1);
+  assert.deepEqual(sent(calls().at(-1)).sort(), ['C-1', 'C-3'], 'not the one the model left without a subject');
+  assert.equal(nodes('later')['C-1'].sub, 'boxes');
+  assert.equal(nodes('later')['C-1'].name, 'Key for C-1 and');
+  assert.equal(nodes('later')['C-3'].name, 'Key for C-3 and');
+  assert.equal(nodes('later')['C-2'], undefined);
+  assert.equal((await nameNew('later', { now: NOW + 2 * DAY })).why, 'nothing new');
 });
 
 test('a refresh starts the naming by itself, in its own process', async () => {
