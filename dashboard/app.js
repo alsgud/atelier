@@ -1333,7 +1333,11 @@ const Inbox = (() => {
         <aside class="queue" aria-label="Today"><div class="queue-group"><div class="queue-head"${rowsMove() ? vt('h-done', 'row') : ''}><span>You decided today</span><span class="n">${C.decidedToday}</span></div>${D.length ? `<div class="ledger">${ledgerRows(D)}</div>` : '<p class="faint" style="padding:0 var(--space-3);font-size:var(--text-sm);margin:0">Nothing yet today.</p>'}</div></aside></div>`;
     }
     // While a decision is on its way (Face ID, the hold) the item stays as it was pressed.
-    const x = deciding && S.shown?.id === S.open ? S.shown : inboxPick(L, S.open);
+    if (deciding && S.shown?.id === S.open) {
+      const i = L.findIndex(y => y.id === S.open);
+      if (i < 0) L.push(S.shown); else L[i] = S.shown;
+    }
+    const x = inboxPick(L, S.open);
     if (!x) return (S.stale = S.open), head() + `<div class="inbox"><section class="focus" aria-labelledby="ttl">${staleNotice()}</section>${queue()}</div>`;
     S.open = x.id;
     pin(x);
@@ -1654,7 +1658,7 @@ const Inbox = (() => {
     // holds the top of the item, so a longer paragraph above would push the one being read down.
     const lines = () => [...document.querySelectorAll('.focus-body :is(p, li, h1, h2, h3, h4, pre, dd)')].map(el => ({ text: el.textContent.trim(), at: el.getBoundingClientRect() })).filter(l => l.text && l.at.height);
     const bar = parseFloat(getComputedStyle(ROOT).scrollPaddingTop) || 0;
-    const reading = scrollY < 4 ? [] : lines().filter(l => l.at.top >= bar && l.at.top < innerHeight);
+    const reading = lines().filter(l => scrollY >= 4 && l.at.top >= bar && l.at.top < innerHeight);
     keepPlace(() => {
       if (!field) render(true);
       else {
