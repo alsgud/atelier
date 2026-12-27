@@ -122,10 +122,19 @@ test('the round says what its tasks used in tokens and dollars, to the dashboard
   checklist.ready('used', 'C-2', { how: 'open it', attach: [`${shot}=It working`] });
   checklist.drop('used', 'C-4', 'never'); // no longer one of the round's lines
   const out = atelier('checklist', 'used');
-  assert.match(out, /2 of 3 lines done/);
+  assert.match(out, /2 of 3 lines done \(1 accepted\), \$3\.50 of \$40 spent/);
   assert.match(out, /\$3\.50 of \$40 spent/);
   assert.match(out, /2,034,000 tokens/);
   noDates(out);
+});
+
+test('the round\'s one figure is the same whether used() reads the cards or is handed them', () => {
+  const r = checklist.current('used');
+  const handed = cards.all().map(c => c.meta); // every project's, as a caller might hand them over
+  assert.deepEqual(checklist.used('used', r, handed), { spent: 3.5, tokens: 2_034_000 });
+  assert.deepEqual(checklist.used('used', r), { spent: 3.5, tokens: 2_034_000 });
+  const view = inbox.roundView('used', r);
+  assert.deepEqual({ spent: view.spent, tokens: view.tokens }, checklist.used('used', r));
 });
 
 test('the approval event, the lead\'s start-up line and the hints say progress and spend, never a date', () => {

@@ -1528,7 +1528,7 @@ function checklistCmd() {
   const r = checklist.current(alias) || list.at(-1);
   if (!r) return console.log(`no checklist yet. Propose the first: atelier checklist ${alias} propose ...`);
   const far = checklist.progress(alias, r);
-  console.log(`round ${r.n} (${r.status}): ${r.goal}\n${far.say} (${far.accepted} accepted) · ${checklist.used(alias, r).tokens.toLocaleString('en-US')} tokens`);
+  console.log(`round ${r.n} (${r.status}): ${r.goal}\n${far.say.replace('lines done', `lines done (${far.accepted} accepted)`)} · ${checklist.used(alias, r).tokens.toLocaleString('en-US')} tokens`);
   const mine = cards.all().map(c => c.meta).filter(m => m.project === alias);
   for (const i of r.items) {
     const t = mine.filter(m => String(m.for || '').split(',').includes(i.id));
