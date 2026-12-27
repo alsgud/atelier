@@ -353,16 +353,18 @@ async function postRaw(body, keepalive) {
 async function post(body, opts = {}) {
   let { r, j } = await postRaw(body, opts.keepalive);
   // Refused for want of Face ID while this device's window is open (the owner already sent this on purpose; it isn't
-  // a probe): send it once more under the window, at the version the server names, with no prompt. A window that
+  // a probe): send it once more under the window, at the version it was drawn with, with no prompt. A window that
   // closed meanwhile answers needs-face-id again and falls through to the Face ID below. Its length is never covered.
   if (r.status === 403 && j.signWith && FACE_AGAIN.has(j.code) && graceOpen() && !body.useGrace && body.action !== 'owner-grace') {
-    ({ r, j } = await postRaw({ ...body, version: body.version ?? j.signWith.version ?? undefined, useGrace: true }, opts.keepalive));
+    asDrawn(j.signWith, body);
+    ({ r, j } = await postRaw({ ...body, useGrace: true }, opts.keepalive));
   }
   // A risky decision the server refused for want of Face ID (nothing was done): confirm it now and send it once more.
   // This is how screens that send at once get Face ID; the Inbox and the task dock sign at the tap (faceFirst).
   // Sent under a window that has just closed, it lands here too, and simply asks for Face ID as it would have.
   if (r.status === 403 && j.signWith && FACE_AGAIN.has(j.code) && !opts.keepalive && faceOn() && pkCould()) {
     body = { ...body }; delete body.useGrace;
+    asDrawn(j.signWith, body);
     const faceId = await faceAssert(j.signWith, body);
     if (faceId) ({ r, j } = await postRaw({ ...body, faceId }));
   }
@@ -377,6 +379,18 @@ async function post(body, opts = {}) {
 const isChanged = e => e.status === 409 && (e.code === 'changed' || e.code === 'gone');
 const saidChanged = e => e.code === 'gone' ? 'This was already decided or has gone, so nothing was done.' : 'This changed since you opened it, so nothing was done: look at the new version.';
 const redraw = async () => { await refreshing?.catch(() => {}); await refresh().catch(() => {}); };
+// The server names the item to sign as it is now (signWith). Only the version that was on screen is ever signed or sent
+// under the open window: taking the server's instead approved words the owner had not seen (found by 5dte).
+function asDrawn(item, body) {
+  if (item.version == null || String(item.version) === String(body.version)) return;
+  const code = body.version === undefined ? 'no-version' : 'changed';
+  throw Object.assign(new Error(code === 'changed' ? saidChanged({ code }) : 'This page didn’t say which version you were looking at, so nothing was done. Reload it, look again, then decide.'), { status: 409, code });
+}
+// An item that changed while it was open is drawn again with this line by its buttons, and for a moment its buttons do
+// nothing: a press already on its way was meant for the old words.
+const CHANGED_HOLD = 1000;
+const changedNote = (text, at = Date.now()) => `<p class="dock-msg is-changed" role="status" data-said="${at}">${I('refresh')}<span>${esc(text)}</span></p>`;
+const CHANGED = 'This changed since you opened it. You’re looking at the new version now.';
 // The version a screen drew, as its attribute. None from a server not yet restarted: then none is sent.
 const vAttr = v => v ? ` data-v="${esc(v)}"` : '';
 
@@ -402,11 +416,11 @@ async function refresh(wait) {
   refreshing = (async () => {
     try {
       const s = await get(`/api/overview${wait ? '?wait' : ''}`);
-      if (wait && busy()) return refreshSoon(); // the owner started typing while we waited
+      if (wait && busy() && place() !== 'inbox') return refreshSoon(); // the owner started typing while we waited (the Inbox keeps what they type)
       state = s; failedAt = 0; lastOk = Date.now(); graceSaw(s);
       // A new version of the dashboard was installed: reload so the owner always sees the latest.
-      // (not while they write to a lead: that would drop the caret; the next refresh after it does).
-      const writing = typeof Talk !== 'undefined' && Talk.holds(document.activeElement);
+      // (not while they write, a note or to a lead: that would drop the words; the next refresh after it does).
+      const writing = busy() || (typeof Talk !== 'undefined' && Talk.holds(document.activeElement));
       if (loadedVersion && state.version && state.version !== loadedVersion && !Inbox.pending() && !writing) return location.reload();
       loadedVersion = loadedVersion || state.version;
       await route({ refreshing: true, wait });
@@ -776,7 +790,10 @@ const Inbox = (() => {
   const rowsMove = () => wide();
   const tok = v => parseFloat(getComputedStyle(ROOT).getPropertyValue(v)) || 0;
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  const S = { open: null, dock: 'ready', which: '', note: '', choice: '', items: [], hidden: new Map(), decided: [], ghost: null, active: false, each: new Set(), stale: null };
+  const S = { open: null, dock: 'ready', which: '', note: '', choice: '', items: [], hidden: new Map(), decided: [], ghost: null, active: false, each: new Set(), stale: null, shown: null, gone: false, changed: null, kept: new Map() };
+  // shown: the item exactly as it is drawn, and the only one a press may decide: S.items moves on with every refresh
+  // gone: it was drawn as decided elsewhere; changed: { id, at } of the open item once it has been redrawn with new words
+  // kept: key → the note of a decision that came back while the owner was busy with another item
   // stale: the key whose "already decided" notice is on screen; it stays until the owner picks something
   // each: projects whose batch of outcomes the owner chose to decide one at a time (Decide each)
   // hidden: key → { x, i, body, r, committed } for decisions inside their Undo window or sent and not yet gone from the server's list
@@ -1193,6 +1210,25 @@ const Inbox = (() => {
   }
   const list = () => S.ghost && !S.items.some(x => x.id === S.ghost.id) ? [...S.items, S.ghost] : S.items;
   const needsN = () => counts()?.needsNow ?? 0;
+  const isGhost = x => !!S.ghost && x.id === S.ghost.id;
+  // What the owner judges by: the version, and the words and proof on the item that its version leaves out. Not the
+  // figures that move by themselves (ages, money spent), which would cry "changed" all day.
+  const look = q => JSON.stringify([q.version, q.kind === 'gate' ? q.detail : '', q.review?.doc, q.review?.images?.map(i => i.caption), q.proof?.notes, q.proof?.files?.map(f => f.name), q.reversibility, q.to]);
+  const isNew = (was, x) => was !== x && look(was.q) !== look(x.q);
+  // Drawing an item is what pins it. New words in the open item are said, and a picked answer stays only if it still
+  // reads the same; the question about a note (Run it?) was about the old words, so it closes and the note stays.
+  function pin(x) {
+    const was = S.shown;
+    if (S.changed && S.changed.id !== x.id) S.changed = null;
+    if (was?.id === x.id && isNew(was, x)) {
+      S.changed = { id: x.id, at: Date.now() };
+      const opts = q => q.options || q.ask?.options || [], i = S.choice === '' ? -1 : opts(x.q).indexOf(opts(was.q)[Number(S.choice)]);
+      S.choice = i < 0 ? '' : String(i);
+      if (S.dock === 'confirm' || S.dock === 'invalid') S.dock = 'ready';
+      S.asked = null;
+    }
+    S.shown = x; S.gone = isGhost(x);
+  }
   const ledger = () => [...S.decided, ...(state?.decidedToday || []).map((d, i) => ({ what: d.what, project: d.project, age: ago(d.at), key: `s-${i}-${d.at}` }))];
 
   // ── markup ──
@@ -1230,7 +1266,7 @@ const Inbox = (() => {
   const talkItem = x => { const of = talkOf(x.q); return of ? talkAbout(x.project, of[0], of[1], of[2] || '', 'btn-ghost btn-sm') : ''; };
   function dock(x) {
     const d = x.dock, st = S.dock, alt = S.which === 'secondary';
-    if (S.ghost && x.id === S.ghost.id) return `<div class="dock is-sent" role="status"${vt('dock')}><div class="dock-row"><span class="dock-msg is-done"><span class="tick">${I('check')}</span>You decided this on another device.</span></div></div>`;
+    if (isGhost(x)) return `<div class="dock is-sent" role="status"${vt('dock')}><div class="dock-row"><span class="dock-msg is-done"><span class="tick">${I('check')}</span>You decided this on another device.</span></div>${S.note ? `<blockquote class="m-you"><span class="section-label">Your note, not sent</span><p class="dock-ask-note">${esc(S.note)}</p></blockquote>` : ''}</div>`;
     if (st === 'sent') return `<div class="dock is-sent" role="status"${vt('dock')}><div class="dock-row"><span class="dock-msg is-done"><span class="tick">${I('check')}</span>${esc((alt && d.alt || d).done)}</span></div></div>`;
     const offline = !!failedAt, invalid = st === 'invalid';
     const dis = offline ? ' disabled' : '';
@@ -1247,7 +1283,7 @@ const Inbox = (() => {
     // Face ID: what went wrong at the last tap, or (no passkey on this PC yet) a quiet pointer to adding one.
     const risky = !!d.send && ['primary', 'secondary'].some(w => (w === 'primary' ? d.primary : d.secondary) && [].concat(d.send(w, '', '')).some(b => faceRisky(b, x.q.ask)));
     const face = faceErr || (risky && !faceOn() && !offline ? `<p class="dock-face">Protect approvals with Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>.</p>` : '');
-    return `<div class="dock${x.q.kind === 'ask' && askStarts(x.q.ask) ? ' is-starting' : ''}" aria-label="Your decision" role="group"${vt('dock')}>${field ? `<div class="field">${field}${err}</div>` : ''}<div class="dock-row">${primary}${second}${ghost}${msg}</div>${face}</div>`;
+    return `<div class="dock${x.q.kind === 'ask' && askStarts(x.q.ask) ? ' is-starting' : ''}" aria-label="Your decision" role="group"${vt('dock')}>${S.changed?.id === x.id && !faceErr ? changedNote(CHANGED, S.changed.at) : ''}${field ? `<div class="field">${field}${err}</div>` : ''}<div class="dock-row">${primary}${second}${ghost}${msg}</div>${face}</div>`;
   }
   // Approve pressed with a note typed: the note, what would start, and two equal choices, in the dock's own place.
   function confirmDock(k, dis, faceErr) {
@@ -1296,9 +1332,11 @@ const Inbox = (() => {
         ${W.length ? `<div class="queue-group zero-group"${vt('zero-work')}><div class="queue-head" style="padding:0"><span>Working now</span><span class="n">${C.working}</span></div><div class="zero-working">${W.map(a => agent(a)).join('')}</div></div>` : ''}</div></section>
         <aside class="queue" aria-label="Today"><div class="queue-group"><div class="queue-head"${rowsMove() ? vt('h-done', 'row') : ''}><span>You decided today</span><span class="n">${C.decidedToday}</span></div>${D.length ? `<div class="ledger">${ledgerRows(D)}</div>` : '<p class="faint" style="padding:0 var(--space-3);font-size:var(--text-sm);margin:0">Nothing yet today.</p>'}</div></aside></div>`;
     }
-    const x = inboxPick(L, S.open);
+    // While a decision is on its way (Face ID, the hold) the item stays as it was pressed.
+    const x = deciding && S.shown?.id === S.open ? S.shown : inboxPick(L, S.open);
     if (!x) return (S.stale = S.open), head() + `<div class="inbox"><section class="focus" aria-labelledby="ttl">${staleNotice()}</section>${queue()}</div>`;
     S.open = x.id;
+    pin(x);
     const t = tname(x.id);
     return head() + `<div class="inbox">
       <section class="focus" aria-labelledby="ttl">
@@ -1365,13 +1403,13 @@ const Inbox = (() => {
     const L = list(); if (L.length < 2) return;
     const i = L.findIndex(x => x.id === S.open);
     const next = L[(i + d + L.length) % L.length].id;
-    transition(d > 0 ? 'next' : 'prev', () => { dropGhost(next); S.stale = null; S.open = next; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(next); toTop(); }, d, () => [next]).then(focusTitle);
+    transition(d > 0 ? 'next' : 'prev', () => { dropGhost(next); S.stale = null; S.open = next; S.dock = 'ready'; S.note = S.kept?.get(next) || ''; S.choice = ''; setHash(next); toTop(); }, d, () => [next]).then(focusTitle);
   }
   function openItem(id) {
     if (id === S.open && id !== S.stale) return;
     const L = list();
     const i = L.findIndex(x => x.id === S.open), j = L.findIndex(x => x.id === id);
-    transition('open', () => { dropGhost(id); S.stale = null; S.open = id; S.dock = 'ready'; S.note = ''; S.choice = ''; setHash(id); toTop(); }, j - i, () => [id]).then(focusTitle);
+    transition('open', () => { dropGhost(id); S.stale = null; S.open = id; S.dock = 'ready'; S.note = S.kept.get(id) || ''; S.choice = ''; setHash(id); toTop(); }, j - i, () => [id]).then(focusTitle);
   }
   function dropGhost(next) { if (S.ghost && S.ghost.id !== next) S.ghost = null; }
 
@@ -1410,8 +1448,12 @@ const Inbox = (() => {
   async function decide(which) {
     // Answering the question about a note: the item, note and version are the ones it showed, whatever a refresh brought.
     const asking = S.dock === 'confirm';
-    const x = asking && S.asked?.id === S.open ? S.asked : list().find(y => y.id === S.open);
-    if (!x || deciding || failedAt || !x.dock.send || (S.ghost && x.id === S.ghost.id)) return;
+    // Otherwise it is the item as drawn (S.shown), never the newer one a refresh put in the list: taking that approved
+    // words the owner had not seen (5dte). Nothing is decided when the drawn item isn't the open one, or in the moment
+    // after its words changed.
+    const x = asking && S.asked?.id === S.open ? S.asked : S.shown;
+    if (!x || x.id !== S.open || deciding || failedAt || !x.dock.send || (S.ghost && x.id === S.ghost.id)) return;
+    if (S.changed?.id === x.id && Date.now() - S.changed.at < CHANGED_HOLD) return;
     // Its buttons land where Approve was: the second tap of a double tap is not an answer.
     if (asking && Date.now() - S.askedAt < 600) return;
     const note = asking ? S.note : $('note')?.value.trim() || '';
@@ -1445,12 +1487,13 @@ const Inbox = (() => {
         if (e.status === 409) S.choice = '';
         S.faceErr = { id: x.id, text: e.code === 'changed' || e.code === 'gone' ? (e.code === 'gone' ? e.message : 'This item changed since you opened it. Look at it again: nothing was done.') : e.message };
         S.dock = asking && e.status !== 409 ? 'confirm' : 'ready'; render();
-        if (e.status === 409) refresh(true).catch(() => {}).then(() => { if (S.active && S.open === x.id) { sync(); render(true); renderChrome(); } });
+        if (e.status === 409) refresh(true).catch(() => {}).then(() => { if (S.active && S.open === x.id) { sync(); redrawOpen(); renderChrome(); } });
         document.querySelector(`.dock [data-act="${which}"]`)?.focus();
         return;
       }
       if (!S.active || S.open !== x.id) { deciding = false; if (done) refresh().catch(() => {}); return; }
     }
+    S.kept?.delete(x.id);
     S.which = which; S.dock = 'sent'; render();
     document.querySelector(`.qitem[data-id="${CSS.escape(x.id)}"]`)?.classList.add('is-done');
     await wait(tok('--dur-hold') || 560);
@@ -1508,15 +1551,22 @@ const Inbox = (() => {
         // fetch it again and open it as it is now (or the notice, if it's gone) to look at again.
         if (err.status === 409) {
           // What the owner typed stays, also if they've left the Inbox meanwhile; a picked option may mean another now.
+          // Busy with the next one already: that stays on screen, and this one waits in the list with its note.
+          if (S.active && S.open && S.open !== k && (deciding || S.note || S.choice !== '' || S.dock !== 'ready')) {
+            S.kept.set(k, h.note || '');
+            (opts.keepalive ? Promise.resolve() : refresh(true)).catch(() => {}).then(() => { renderChrome(); toast(`${err.message} It’s back in your Inbox: ${h.x.title}`, { error: true }); });
+            return;
+          }
           S.open = k; S.dock = 'ready'; S.note = h.note || ''; S.choice = '';
           if (S.active) setHash(k);
           (opts.keepalive ? Promise.resolve() : refresh(true)).catch(() => {}).then(() => {
             if (S.active && S.open === k && err.code === 'note-first') { sync(); renderChrome(); askFirst(list().find(y => y.id === k) || h.x); }
-            else if (S.active && S.open === k) { sync(); render(true); renderChrome(); focusTitle(); showToast(err.message, { error: true }); }
+            else if (S.active && S.open === k) { sync(); if (err.code === 'changed') S.changed = { id: k, at: Date.now() }; render(true); renderChrome(); focusTitle(); showToast(err.message, { error: true }); }
             else if (!opts.keepalive) { renderChrome(); toast(`${err.message} It’s back in your Inbox: ${h.x.title}`, { error: true }); }
           });
           return;
         }
+        S.kept.set(k, h.note || '');
         if (S.active) {
           S.items.splice(Math.min(h.i, S.items.length), 0, h.x);
           retryKey = k; retryBody = h;
@@ -1536,7 +1586,7 @@ const Inbox = (() => {
     if (!retryKey) return;
     const k = retryKey; retryKey = null;
     clearTimeout(toastTimer); $('toasts').innerHTML = '';
-    S.open = k; S.dock = 'ready'; render(); focusTitle();
+    S.open = k; S.dock = 'ready'; S.note = S.kept.get(k) || ''; S.choice = ''; render(); focusTitle();
   }
 
   document.addEventListener('click', e => {
@@ -1576,7 +1626,7 @@ const Inbox = (() => {
     S.active = true;
     const prevKeys = list().map(x => x.id).join('|'), prevOpen = S.open;
     if (state) sync();
-    if (key && key !== S.open && (fresh || !refreshing)) { S.open = key; S.dock = 'ready'; S.note = ''; S.choice = ''; }
+    if (key && key !== S.open && (fresh || !refreshing)) { S.open = key; S.dock = 'ready'; S.note = S.kept?.get(key) || ''; S.choice = ''; }
     if (fresh || !refreshing) { render(true); return; }
     // The notice is up: leave it be, so it isn't redrawn or read out again every few seconds.
     if (S.stale && S.stale === S.open) { patch(); return; }
@@ -1584,12 +1634,53 @@ const Inbox = (() => {
     // only the head and the queue (counts, rows, Working now) are redrawn, and only when they changed.
     const openStill = !!S.open && S.open === prevOpen && list().some(x => x.id === S.open);
     const same = prevKeys === list().map(x => x.id).join('|');
+    // Its words changed, or it was decided elsewhere: drawn again at once, whatever the owner is doing, and said.
+    const open = openStill && !deciding && S.shown?.id === S.open && list().find(x => x.id === S.open);
+    if (open && (isNew(S.shown, open) || isGhost(open) !== S.gone)) { redrawOpen(); return; }
     const typing = document.activeElement?.id === 'note' || document.activeElement?.name === 'ans';
     const folded = !!document.querySelector('.focus details[open]');
     if (openStill && (same || typing || folded || S.dock !== 'ready')) { patch(); return; }
     keepPlace(render);
   }
   const swap = (sel, html) => { const el = document.querySelector(sel); if (!el) return; const n = document.createElement('div'); n.innerHTML = html; const next = n.firstElementChild; if (el.outerHTML !== next.outerHTML) el.replaceWith(next); return next; };
+  // The open item drawn again under the owner: the page stays where it is, folds stay open, and the box they are writing
+  // in stays the very same box, so the caret, the phone's keyboard and the mic carry on.
+  function redrawOpen() {
+    const field = document.querySelector('.focus > .dock > .field'), at = document.activeElement;
+    const inside = !!at?.closest?.('.focus') && at.id !== 'note', picked = at?.name === 'ans';
+    const words = d => d.querySelector('summary')?.textContent.trim();
+    const folds = [...document.querySelectorAll('.focus-body details[open]')].map(words);
+    // The line being read: the first one on screen that the new words still have stays where it is. keepPlace() alone
+    // holds the top of the item, so a longer paragraph above would push the one being read down.
+    const lines = () => [...document.querySelectorAll('.focus-body :is(p, li, h1, h2, h3, h4, pre, dd)')].map(el => ({ text: el.textContent.trim(), at: el.getBoundingClientRect() })).filter(l => l.text && l.at.height);
+    const bar = parseFloat(getComputedStyle(ROOT).scrollPaddingTop) || 0;
+    const reading = scrollY < 4 ? [] : lines().filter(l => l.at.top >= bar && l.at.top < innerHeight);
+    keepPlace(() => {
+      if (!field) render(true);
+      else {
+        const box = document.createElement('div');
+        box.innerHTML = S.last = draw();
+        for (const s of ['.focus-head', '.focus-body']) document.querySelector(`.focus > ${s}`).replaceWith(box.querySelector(`.focus > ${s}`));
+        const dock = field.parentElement, next = box.querySelector('.focus > .dock'), theirs = next.querySelector(':scope > .field');
+        if (!theirs) dock.replaceWith(next);
+        else {
+          const ta = field.querySelector('#note'), now = theirs.querySelector('#note'), kids = [...next.children], i = kids.indexOf(theirs);
+          ta.placeholder = now.placeholder; ta.setAttribute('aria-label', now.getAttribute('aria-label'));
+          ta.removeAttribute('aria-invalid'); ta.removeAttribute('aria-describedby'); field.querySelector('#noteErr')?.remove();
+          dock.className = next.className;
+          [...dock.children].forEach(c => { if (c !== field) c.remove(); });
+          field.before(...kids.slice(0, i)); field.after(...kids.slice(i + 1));
+        }
+        patch();
+      }
+      document.querySelectorAll('.focus-body details').forEach(d => { if (folds.includes(words(d))) d.open = true; });
+    });
+    const now = reading.length ? lines() : [], held = reading.find(l => now.some(n => n.text === l.text));
+    const by = held ? now.find(n => n.text === held.text).at.top - held.at.top : 0;
+    if (Math.abs(by) > 0.5) scrollTo({ top: scrollY + by, behavior: 'instant' });
+    // Focus that was on something redrawn: the same answer if it is still there, else the title, never a button.
+    if (inside && !at.isConnected) (picked && document.querySelector('.focus input[name="ans"]:checked') || $('ttl'))?.focus({ preventScroll: true });
+  }
   function patch() {
     keepPlace(() => {
       swap('#view .page-head', head());
@@ -1797,11 +1888,12 @@ async function faceFirst(sent, ask) {
     if (r.ok && !j.error) return { done: true };
     if (!(r.status === 403 && j.signWith && FACE_AGAIN.has(j.code))) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status, code: j.code || '' });
     item = j.signWith;
+    asDrawn(item, list[i]);
   }
   // This device's window is open: no Face ID at the tap. The decision waits out its Undo as usual and is then sent
-  // asking for the window (useGrace), at the version the probe named; post() asks for Face ID if it closed meanwhile.
+  // asking for the window (useGrace), at the version that was drawn; post() asks for Face ID if it closed meanwhile.
   if (graceOpen()) {
-    const out = list.map((b, k) => k === i ? { ...b, version: b.version ?? item.version ?? undefined, useGrace: true } : b);
+    const out = list.map((b, k) => k === i ? { ...b, useGrace: true } : b);
     return { body: Array.isArray(sent) ? out : out[0] };
   }
   const faceId = await faceAssert(item, list[i]);
@@ -3610,10 +3702,12 @@ function patchRegions(root, regions, parts, fill) {
       if (parts.get(r) === html) continue;
       const old = root.querySelector(`[data-r="${r}"]`);
       if (!old) continue;
-      if (old.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) continue;
+      const at = document.activeElement, typing = old.contains(at) && /^(TEXTAREA|INPUT|SELECT)$/.test(at.tagName);
       if (old.querySelector('.p-pop:not([hidden]), [data-hold]')) continue;
       const tpl = document.createElement('template'); tpl.innerHTML = html;
       const el = tpl.content.firstElementChild;
+      // Typing there puts off everything but this: what is being decided on now reads differently.
+      if (typing && !itemsChanged(old, el).length) continue;
       old.querySelectorAll('details[data-key]').forEach(d => { const n = el.querySelector(`details[data-key="${CSS.escape(d.dataset.key)}"]`); if (n) n.open = d.open; });
       // What the owner typed stays through a redraw. The charter box is also the thing saved and approved: while it
       // shows their words and not the new text, its form keeps the version those words were written over, or the save
@@ -3630,12 +3724,51 @@ function patchRegions(root, regions, parts, fill) {
         now.querySelector('[data-ch-save]').disabled = false;
       });
       old.querySelectorAll('input[type="radio"]:checked').forEach(i => { const n = el.querySelector(`input[name="${CSS.escape(i.name)}"][value="${CSS.escape(i.value)}"]`); if (n && n.parentElement.textContent === i.parentElement.textContent) n.checked = true; });
-      fill?.(el);
+      fill?.(el, old);
+      const caret = typing && caretOf(at);
       keepHeight(old, el);
       old.replaceWith(el);
+      caret && caret(el);
       parts.set(r, html);
     }
   });
+}
+// What the owner decides on a project or task page carries data-item (which one) and data-v (the version its words were
+// drawn at). Those on both drawings that read differently now, if the owner could see them: not one in a closed fold.
+// The charter goes by its words, not its version: the owner's own save moves that too, and a draft has none of its own.
+function itemsChanged(old, el) {
+  const text = root => root.querySelector('#ch-text'), lf = s => s.replace(/\r\n/g, '\n');
+  const moved = (was, now) => {
+    if (was.dataset.item !== 'charter') return !!was.dataset.v && !!now.dataset.v && was.dataset.v !== now.dataset.v;
+    const next = lf(text(now).defaultValue);
+    return lf(text(was).defaultValue) !== next && lf(text(was).value) !== next;
+  };
+  return [...old.querySelectorAll('[data-item]')].filter(was => !was.closest('details:not([open])'))
+    .map(was => [was, el.querySelector(`[data-item="${CSS.escape(was.dataset.item)}"]`)]).filter(([was, now]) => now && moved(was, now));
+}
+// Say so by its buttons. The line stays through later redraws, until the owner decides or leaves the page.
+function sayChanged(el, old) {
+  if (!old) return;
+  for (const [, now] of itemsChanged(old, el)) {
+    // The charter: by its Approve button if it has one. Words of the owner's own stay in the box (data-next).
+    const by = now.dataset.item === 'charter' && el.querySelector('[data-item="charter-approve"]') || now;
+    by.insertAdjacentHTML('afterbegin', changedNote(now.dataset.next ? 'The charter changed while you were writing. Your words are still here, and nothing has been saved.' : CHANGED));
+  }
+  old.querySelectorAll('[data-item] > [data-said]').forEach(p => {
+    const now = el.querySelector(`[data-item="${CSS.escape(p.parentElement.dataset.item)}"]`);
+    if (now && !now.querySelector(':scope > [data-said]')) now.prepend(p.cloneNode(true));
+  });
+}
+// A press in the moment after its words changed was meant for the old ones.
+const justChanged = b => { const p = b.closest('[data-item]')?.querySelector(':scope > [data-said]'); return !!p && Date.now() - Number(p.dataset.said) < CHANGED_HOLD; };
+// Where the owner was typing, to put them back in the same box of the new drawing.
+function caretOf(at) {
+  const { id, name, value, selectionStart: a, selectionEnd: b, scrollTop } = at;
+  return el => {
+    const n = id ? el.querySelector(`#${CSS.escape(id)}`) : el.querySelector(`input[name="${CSS.escape(name)}"][value="${CSS.escape(value)}"]`);
+    n?.focus({ preventScroll: true });
+    if (n?.tagName === 'TEXTAREA') { n.setSelectionRange(a, b); n.scrollTop = scrollTop; }
+  };
 }
 
 // ---------- a project's Map tab (C-58) ----------
@@ -3987,8 +4120,8 @@ const Project = (() => {
         ${f.impact ? `<div><span class="p-lbl">If nobody fixes it</span>${md(f.impact)}</div>` : ''}
         ${f.ownerNote ? `<div><span class="p-lbl">Your call</span><p>“${esc(f.ownerNote)}”</p></div>` : ''}
         <details class="details p-tech" data-key="ft-${esc(f.id)}"><summary>${I('chevron-down')}Technical details</summary><div class="details-body">${md(`**What you asked for:** ${f.expected || ''}\n\n**What the auditor found:** ${f.observed || ''}\n\n**Evidence:** ${f.evidence || ''}`)}</div></details>
-        ${f.status === 'open' ? `<div class="field"><label class="field-label" for="fn-${esc(f.id)}">Note <span class="faint">(optional)</span></label><textarea class="input" id="fn-${esc(f.id)}" rows="2" placeholder="Why, in a few words"></textarea></div>
-          <div class="p-act"><button class="btn btn-primary" type="button" data-pa="finding" data-verdict="confirm" data-id="${esc(f.id)}"${vAttr(f.version)}>Yes, fix it</button><button class="btn btn-secondary" type="button" data-pa="finding" data-verdict="dismiss" data-id="${esc(f.id)}"${vAttr(f.version)}>No, it’s fine</button></div>` : ''}
+        ${f.status === 'open' ? `<div class="p-decide" data-item="finding:${esc(f.id)}"${vAttr(f.version)}><div class="field"><label class="field-label" for="fn-${esc(f.id)}">Note <span class="faint">(optional)</span></label><textarea class="input" id="fn-${esc(f.id)}" rows="2" placeholder="Why, in a few words"></textarea></div>
+          <div class="p-act"><button class="btn btn-primary" type="button" data-pa="finding" data-verdict="confirm" data-id="${esc(f.id)}"${vAttr(f.version)}>Yes, fix it</button><button class="btn btn-secondary" type="button" data-pa="finding" data-verdict="dismiss" data-id="${esc(f.id)}"${vAttr(f.version)}>No, it’s fine</button></div></div>` : ''}
       </div></details>`;
     const group = (title, list) => list.length ? `<section class="p-sec"><h3 class="p-h3">${title} <span class="n">${list.length}</span></h3><div class="p-docs">${list.map(fold).join('')}</div></section>` : '';
     const past = p.events.filter(e => e.type === 'audit');
@@ -4023,15 +4156,15 @@ const Project = (() => {
     const ch = p.charter;
     // A blank charter with the lead's draft waiting (the Inbox's charter item, F-2): the editor starts from the draft, unsaved.
     const draft = !ch ? (state?.queue || []).find(q => q.kind === 'charter' && q.project === p.alias && q.draft)?.draft : '';
-    const charter = `<form class="p-charter" data-pa-form="charter-save"${vAttr(p.versions?.charter)}>
+    const charter = `<form class="p-charter" data-pa-form="charter-save" data-item="charter"${vAttr(p.versions?.charter)}>
         <div class="field"><label class="field-label" for="ch-text">The charter, in your words</label>
           <textarea class="input p-chtext" id="ch-text" rows="9" aria-describedby="ch-h"${draft ? ' data-draft' : ''}>${esc(draft || p.docs.charter)}</textarea>
           <span class="field-help" id="ch-h">${draft ? 'This is the lead’s draft, not saved yet. Change anything that isn’t in your words, then save it or approve it below.' : 'The team works from this. A change after you approved it asks you to approve again.'}</span></div>
         <div class="p-act"><button class="btn btn-secondary" type="submit" data-ch-save${draft ? '' : ' disabled'}>${draft ? 'Save the draft' : 'Save changes'}</button></div></form>
       ${ch && !ch.tampered ? `<div class="p-approved"><span class="p-lbl">You approved it ${day(ch.approvedAt)}</span>${ch.quote ? `<p>“${esc(ch.quote)}”</p>` : ''}</div>` : ''}
       ${!ch || ch.tampered ? `<form class="p-chapprove" data-pa-form="charter-approve"${vAttr(p.versions?.charter)}>
-        <div class="field"><label class="field-label" for="ch-q">Approve in your own words</label><textarea class="input" id="ch-q" rows="2" placeholder="Say in a few words what you approve" aria-describedby="ch-qe"></textarea><span class="field-error" id="ch-qe" hidden>${I('alert')}Say in a few words what you approve, so the team knows what you read.</span></div>
-        <div class="p-act"><button class="btn btn-primary" type="submit">Approve the charter</button></div></form>` : ''}`;
+        <div class="p-decide" data-item="charter-approve"><div class="field"><label class="field-label" for="ch-q">Approve in your own words</label><textarea class="input" id="ch-q" rows="2" placeholder="Say in a few words what you approve" aria-describedby="ch-qe"></textarea><span class="field-error" id="ch-qe" hidden>${I('alert')}Say in a few words what you approve, so the team knows what you read.</span></div>
+        <div class="p-act"><button class="btn btn-primary" type="submit">Approve the charter</button></div></div></form>` : ''}`;
     const rulings = `${p.rulings?.length ? `<ol class="p-rulings">${p.rulings.map(r => `<li><b class="num">${esc(r.n)}</b><span class="t"><span>${esc(r.text)}</span>${r.note ? `<span class="s">${esc(r.note)}</span>` : ''}</span></li>`).join('')}</ol>` : '<p class="p-quiet">No rulings yet.</p>'}
       <form class="p-ruling" data-pa-form="ruling">
         <div class="field"><label class="field-label" for="r-new">Add a ruling</label><textarea class="input" id="r-new" rows="2" placeholder="For example: no modal dialogs, edit in place" aria-describedby="r-h"></textarea><span class="field-help" id="r-h">Every agent on ${a} follows it from their next step.</span></div>
@@ -4083,7 +4216,7 @@ const Project = (() => {
       <p id="paud-d">Independent checkers look over what’s built so far, against your charter, outcomes and spec. It costs from today’s spend. Anything only you can decide comes to your Inbox.</p>
       <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Not now</button><button class="btn btn-primary" type="button" value="go">Run the audit</button></div></dialog>`;
 
-  const patch = (root, regions) => patchRegions(root, regions, parts, fillLazy);
+  const patch = (root, regions) => patchRegions(root, regions, parts, (el, old) => { fillLazy(el); sayChanged(el, old); });
   const fillLazy = root => root.querySelectorAll('details[open] > [data-lazy]').forEach(b => { if (!b.childElementCount) b.innerHTML = lazy.get(b.parentElement.dataset.key)?.() || ''; });
 
   function draw(p, tab, sub) {
@@ -4231,6 +4364,7 @@ const Project = (() => {
       case 'start': run(b, { action: 'lead-start', project: a }, `Starting the lead for ${a} in a terminal on this PC`, 'Starting…'); break;
       case 'audit': confirmIn('p-audit', () => { b.focus(); run(b, { action: 'audit', project: a }, `Started an audit of ${a}`, 'Starting…'); }); break;
       case 'finding': {
+        if (justChanged(b)) return;
         const note = ($(`fn-${b.dataset.id}`)?.value || '').trim();
         run(b, { action: 'finding', project: a, id: b.dataset.id, verdict: b.dataset.verdict, note, version: b.dataset.v }, b.dataset.verdict === 'confirm' ? 'Asked the team to fix it' : 'Marked it fine');
         break;
@@ -4252,7 +4386,7 @@ const Project = (() => {
     const a = pa(), btn = f.querySelector('[type="submit"]'), ta = f.querySelector('textarea');
     const v = ta.value.trim();
     if (f.dataset.paForm === 'charter-approve' && !v) { $('ch-qe').hidden = false; ta.setAttribute('aria-invalid', 'true'); return ta.focus(); }
-    if (!v) return;
+    if (!v || justChanged(btn)) return;
     const body = f.dataset.paForm === 'charter-save' ? { action: 'charter-save', project: a, text: ta.value, base: f.dataset.v }
       : f.dataset.paForm === 'charter-approve' ? { action: 'charter-approve', project: a, quote: v, version: f.dataset.v }
       : { action: 'ruling', project: a, text: v };
@@ -4408,11 +4542,11 @@ const Task = (() => {
       ${q.options?.length ? `<fieldset class="choices"><legend class="section-label">Suggested answers</legend>${q.options.map((o, i) => `<label class="choice"><input type="radio" name="t-ans" value="${i}"> ${esc(o)}</label>`).join('')}</fieldset>` : ''}
       ${q.suggested ? `<p class="p-quiet">What it will do if you don’t mind: ${esc(q.suggested)}</p>` : ''}</section>${dock(v)}</div>`;
   };
-  const dock = v => v.dock === 'answer' ? `<form class="dock t-dock" aria-label="Answer the ${esc(v.role.toLowerCase())}" data-dock="answer"${vAttr(v.t.ask?.version)}>
+  const dock = v => v.dock === 'answer' ? `<form class="dock t-dock" aria-label="Answer the ${esc(v.role.toLowerCase())}" data-dock="answer" data-item="question"${vAttr(v.t.ask?.version)}>
       <label class="sr-only" for="t-own">${v.t.ask?.options?.length ? 'Or write your own answer' : 'Your answer'}</label>
       <textarea class="input" id="t-own" rows="1" placeholder="${v.t.ask?.options?.length ? 'Or write your own answer' : 'Your answer'}" aria-describedby="t-msg"></textarea>
       <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg hidden></span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Send answer</button></div></form>`
-    : `<form class="dock t-dock" aria-label="Approve the plan" data-dock="plan"${vAttr(v.t.planVersion)}>
+    : `<form class="dock t-dock" aria-label="Approve the plan" data-dock="plan" data-item="plan"${vAttr(v.t.planVersion)}>
       <div class="dock-row"><span class="dock-msg" id="t-msg" data-msg>Up to ${v.of} tries${v.limit ? ` · at most ${money(v.limit)}` : ''}</span><span class="spacer"></span><button class="btn btn-primary" type="submit" data-go>Approve plan</button></div>${faceOn() ? '' : '<p class="dock-face">Protect approvals with Face ID in <a class="link" href="#/settings">Settings &gt; Devices</a>.</p>'}</form>`;
 
   // ── Shown working (R18): pictures large, the recording first; the run log under it ──
@@ -4535,7 +4669,7 @@ const Task = (() => {
     const box = $('view'), root = box.querySelector(':scope > .task');
     const cls = `p-grid t-grid${failedAt ? ' is-stale' : ''}${v.dock ? ' has-dock' : ''}`;
     if (root && root.dataset.id === v.id) {
-      patchRegions(root, regions, parts, fillLazy);
+      patchRegions(root, regions, parts, (el, old) => { fillLazy(el); sayChanged(el, old); });
       const g = root.querySelector('.t-grid'); if (g) g.className = cls;
       return;
     }
@@ -4612,6 +4746,7 @@ const Task = (() => {
     const now = here(), own = now?.querySelector('textarea');
     if (!now) return toast(saidChanged(e), { error: true });
     if (own) own.value = typed;
+    now.querySelector(':scope > [data-said]')?.remove(); // said in full by the buttons instead
     reset(now, saidChanged(e));
   }
   function reset(form, err) {
@@ -4641,12 +4776,12 @@ const Task = (() => {
     const form = e.target.closest('.task [data-dock]');
     if (!form) return;
     e.preventDefault();
-    if (pend) return;
+    if (pend || justChanged(form)) return;
     const id = pageId, own = form.querySelector('textarea'), msg = form.querySelector('[data-msg]'), go = form.querySelector('[data-go]');
     let body, said, done;
     if (form.dataset.dock === 'answer') {
-      const pick = document.querySelector('.task input[name="t-ans"]:checked'), opts = seen.get(id)?.ask?.options || [];
-      const text = own.value.trim() || (pick ? opts[Number(pick.value)] || '' : '');
+      const pick = document.querySelector('.task input[name="t-ans"]:checked'), picked = pick?.closest('.choice').textContent.trim() || '';
+      const text = own.value.trim() || picked; // the answer as it reads on screen, not by its place in a newer list
       if (!text) { msg.hidden = false; msg.className = 'dock-msg is-error'; msg.innerHTML = `${I('alert')}Pick an answer or write your own.`; own.setAttribute('aria-invalid', 'true'); return own.focus(); }
       const who = (seen.get(id)?.meta.role || 'builder');
       body = { action: 'answer', id, text, version: form.dataset.v }; said = `Answered. The ${who} carries on.`; done = `Answered the ${who}.`;
@@ -4667,9 +4802,10 @@ const Task = (() => {
     if (!faceRisky(body) || !faceOn()) return hold(body);
     // Approving a plan asks for Face ID now, from the tap; the button stays as it is meanwhile.
     pend = { body: null, form, face: true };
+    form.setAttribute('data-hold', ''); // no redraw under an open Face ID: a refusal takes this off (reset)
     go.disabled = true; go.setAttribute('aria-busy', 'true');
     faceFirst(body).then(({ body: b, done: d }) => { pend = null; go.disabled = false; go.removeAttribute('aria-busy'); hold(b, d); }, e => {
-      pend = null; go.disabled = false; go.removeAttribute('aria-busy');
+      pend = null; go.disabled = false; go.removeAttribute('aria-busy'); form.removeAttribute('data-hold');
       if (isChanged(e)) return changed(id, e);
       reset(form, e.message);
     });
@@ -5414,12 +5550,13 @@ function busy() {
   return (el && ['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName)) || !!document.querySelector('.legacy details[open]:not([data-auto])');
 }
 
-// Refresh every 15 seconds while visible (the Inbox redraws only what changed, so it never waits on busy()).
+// Refresh every 15 seconds while visible (the Inbox and the project and task pages redraw only what changed, and keep
+// what is being typed, so they never wait on busy(): an item that changes under a note being written is said at once).
 setInterval(() => {
   refreshSoon.tries = 0;
   if (document.hidden) return;
   if (!state && !failedAt) return;
-  if (busy() && !/^#\/inbox|^$/.test(location.hash)) return;
+  if (busy() && !/^#\/(inbox|p|t)\b|^$/.test(location.hash)) return;
   refresh().catch(() => {});
 }, 15000);
 document.addEventListener('visibilitychange', () => { refreshSoon.tries = 0; if (!document.hidden && (state || failedAt)) refresh().catch(() => {}); });
