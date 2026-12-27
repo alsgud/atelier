@@ -33,6 +33,7 @@ import * as metrics from '../lib/metrics.mjs';
 import * as inbox from '../lib/inbox.mjs';
 import * as agentgit from '../lib/agentgit.mjs';
 import * as agentcli from '../lib/agentcli.mjs';
+import * as leadChats from '../lib/lead-chats.mjs';
 import { spawnAgent } from '../lib/bridge.mjs';
 import { settled } from '../lib/lead-activity.mjs';
 
@@ -2079,7 +2080,9 @@ function lead(alias) {
   if (starting && !opener && Date.now() - Number(starting[1]) < 30_000) return console.log(`the ${alias} lead is already starting`);
   // The number is only believed when that process still is this project's lead (tick.isLeadProcess).
   if (!starting && Number(held) && Number(held) !== process.pid && alive(Number(held)) && isLeadProcess(alias, Number(held))) return console.log(`the ${alias} lead is already running (pid ${held})`);
-  if (!asAgent && needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
+  // ATELIER_LEAD_CLAUDE: a test's stand-in .mjs for claude, run with node. It needs no terminal of its own.
+  const stub = process.env.ATELIER_LEAD_CLAUDE;
+  if (!asAgent && !stub && needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
     // The new console takes a few seconds to start its loop; hold the slot meanwhile so nothing else opens one.
     fs.writeFileSync(loopFile, `starting ${Date.now()}`);
     return;
@@ -2106,24 +2109,26 @@ function lead(alias) {
   // A stronger model the lead can consult when it chooses (Claude Code's advisor). config.leadAdvisor: a model, or
   // 'off'. Left out while that model is blocked, or its allowance is used up (lib/models.mjs); back at the next launch.
   const advisor = () => { const a = config().leadAdvisor === 'off' ? '' : config().leadAdvisor || 'claude-fable-5-2'; return a && !models.blocked(a) && !models.outUntil(a) ? a : ''; };
+  // The session before this one has ended: its chat must not stay in the Claude app twice (lib/lead-chats.mjs).
+  const setAside = () => { try { leadChats.setAside(alias); } catch { /* the scheduler's next pass */ } };
   const launch = first => {
     fs.rmSync(restartFlag, { force: true });
+    setAside();
     writePrompt();
     const team = project.teamModel(alias);
     const claudeArgs = ['--remote-control', `${alias} lead`, '--permission-mode', 'dontAsk',
       '--model', project.leadModel(alias), ...(team?.effort ? ['--effort', team.effort] : []),
       '--append-system-prompt-file', promptFile, '--settings', JSON.stringify({ ...settings, ...(advisor() && { advisorModel: advisor() }) }),
       first ? 'Start your shift.' : 'Fresh restart: start your shift. Read atelier/PLAN.md and atelier/LEDGER.md first; nothing from before the restart is in your memory.'];
-    // ATELIER_LEAD_CLAUDE: a test's stand-in .mjs for claude on the agent path, run with node.
-    const stub = process.env.ATELIER_LEAD_CLAUDE;
     const child = asAgent
       ? spawnAgent(stub ? process.execPath : 'claude', [...(stub ? [stub] : []), ...agentcli.forAgent(claudeArgs)], { mode: 'console', cwd, vars: { ATELIER_ROLE: 'lead', ATELIER_PROJECT: alias, ATELIER_ROOT: cwd } })
-      : spawn('claude', claudeArgs, { cwd: repoPath, stdio: 'inherit', env: atelierEnv({ role: 'lead', project: alias }, '', repoPath) });
+      : spawn(stub ? process.execPath : 'claude', [...(stub ? [stub] : []), ...claudeArgs], { cwd: repoPath, stdio: 'inherit', env: atelierEnv({ role: 'lead', project: alias }, '', repoPath) });
     fs.writeFileSync(path.join(project.dir(alias), 'lead.pid'), String(child.pid));
     events.emit(alias, 'lead', first ? 'lead started' : 'lead restarted fresh');
     const keeper = asAgent && leadKeeper(alias, repoPath, base, cwd, runFolder);
     child.on('exit', code => {
       if (keeper) keeper.stop();
+      setAside();
       // The dashboard's "restart lead" ends the session with a restart flag; anything else ends the loop.
       if (fs.existsSync(restartFlag) && !fs.existsSync(stopFlag)) return launch(false);
       process.exit(code ?? 0);
@@ -2171,6 +2176,7 @@ function leadContext(alias) {
   if (!process.stdin.isTTY && !AGENT) try {
     const input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
     if (input.transcript_path) fs.writeFileSync(path.join(project.dir(alias), 'lead-transcript.txt'), input.transcript_path);
+    leadChats.note(alias, input.session_id, input.transcript_path);
   } catch { /* still give the context */ }
   const repo = AGENT ? process.env.ATELIER_ROOT || process.cwd() : resolveRepo(alias);
   const p = project.load(alias);
@@ -2209,6 +2215,7 @@ async function leadStopHook(alias) {
   writeJson(path.join(leadState(alias), 'turn-ended.json'), { at: Date.now() });
   // As the agent these are the wrapper's to record (leadKeeper): they are owner state.
   if (input.session_id && !AGENT) budget.recordLead(alias, input.session_id, input.transcript_path);
+  if (!AGENT) try { leadChats.note(alias, input.session_id, input.transcript_path); } catch { /* still decide */ }
   // The tick's wake-up reads this to tell an idle lead from a busy one (lib/tick.mjs wakeIdleLeads).
   if (input.transcript_path && !AGENT) fs.writeFileSync(path.join(project.dir(alias), 'lead-transcript.txt'), input.transcript_path);
   // Going idle with no watch running means the owner's answers reach nobody until a restart. The watch costs
