@@ -2759,6 +2759,7 @@ function eventWords(e, alias) {
       const head = m.replace(/^[A-Z]+-\d+:?\s*/, '').replace(/^owner (?:wants this fixed|says this is fine):\s*/, '').replace(/\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*$/, '');
       return S(w, scrub(head) || 'a problem the auditor found', m);
     }
+    case 'picture-note-closed': return S('You closed your note on a picture');
     case 'ruling': return auto('New ruling:', m.replace(/^[A-Z]+-\d+:\s*/, '').replace(/^Correction to [A-Z]+-\d+:\s*/, 'Correction: '));
     case 'gate':
       if ((x = m.match(/^(\w+) (approved|skipped|reopened)( by owner| by the lead)?/))) return S(`The ${x[1]} ${was(x[1])} ${x[2]}${x[3] === ' by owner' ? ' by you' : x[3] ? ' by the lead' : ''}`, '', m);
@@ -3951,6 +3952,17 @@ function caretOf(at) {
   };
 }
 
+// ---------- notes on a spot of a picture (C-66) ----------
+// dashboard/map/notes.js holds them, lays them over an opened picture and sends what the owner writes. It is fetched when
+// first needed; Talk hands it the viewer (talk.js, cover), the Map tab hands its list to the areas.
+const PicNotes = (() => {
+  let coming = null;
+  const url = (port, p) => (port && p ? `${location.protocol}//${location.hostname}:${vport(port)}${p}` : null);
+  const code = () => (coming ||= import('./map/notes.js').then(m => { m.start({ get, post, url }); return (api.now = m); }, e => { coming = null; throw e; }));
+  const api = { code, now: null };
+  return api;
+})();
+
 // ---------- a project's Map tab (C-58) ----------
 // dashboard/map/ draws the map and knows nothing of the dashboard; this is its place in it. It hands over the answers of
 // GET /api/map/<alias>, asks for news every few seconds while the tab is open and on screen (asking with the version it
@@ -3964,22 +3976,34 @@ const MapTab = (() => {
   // The map as it is, and what it knows of its things (V), to find the one an address names (#/p/<alias>/map/<subject>).
   let known = null, want = '';
   const code = () => (coming ||= Promise.all([import('./map/map.js'), import('./map/base.js')]).then(([m, b]) => { known = b.V; return (map = m); }, e => { coming = null; throw e; }));
-  const arrive = () => { const o = want && on && known?.P?.by?.[want]; if (o) { want = ''; map.show(o); } };
+  // One that has an area is opened by area.js, which owns that address: showing it on the map too would close it again.
+  const arrive = () => { if (known?.m?.areas?.some(x => x.id === want)) want = ''; const o = want && on && known?.P?.by?.[want]; if (o) { want = ''; map.show(o); } };
   function goTo(id) { want = id; arrive(); }
   const at = (port, p) => (port && p ? `${location.protocol}//${location.hostname}:${vport(port)}${p}` : null);
 
   // It fails rather than hangs, or the map would stand on "Opening the map".
   async function ask(a, had) {
     const mine = turn, m = await get(`/api/map/${encodeURIComponent(a)}${had ? `?v=${encodeURIComponent(had)}` : ''}`, { signal: AbortSignal.timeout(LONGEST) });
-    if (!m.same) for (const n of m.nodes) if (n.kind === 'pic') { n.small = at(m.viewPort, n.small); n.large = at(m.viewPort, n.large); }
+    if (!m.same) for (const n of [...m.nodes, ...(m.areaPics || [])]) if (n.kind === 'pic') { n.small = at(m.viewPort, n.small); n.large = at(m.viewPort, n.large); }
     if (!m.same && m.nodes.length) last.set(a, m);
     if (mine === turn) { v = m.v; down = false; making = !m.same && m.building && !m.nodes.length; }
     return m;
   }
   // While it can't be reached, or its first map is being made, the map asks by itself (map.js).
   function next() { clearTimeout(timer); timer = setTimeout(news, EVERY); }
+  // The notes the owner left on pictures. Apart from the map: one that can't be read costs the map nothing.
+  let hear = null;
+  async function notes(a) {
+    const mine = turn;
+    try {
+      const n = await PicNotes.code(); if (mine !== turn) return;
+      hear ||= n.watch(of => { if (of === on && map) map.notes(n.of(of)); });
+      await n.load(a);
+    } catch { /* the next round asks again */ }
+  }
   async function news() {
     const mine = turn;
+    if (on && map && !down && !document.hidden) notes(on);
     if (on && map && !down && !making && !document.hidden) {
       try {
         const m = await ask(on, v);
@@ -4035,11 +4059,13 @@ const MapTab = (() => {
         load: ({ v: had }) => { const m = !had && last.has(a) ? Promise.resolve(last.get(a)) : ask(a, had); m.then(() => setTimeout(arrive, 50), () => {}); return m; }, // once the map has drawn it
         onTalk: typeof Talk === 'undefined' ? undefined : x => tell(a, x),
         // The dashboard's own viewer. A task's picture is known to the lead by its file; any other says its own name.
-        onOpen: typeof Talk !== 'undefined' && Talk.look && (({ list, index, from }) => Talk.look(list.map(x => ({
-          a, id: taskPicture(x.id) || x.id, src: x.src, title: x.title, on: 'map',
+        onOpen: typeof Talk !== 'undefined' && Talk.look && (({ list, index, from, note }) => Talk.look(list.map(x => ({
+          a, pic: x.id, id: taskPicture(x.id) || x.id, src: x.src, title: x.title, on: 'map',
           ...(!taskPicture(x.id) && { say: () => tell(a, { id: x.id, kind: 'pic', name: x.title }) }),
-        })), index, from)),
+        })), index, from, 0, note)),
       });
+      if (PicNotes.now) map.notes(PicNotes.now.of(a));
+      notes(a);
       v = last.get(a)?.v;
       if (v) news(); else next();
     }, () => { if (mine === turn) { on = ''; box.innerHTML = loadError('The map'); } }); // the next refresh tries again

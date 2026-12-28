@@ -19,6 +19,8 @@
 //   map.update(answer)            a later answer, whole: new states, words and things come in where they belong and
 //                  nothing else moves. { offline: true } or { offline: false } changes only the notice. While it is
 //                  up the map asks by itself, as after a failed ask, so what the notice promises is true.
+//   map.notes(list)               the owner's notes on pictures, whenever they change. onOpen then also gets note: the id
+//                  of the one to open at once, or undefined.
 //   One subject, stood in, is area.js. It keeps its place in the address by itself (#/p/<project>/map/<subject>).
 //   map.unmount()  when the tab is left: every listener, timer and picture goes.
 //
@@ -46,10 +48,12 @@ export function mount(element, opts = {}) {
   Object.assign(V, {
     root, opts, off, m: null, P: null, views: {}, view: remembered(), images: new Map(), cam: { x: 0, y: 0, k: 1 }, w: 0, h: 0, dpr: 1, phone: false, near: 9, col: {}, lines: [], lineIn: 0, focus: null, trail: null, hover: null, sel: null, pick: null,
     query: '', hits: [], group: null, kept: null, held: null, tween: null, glide: null, fingers: new Map(), moving: false, zooming: false, touch: matchMedia('(pointer: coarse)').matches, opened: null, path: [], peek: null, pops: [], marks: new Map(), stands: {}, time: 0, offline: false, failed: false, misses: 0, ask: null, asked: false, frame, dt: 16, last: 0, settled: false, spreadKey: '',
-    area: null, album: null, backing: false, wants: null, minute: 0, deaf: 0, closer: null,
+    area: null, album: null, notes: [], backing: false, wants: null, minute: 0, deaf: 0, closer: null,
   });
   Room.reset(); Story.now = Story.at = null; page(root); element.append(root); colours(); size(); listen(off.signal); state(); refresh();
 }
+/* The owner's notes on pictures (notes.js), whole. They are shown only in an area; the map itself stays as it is. */
+export function notes(l) { if (!V.root) return; V.notes = l; if (V.m) Area.paint(); }
 export function unmount() {
   if (!V.root) return; V.off.abort(); V.watch?.disconnect(); V.themes?.disconnect(); cancelAnimationFrame(V.raf); for (const t of ['peekTimer', 'askTimer', 'popTimer', 'spare', 'sharp', 'again', 'slow', 'tick', 'minute']) clearTimeout(V[t]); clearInterval(V.tick);
   for (const i of V.images?.values() || []) i.onload = i.onerror = null; V.root.remove(); for (const k of Object.keys(V)) delete V[k];

@@ -66,6 +66,10 @@
 .pm-area .pm-ar-word { display: block; width: 100%; min-height: 44px; padding: var(--space-2) 0; text-align: left; } .pm-ar-word span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; height: 66px; overflow-wrap: anywhere; } .pm-ar-word .pm-hand { line-height: 22px; } .pm-ar-print { font-size: 15px; line-height: 22px; } .pm-ar-word small { display: block; color: var(--text-3); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .pm-map .pm-area .pm-ar-about { color: var(--text); margin-left: calc(-1 * var(--space-3)); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-3); }
 
+/* ── The owner's notes on pictures: how one stands, on its picture's frame, and the button that lists them ── */
+.pm-ar-chip { position: absolute; z-index: 2; left: var(--space-2); bottom: var(--space-2); max-width: calc(100% - 2 * var(--space-2)); box-sizing: border-box; text-align: left; padding: 2px var(--space-2); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-1); color: var(--text); font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); } .pm-ar-chip.pm-ar-working { color: var(--active); }
+.pm-ar-mine { position: relative; min-height: 44px; } .pm-map .pm-area .pm-ar-notes { margin-left: calc(-1 * var(--space-3)); color: var(--text); } .pm-map .pm-area .pm-ar-notes:disabled { color: var(--text-3); }
+
 /* ── The other pictures: eight frames and a stack of the older ones ── */
 .pm-ar-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-4) var(--space-3); --pic: 150px; } .pm-ar-pic .pm-frame { height: var(--pic); }
 .pm-area .pm-ar-fold { grid-column: span 2; align-self: start; display: block; text-align: left; color: var(--text-2); } .pm-ar-fold > :last-child { display: block; padding-top: var(--space-2); }
@@ -81,7 +85,7 @@
 @container area (max-width: 999px) {
   .pm-room > .pm-ar-in { --now: clamp(200px, calc(100cqh - 150px), 460px); grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "head head" "main work" "said said" "pics pics"; }
   .pm-ar-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pm-area .pm-ar-fold { grid-column: auto; } .pm-ar-all { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-  .pm-ar-said { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--space-5); } .pm-ar-said :is(h3, .pm-ar-about) { grid-column: 1 / -1; justify-self: start; }
+  .pm-ar-said { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--space-5); } .pm-ar-said :is(h3, .pm-ar-about, .pm-ar-mine) { grid-column: 1 / -1; justify-self: start; } .pm-area .pm-ar-mine .pm-ar-more { left: 0; right: auto; }
 }
 /* An upright phone: one below the other. */
 @container area (max-width: 639px) {

@@ -1,0 +1,49 @@
+/* Notes on a spot of a picture, over the full-screen viewer (notes.js; the viewer itself is .is-zoom in talk.css). Every
+   colour, size and time is a token. What is pressed is plain: one button to start, one box to write in, and before and
+   after. Red only on a note that waits for the owner, lilac only on one somebody is at. */
+.pn-on { position: absolute; pointer-events: none; }
+.pn-on[hidden], .pn-go[hidden], .pn-card[hidden], .pn-look[hidden], .pn-spot[hidden], .zm-row[hidden] { display: none; }
+
+/* The way in, across from Close, so that it can come and go without moving the controls at the foot. */
+.pn-go { position: absolute; top: calc(env(safe-area-inset-top, 0px) + var(--space-3)); left: calc(env(safe-area-inset-left, 0px) + var(--space-3)); min-height: 48px; max-width: calc(100% - 88px); padding: 0 var(--space-4); border: 0; border-radius: var(--radius-lg); background: var(--overlay-media); color: var(--text-on-media); font-size: var(--text-base); font-weight: var(--weight-medium); text-align: left; cursor: pointer; transition: opacity var(--dur-base) var(--ease-enter); }
+.pn-go[aria-busy] { opacity: 0.6; } .pn-go:focus-visible, .pn-pin:focus-visible, .pn-spot:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: 2px; }
+[data-rest] :is(.pn-go, .pn-pin:not(.is-changed)):not(:focus-visible) { opacity: 0; transition-duration: var(--dur-slow); }
+
+/* ── Spots on the picture: a light line with a dark one round it, seen on any picture ── */
+.pn-pin, .pn-spot, .pn-ring { position: absolute; box-sizing: border-box; padding: 0; border: 2px solid var(--text-on-media); border-radius: var(--radius-xs); background: transparent; box-shadow: 0 0 0 1px var(--overlay-media), inset 0 0 0 1px var(--overlay-media); }
+.pn-pin { pointer-events: auto; cursor: pointer; transition: opacity var(--dur-base) var(--ease-enter); } .pn-pin::after { content: ""; position: absolute; inset: min(-2px, calc((100% - 48px) / 2)); }
+.pn-pin.is-half { border-style: dashed; } .pn-spot { pointer-events: none; }
+.pn-chip { position: absolute; z-index: 1; left: -2px; top: calc(100% + 6px); padding: 2px var(--space-2); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-1); color: var(--text); font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); white-space: nowrap; }
+.pn-pin.is-low .pn-chip { top: auto; bottom: calc(100% + 6px); } .pn-pin.is-right .pn-chip { left: auto; right: -2px; } .pn-pin.is-working .pn-chip, .pn-state.is-working { color: var(--active); }
+
+/* ── Writing: a box beside the picture, or under it on a phone, always above the keyboard ── */
+.vw-over .pn-card { position: absolute; z-index: 2; box-sizing: border-box; outline: 0; cursor: default; background: var(--surface); color: var(--text); box-shadow: var(--shadow-3); user-select: text; -webkit-user-select: text; overflow: hidden auto; overscroll-behavior: contain; }
+.pn-card { left: 0; right: 0; bottom: var(--pn-kb, 0px); max-height: calc((100% - var(--pn-kb, 0px) - var(--pn-top, 0px)) * 0.62); padding: var(--space-3) var(--space-4) max(var(--safe-bottom), var(--space-3)); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.pn-h { margin: 0; font-size: var(--text-md); line-height: var(--leading-md); font-weight: var(--weight-semibold); } .pn-hint { margin: 0 0 var(--space-2); color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.pn-ta { position: relative; } .pn-ta textarea.input { box-sizing: border-box; width: 100%; height: 84px; min-height: 84px; resize: none; }
+.pn-msg { margin: var(--space-2) 0 0; color: var(--text); font-size: var(--text-sm); line-height: var(--leading-sm); overflow-wrap: anywhere; } .pn-msg:empty { display: none; }
+.pn-acts { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); } .vw-over .pn-acts .btn { height: var(--size-control-lg); } .pn-acts .btn-primary { min-width: 96px; } .pn-acts .btn-ghost { margin-right: auto; }
+
+.pn-state { margin: 0; font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: var(--weight-medium); }
+.pn-told { margin-top: var(--space-2); } .pn-line + .pn-line { margin-top: var(--space-3); } .pn-line small { color: var(--text-3); font-size: var(--text-sm); line-height: var(--leading-sm); } .pn-line p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--leading-base); }
+
+/* ── Before and after ── Close stays on top of it. */
+.vw-over[data-notes="note"] .zm-x { z-index: 3; }
+.vw-over .pn-look { position: absolute; z-index: 1; inset: 0 0 var(--pn-kb, 0px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-4); outline: 0; cursor: default; padding: calc(env(safe-area-inset-top, 0px) + 72px) var(--space-4) 0; background: var(--bg); color: var(--text); overflow: hidden auto; overscroll-behavior: contain; }
+.pn-look[hidden] { display: none !important; }
+.pn-pair { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); } .pn-pair figure { margin: 0; min-width: 0; } .pn-pair figcaption { margin-bottom: var(--space-1); color: var(--text-2); font-weight: var(--weight-medium); }
+.pn-frame { position: relative; height: clamp(160px, 42vh, 420px); overflow: hidden; border-radius: var(--radius-md); background: var(--surface-sunken); } .pn-pic { position: absolute; inset: 0; overflow: hidden; } .pn-pic img { position: absolute; max-width: none; } .pn-ring { pointer-events: none; }
+.pn-frame:not(.is-before) .is-b ~ .is-a, .pn-frame.is-before .is-b { visibility: hidden; }
+.pn-pic.is-lost > * { display: none; } .pn-pic.is-lost::after { content: "This picture can’t be shown now"; position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-3); text-align: center; color: var(--text-3); }
+.pn-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); } .pn-hold { min-width: 168px; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.pn-side { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; user-select: text; -webkit-user-select: text; }
+.pn-look .pn-do { position: sticky; bottom: 0; margin-top: auto; padding: var(--space-3) 0 max(var(--safe-bottom), var(--space-3)); background: var(--bg); } .pn-look .pn-do .pn-acts { margin-top: var(--space-2); } .pn-look .pn-do .btn { flex: 1; } .pn-look .pn-do .btn-ghost { flex: none; }
+
+/* A window with room beside the picture, or a phone on its side. An upright tablet keeps the box under the picture. */
+@media (min-width: 560px) and (min-aspect-ratio: 1/1) {
+  .pn-card { left: auto; right: var(--space-4); bottom: auto; top: calc(var(--pn-top, 0px) + 72px); width: 340px; max-height: calc(100% - var(--pn-kb, 0px) - var(--pn-top, 0px) - 88px); border-radius: var(--radius-lg); padding: var(--space-4); }
+  .vw-over .pn-look { flex-direction: row; gap: var(--space-6); padding: 72px var(--space-6) var(--space-6); overflow: hidden; }
+  .pn-pair { flex: 1; min-width: 0; grid-template-rows: minmax(0, 1fr) auto; gap: var(--space-3); } .pn-pair figure { display: flex; flex-direction: column; min-height: 0; } .pn-frame { flex: 1; height: auto; min-height: 0; }
+  .pn-side { flex: 0 0 300px; overflow: hidden auto; } .pn-look .pn-do { padding-bottom: 0; }
+}
+@media (min-width: 560px) and (min-aspect-ratio: 1/1) and (max-height: 500px) { .pn-card { top: calc(var(--pn-top, 0px) + var(--space-2)); right: 72px; width: 300px; max-height: calc(100% - var(--pn-kb, 0px) - var(--pn-top, 0px) - 2 * var(--space-2)); padding: var(--space-3); } .pn-ta textarea.input { height: 60px; min-height: 60px; } .vw-over .pn-look { padding: var(--space-3) 72px var(--space-3) var(--space-4); gap: var(--space-4); } .pn-side { flex-basis: 260px; } }
