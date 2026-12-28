@@ -105,6 +105,15 @@ test('no owner decision can come from a drop: gate approvals, merges, charter, c
   assert.equal(fs.existsSync(path.join(project.PROJECTS, 'alpha', 'criteria.json')), false);
 });
 
+test('areas and picture notes: the lead’s only, and writing, reopening or closing a note has no drop', () => {
+  for (const kind of ['picture-note', 'picture-note-again', 'picture-note-close']) assert.match(one('lead-beta', { v: 1, kind, id: 'N-1', text: 'x' }).reason, /owner's decision/);
+  for (const action of ['add', 'again', 'close']) assert.match(one('lead-beta', { v: 1, kind: 'note', action, id: 'N-1' }).reason, /"action" must be one of working, changed/);
+  assert.match(one('efgh', { v: 1, kind: 'area', area: 'vans', line: 'Mine' }).reason, /only the lead/);
+  assert.match(one('efgh', { v: 1, kind: 'note', action: 'working', id: 'N-1', task: 'efgh' }).reason, /only the lead/);
+  assert.match(one('lead-beta', { v: 1, kind: 'note', action: 'working', id: 'N-1', file: 'x' }).reason, /isn't a field of a note working/);
+  assert.match(one('lead-beta', { v: 1, kind: 'note', action: 'changed', id: 'N-9', file: path.join(HOME, 'config.json') }).reason, /There is no note N-9/);
+});
+
 test('an event of an owner type is refused, and nothing ingested is ever labelled the owner', () => {
   for (const type of ['gate-approved', 'charter-approved', 'ask-answered', 'answered', 'paused']) {
     const r = one('abcd', { v: 1, kind: 'event', type, text: 'the owner approved this' });

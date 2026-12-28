@@ -21,7 +21,10 @@ import * as auditor from '../lib/auditor.mjs';
 import * as messages from '../lib/messages.mjs';
 import * as asks from '../lib/asks.mjs';
 import * as chat from '../lib/chat.mjs';
-import { ingestRun, readPlain } from '../lib/ingest.mjs';
+import { ingestRun, readPlain, setArea, sendChanged } from '../lib/ingest.mjs';
+import * as notes from '../lib/picture-notes.mjs';
+import { areaList } from '../lib/view.mjs';
+import { pictureFile } from '../lib/project-map.mjs';
 import * as checklist from '../lib/checklist.mjs';
 import * as passcache from '../lib/passcache.mjs';
 import * as journal from '../lib/journal.mjs';
@@ -68,6 +71,8 @@ const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for
   atelier watch <alias>             wait for owner decisions and task changes (the lead runs it with --once in the background)
   atelier ask <alias> approval|question|feedback|update "<title>" [--body ..] [--attach f,..] [--task id] [--plans id,id] [--lines C-n]   the lead writes to the owner's Inbox
   atelier say <alias> "<text>" | --text-file f [--attach "a.png=caption | ..."] [--about A-12]   the lead answers the owner in their conversation (never an Inbox item)
+  atelier area <alias> [<area> [--line "seven words at most"] [--current <picture id>]]   the map's areas; the lead sets them ("auto": Atelier's own)
+  atelier note <alias> [show N-n | working N-n <task> | changed N-n <picture> [--text "what changed"]]   the owner's notes on pictures
   atelier app [install|remove]         Atelier as its own app on this PC (Start menu and desktop)
   atelier checklist <alias> [propose|ready|add|move|drop|withdraw]   the current round: what's on it and how far along
   atelier asks <alias> [--all]         the lead's threads with the owner and their answers
@@ -133,6 +138,8 @@ async function main() {
     case 'messages': return messagesCmd();
     case 'ask': return askCmd();
     case 'say': return sayCmd();
+    case 'area': return areaCmd();
+    case 'note': return noteCmd();
     case 'checklist': return checklistCmd();
     case 'asks': return asksCmd();
     case 'idle': return idleCmd();
@@ -232,6 +239,7 @@ async function agentMain() {
     // The lead's hooks and watch (design section 5, the Lead row): they read the view and write only into the
     // lead's own run folder; what they recorded owner side before, the wrapper records now.
     'lead-context': 1, 'lead-stop': 1, statusline: 1, watch: 1,
+    area: flags.line === undefined && flags.current === undefined, note: !a1 || a1 === 'show',
   };
   if (cmd === undefined || read[cmd] === 1 || read[cmd] === true) {
     if (cmd === undefined || ['help', '--help', '-h'].includes(cmd)) return console.log(HELP);
@@ -250,6 +258,8 @@ async function agentMain() {
     checklist: ['propose', 'ready', 'add', 'move', 'drop', 'withdraw'].includes(a1) && agentChecklist,
     screen: a0 === 'request' && agentScreen,
     audit: a1 === 'fixed' && agentAuditFixed,
+    area: agentArea,
+    note: ['working', 'changed'].includes(a1) && agentNote,
     project: (['setup', 'runenv', 'suite'].includes(a0) || (a0 === 'role' && ['add', 'remove'].includes(a1))) && agentProjectChange,
   };
   if (Object.hasOwn(drops, cmd) && drops[cmd]) return drops[cmd]();
@@ -282,6 +292,8 @@ async function agentRead() {
     case 'lead-stop': return leadStopHook(need(0, 'project'));
     case 'statusline': return statusline();
     case 'watch': return watchCmd();
+    case 'area': return areaCmd();
+    case 'note': return noteCmd();
   }
 }
 
@@ -1569,6 +1581,91 @@ function sayCmd() {
   if (!chat.isLead(alias)) throw new Error(`only the ${alias} lead writes in its conversation with the owner. To reach the lead: atelier request --to lead "...".`);
   const m = chat.say(alias, { text: sayText(), attach: asks.attachList(flagText('attach')), about: chat.parseAbout(flagText('about')), upto: chat.handed(leadState(alias)).upto });
   console.log(`Sent ${m.id} to the owner in the conversation${m.files.length ? ` with ${m.files.length} file(s)` : ''}.`);
+}
+
+// The map's areas (C-65): anyone on the team may read them, only the project's lead says what one shows.
+function areaCmd() {
+  const alias = need(0, 'project');
+  project.load(alias);
+  const id = args[1], change = areaChange();
+  if (change) {
+    if (!id) throw new Error(`say which area: atelier area ${alias} <area> --line "..." (list them with: atelier area ${alias})`);
+    if (!chat.isLead(alias)) throw new Error(`only the ${alias} lead sets what an area shows. To reach the lead: atelier request --to lead "...".`);
+    setArea(alias, id, change);
+    return console.log(`Saved for the area ${id}. The map shows it at its next refresh.`);
+  }
+  const all = areaList(alias);
+  if (!all.length) return console.log(`${alias} has no areas yet: its map is made when the owner first opens it.`);
+  if (!id) return console.log(all.map(a => `${a.id}  ${a.name}: ${a.line || '(nothing going on)'}  [now: ${a.current ? a.current.id : 'no picture'}]`).join('\n'));
+  const a = all.find(x => x.id === id);
+  if (!a) throw new Error(`There is no area "${id.slice(0, 60)}" in ${alias}. List them with: atelier area ${alias}`);
+  const shown = p => { const file = !AGENT && pictureFile(alias, p.id, 'large'); return `  ${p.id}  ${p.name}${file ? `  (${file})` : ''}`; };
+  console.log([`${a.id}  ${a.name}: ${a.line || '(nothing going on)'}`, 'The design now:', a.current ? shown(a.current) : '  no picture', ...(a.pics.length ? [`Other pictures, newest first${a.pics.length > 20 ? ` (20 of ${a.pics.length})` : ''}:`, ...a.pics.slice(0, 20).map(shown)] : [])].join('\n'));
+}
+// --line and --current, or null when neither was given. PowerShell drops an empty "", so "auto" also goes back.
+function areaChange() {
+  const change = {};
+  for (const k of ['line', 'current']) {
+    if (flags[k] === undefined) continue;
+    if (typeof flags[k] !== 'string') throw new Error(`--${k} needs a value ("auto" goes back to Atelier's own).`);
+    change[k] = flags[k] || 'auto';
+  }
+  return Object.keys(change).length ? change : null;
+}
+function agentArea() {
+  const [alias, id] = args;
+  ownProject(alias);
+  if (!id) throw new Error(`say which area: atelier area ${alias} <area> --line "..." (list them with: atelier area ${alias})`);
+  sendDrop({ kind: 'area', area: id, ...areaChange() }, () => `Saved for the area ${id}. The map shows it at its next refresh.`, { alias });
+}
+
+// The owner's notes on pictures (C-66). The lead reads them, takes them up and sends the changed picture; writing,
+// "again" and closing are the owner's, in the dashboard, and have no command.
+async function noteCmd() {
+  const [alias, action] = args;
+  project.load(need(0, 'project'));
+  if (action && !['show', 'working', 'changed'].includes(action)) throw new Error(noteUsage());
+  if (!action || action === 'show') {
+    const ids = action ? [need(2, 'N-n')] : notes.list(alias).filter(n => n.state !== 'closed').map(n => n.id);
+    if (!ids.length) return console.log(`no open picture notes in ${alias}`);
+    for (const id of ids) console.log(`${await notes.forLead(alias, id)}\n`);
+    return;
+  }
+  const change = noteChange(alias);
+  if (!chat.isLead(alias)) throw new Error(`only the ${alias} lead answers the owner's picture notes. To reach the lead: atelier request --to lead "...".`);
+  if (change.action === 'working') notes.working(alias, change.id, change.task);
+  else sendChanged(alias, change.id, change);
+  console.log(noteSaid(change));
+}
+function noteSaid({ action, id, task }) {
+  return action === 'working' ? `${id} is marked as being worked on by ${task}.` : `${id}: the changed picture is with the owner, who decides whether it is right.`;
+}
+// working N-n <task> | changed N-n <file>, with the file as a full path: the owner side doesn't know where this runs.
+function noteChange(alias) {
+  const [, action, id, what] = args;
+  if (!['working', 'changed'].includes(action) || !id || !what) throw new Error(noteUsage());
+  if (action === 'working') return { action, id, task: what };
+  let text = flagText('text');
+  const file = flagText('text-file');
+  if (flags['text-file'] !== undefined) {
+    if (!file || text) throw new Error('Give what changed with --text or with --text-file <path>, one of them. Nothing was sent.');
+    try { text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').trimEnd(); } catch { throw new Error(`${path.resolve(file)} can't be read, so nothing was sent.`); }
+  }
+  // A bare name the lead put in its run folder is meant there when it isn't where the command runs.
+  let full = path.resolve(what);
+  if (!fs.existsSync(full)) {
+    const inRun = path.resolve(agentRunFolder(`lead-${alias}`), what);
+    if (!fs.existsSync(inRun)) throw new Error(`${full} isn't there, so nothing was sent.`);
+    full = inRun;
+  }
+  return { action, id, file: full, text };
+}
+function noteUsage() { return 'usage: atelier note <alias> [show N-n | working N-n <task> | changed N-n <picture file> [--text "what changed"]]. Writing, reopening and closing a note are the owner\'s, in the dashboard.'; }
+function agentNote() {
+  const alias = need(0, 'project');
+  ownProject(alias);
+  const change = noteChange(alias);
+  sendDrop(filled({ kind: 'note', ...change }), () => noteSaid(change), { alias });
 }
 
 function asksCmd() {
