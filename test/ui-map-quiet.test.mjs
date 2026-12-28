@@ -39,7 +39,7 @@ const git = (cwd, ...a) => { const r = spawnSync('git', ['-c', 'user.name=t', '-
 const card = (id, title, over = {}) => { const now = new Date().toISOString(); put(path.join(HOME, 'board', `${id}.md`), `---\n${Object.entries({ id, title, project: 'greengate', role: 'builder', status: 'running', files: 'vans/**', for: 'C-2', iterations: 3, hours: 1, created: now, updated: now, ...over }).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\nDo it.\n`); };
 const logOf = id => path.join(HOME, 'runs', id, 'iter-01.jsonl');
 // The task's own log is what Overview goes by: untouched for a while, the task has gone quiet.
-const quietFor = min => { const t = new Date(Date.now() - min * 60_000); fs.utimesSync(logOf('aa11'), t, t); };
+const quietFor = (min, id = 'aa11') => { const t = new Date(Date.now() - min * 60_000); fs.utimesSync(logOf(id), t, t); };
 
 async function atelier() {
   const dashboard = await import('../lib/dashboard.mjs'), project = await import('../lib/project.mjs'), repo = path.join(root, 'repo');
@@ -91,7 +91,7 @@ const TILE = `[...document.querySelectorAll('.pm-ar-task')].find(e => e.textCont
 const AREA = `(() => { const t = ${TILE}, lit = getComputedStyle(document.documentElement).getPropertyValue('--active').trim(), needs = getComputedStyle(document.documentElement).getPropertyValue('--needs').trim(), probe = c => { const e = document.body.appendChild(document.createElement('i')); e.style.color = c; const r = getComputedStyle(e).color; e.remove(); return r; }, shade = getComputedStyle(t.querySelector('.pm-frame')).boxShadow + getComputedStyle(t.querySelector('.pm-ar-cap .pm-win')).color;
   return { text: t.querySelector('small').textContent, head: t.closest('section').querySelector('h3').textContent, lit: t.classList.contains('pm-ar-lit'), coloured: [probe(lit), probe(needs)].some(c => shade.includes(c)) }; })()`;
 
-test('the same task goes quiet and comes back, on Overview, the map and its area', { skip: SKIP, timeout: 300_000 }, async t => {
+test('the same task goes quiet and comes back, on Overview, the map and its area', { skip: SKIP, timeout: 420_000 }, async t => {
   const home = await atelier(); let b;
   t.after(async () => {
     await b?.close();
@@ -125,6 +125,34 @@ test('the same task goes quiet and comes back, on Overview, the map and its area
       quietFor(52); await p.hear('M.V.P.by.aa11.state === "quiet"', `${w} ${view}: quiet again`); await sleep(300);
       assert.equal(await p.run(PLACES), before, `${w} ${view}: nor when it went quiet`);
     }
+    // A sign is pressed, its task opened, and the last thing under the sign changes state. Nobody touched the page, so the
+    // camera and what is open stay; the owner's own Escape still closes it and goes back to the view from before the sign.
+    const CAM = 'JSON.stringify(M.V.cam)', OPEN = `JSON.stringify([M.V.ui.story.hidden ? '' : M.V.ui.story.textContent.includes('Plan the van route'), M.V.ui.sheet.hidden ? '' : M.V.opened?.id])`, NOTHING = '["",""]';
+    const escape = () => p.run(`M.V.ui.box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
+    const both = async (first, second, what) => { quietFor(first, 'aa11'); quietFor(second, 'aa12'); await p.hear(`M.V.P.by.aa11.state === "${first ? 'quiet' : 'working'}" && M.V.P.by.aa12.state === "${second ? 'quiet' : 'working'}"`, what); };
+    for (const view of w < 768 ? ['full'] : ['full', 'simple']) {
+      await p.run(`document.querySelector('.pm-seg [data-v="${view}"]').click(); true`); await sleep(800);
+      // [the sign, how long aa11 has been silent before and after, how long aa12 has]: each empties the group pressed.
+      for (const [sign, was, then, other] of [['1 working', 0, 52, 52], ['1 gone quiet', 52, 0, 0]]) {
+        const at = `${w} ${view}, "${sign}" pressed`;
+        await both(was, other, `${at}: the states before`); await sleep(300);
+        const home = await p.run(CAM);
+        await p.run(`document.querySelector('.pm-status [aria-label="${sign}"]').click(); true`); await sleep(800);
+        assert.notEqual(await p.run(CAM), home, `${at}: the sign moves the camera`);
+        for (let i = 0; i < 2 && await p.run(OPEN) === NOTHING; i++) { await p.run('M.tapped(M.V.P.by.aa11); true'); await sleep(800); }
+        const cam = await p.run(CAM), open = await p.run(OPEN);
+        assert.notEqual(open, NOTHING, `${at}: the task opens`);
+        await both(then, other, `${at}: its state to change`); await sleep(800);
+        assert.equal(await p.run(CAM), cam, `${at}: the map stays where it is`);
+        assert.equal(await p.run(OPEN), open, `${at}: what was open stays open`);
+        assert.equal(await p.run(`/gone quiet/i.test((M.V.ui.story.hidden ? M.V.ui.sheet : M.V.ui.story).textContent)`), !!then, `${at}: and says how it is now`);
+        assert.deepEqual(await p.run(`[M.V.ui.found.hidden, document.querySelectorAll('.pm-status [aria-pressed="true"]').length]`), [true, 0], `${at}: the sign has gone out`);
+        for (let i = 0; i < 3 && (await p.run(OPEN) !== NOTHING || await p.run(CAM) !== home); i++) { await escape(); await sleep(800); }
+        assert.deepEqual([await p.run(OPEN), await p.run(CAM)], [NOTHING, home], `${at}: Escape still closes and goes back`);
+      }
+    }
+    await both(52, 0, `${w}: one gone quiet, one at work again`); await sleep(300);
+
     // Simple draws on a canvas: what its line under the subject is made from, and the words in the subject's story.
     assert.deepEqual(await p.run('M.Simple.note(M.V.P.by[M.V.P.by.aa11.sub]).filter(([k]) => k === "work" || k === "hush").map(([k]) => k)'), ['work', 'hush'], `${w}: one at work, one gone quiet`);
     await p.run('M.tapped(M.V.P.by[M.V.P.by.aa11.sub]); true'); await p.until('/1 being worked on, 1 gone quiet/.test(document.querySelector(".pm-nowline")?.textContent)', 'the subject’s story to count both'); await p.run('M.leave(); true'); await sleep(600);

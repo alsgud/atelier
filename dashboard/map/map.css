@@ -86,7 +86,8 @@
 /* ── Who is at work: always readable, at any distance ── */
 .pm-map .pm-live { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 7px; margin: -16px 0 0 -16px; border-radius: 16px; background: var(--surface); color: var(--text); font-size: var(--text-sm); white-space: nowrap; pointer-events: auto; box-shadow: 0 0 0 1.5px var(--pm-c), 0 6px 18px rgba(0, 0, 0, .35); transition: opacity var(--dur-base); --pm-c: var(--active); }
 .pm-live::after { content: ""; position: absolute; inset: -6px; } /* a finger's worth of room round it */
-.pm-live.pm-stuck { --pm-c: var(--needs); } .pm-live.pm-hush { --pm-c: var(--text-3); }.pm-live svg { width: 16px; height: 19px; color: var(--pm-c); flex: none; } .pm-live b { font-weight: var(--weight-medium); }
+.pm-live.pm-stuck { --pm-c: var(--needs); } .pm-live.pm-hush { --pm-c: var(--text-3); }
+.pm-live svg { width: 16px; height: 19px; color: var(--pm-c); flex: none; } .pm-live b { font-weight: var(--weight-medium); }
 .pm-live:not(.pm-stuck, .pm-hush) .pm-glass { animation: pm-breathe var(--dur-pulse) ease-in-out infinite; } @keyframes pm-breathe { 50% { opacity: .35; } }
 .pm-map .pm-live.pm-small { padding: 0; width: 32px; justify-content: center; } .pm-live.pm-small b { display: none; } .pm-live.pm-dim { opacity: .4; }
 .pm-win { width: 16px; height: 19px; flex: none; }

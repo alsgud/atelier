@@ -47,7 +47,7 @@ export function mount(element, opts = {}) {
   unmount(); const root = el('div', 'map'), off = new AbortController();
   Object.assign(V, {
     root, opts, off, m: null, P: null, views: {}, view: remembered(), images: new Map(), cam: { x: 0, y: 0, k: 1 }, w: 0, h: 0, dpr: 1, phone: false, near: 9, col: {}, lines: [], lineIn: 0, focus: null, trail: null, hover: null, sel: null, pick: null,
-    query: '', hits: [], group: null, kept: null, held: null, tween: null, glide: null, fingers: new Map(), moving: false, zooming: false, touch: matchMedia('(pointer: coarse)').matches, opened: null, path: [], peek: null, pops: [], marks: new Map(), stands: {}, time: 0, offline: false, failed: false, misses: 0, ask: null, asked: false, frame, dt: 16, last: 0, settled: false, spreadKey: '',
+    query: '', hits: [], group: null, kept: null, spent: null, held: null, tween: null, glide: null, fingers: new Map(), moving: false, zooming: false, touch: matchMedia('(pointer: coarse)').matches, opened: null, path: [], peek: null, pops: [], marks: new Map(), stands: {}, time: 0, offline: false, failed: false, misses: 0, ask: null, asked: false, frame, dt: 16, last: 0, settled: false, spreadKey: '',
     area: null, album: null, notes: [], quiet: new Set(), backing: false, wants: null, minute: 0, deaf: 0, closer: null,
   });
   Room.reset(); Story.now = Story.at = null; page(root); element.append(root); colours(); size(); listen(off.signal); state(); refresh();
@@ -59,11 +59,17 @@ export function quiet(ids) {
   V.quiet = next; if (!V.m || !V.P) return;
   for (const P of Object.values(V.views)) for (const o of P.all) if (o.state) o.state = hushed(o.id, o.n.state);
   // A group lit from the foot keeps to what its name says.
-  if (V.group?.key.startsWith('s:')) { V.hits = V.P.all.filter(SIGNS.find(([c]) => 's:' + c === V.group.key)[1]); if (!V.hits.length) clear(); }
+  if (V.group?.key.startsWith('s:')) { V.hits = V.P.all.filter(SIGNS.find(([c]) => 's:' + c === V.group.key)[1]); if (!V.hits.length) goOut(); }
   team(); Story.renew(); light(); Area.paint(); status(); Full.spare();
   if (V.opened) { const e = $('.pm-about', V.ui.sheet); if (e) e.textContent = `${about(V.opened)}.`; }
   if (V.peek && !V.peek.o.main && V.peek.o.kind !== 'piece') { const e = $('.pm-cap small', V.peek.e); if (e) e.textContent = about(V.peek.o); }
   need();
+}
+/* A lit sign whose last thing changed state goes out where it is. Nobody touched the page, so unlike clear() it moves no
+   camera and closes nothing; the view from before the sign is kept, for the owner's own Escape. */
+function goOut() {
+  const on = V.ui.found.contains(document.activeElement) || document.activeElement?.dataset.key === V.group.key;
+  V.spent = V.kept; V.kept = null; V.group = null; V.ui.found.hidden = true; clearTimeout(V.popTimer); wipe(); if (on) V.ui.box.focus({ preventScroll: true });
 }
 /* The owner's notes on pictures (notes.js), whole. They are shown only in an area; the map itself stays as it is. */
 export function notes(l) { if (!V.root) return; V.notes = l; if (V.m) Area.paint(); }
@@ -203,7 +209,7 @@ const limits = () => { const { k } = whole(); return full() ? [k * 0.75, 2.6] : 
 export function fly(to, ms = full() ? 620 : 520) { V.glide = null; if (calm() || !ms) { Object.assign(V.cam, to); V.tween = null; moved(); need(); return; } V.tween = { from: { ...V.cam }, to: { ...to }, t: 0, ms }; need(); }
 function zoom(f, x = V.w / 2, y = V.h / 2, soft) { const [lo, hi] = limits(), base = soft ? target() : V.cam, k = clamp(base.k * f, lo, hi), mx = (x - V.w / 2) / base.k + base.x, my = (y - V.h / 2) / base.k + base.y, to = { k, x: mx - (x - V.w / 2) / k, y: my - (y - V.h / 2) / k }; if (soft) fly(to, 250); else { V.tween = null; Object.assign(V.cam, to); moved(); need(); } }
 /* They moved the map themselves while a story was open in Full: that is now the view they chose, so leaving keeps it. */
-const byHand = () => { if (full() && !asking()) V.held = null; };
+const byHand = () => { V.spent = null; if (full() && !asking()) V.held = null; };
 /* Slide only if the thing isn't on the free part of the screen, and only as far as needed. */
 export function keep(o) {
   const cam = target(), simple = !full(), w = o.main && simple ? (o.half?.[0] || 60) * 2 : o.w * cam.k, h = o.main && simple ? (o.half?.[1] || 30) * 2 : o.h * cam.k, [t, r, b, l] = pad(), sx = (o.x - cam.x) * cam.k + V.w / 2 + (simple && o.ax ? o.ax : 0), sy = (o.y - cam.y) * cam.k + V.h / 2 + (simple && o.ay ? o.ay : 0), least = simple && !o.main ? [66, 40] : [0, 0], hw = Math.min((V.w - l - r) / 2 - 4, Math.max(w / 2, least[0]) + 14), hh = Math.min((V.h - t - b) / 2 - 4, Math.max(h / 2, least[1]) + 12), x = clamp(sx, l + hw, V.w - r - hw), y = clamp(sy, t + hh, V.h - b - hh);
@@ -266,7 +272,7 @@ function choose(o) {
   if (V.time || !V.ui.replay.hidden) replay(false); V.held ||= here(); wipe(); const st = Story.now; V.sel = o; if (st && !st.one && st.steps.some((s) => s.o === o)) Story.go(o); else { Story.show(o.main ? Story.subject(o) : Story.thing(o)); V.sel = o; keep(o); } Story.at = o; point(o, 1); say(`${KIND[o.kind][0]}: ${o.n.name}. ${about(o)}`);
 }
 /* Simple: go to a subject. Its things come out, its story opens; o: and to one of its things. */
-function pick(s, o) { V.kept ||= here(); if (asking()) quietly(); V.pick = s; V.sel = V.hover = null; unpeek(); const st = Story.subject(s); Story.show(st); fly(fit([s], 9)); if (o && !o.main) Story.go(o); else light(); say(`${s.n.name}. ${st.steps.length} steps.`); }
+function pick(s, o) { V.kept ||= here(); if (asking()) quietly(); V.spent = null; V.pick = s; V.sel = V.hover = null; unpeek(); const st = Story.subject(s); Story.show(st); fly(fit([s], 9)); if (o && !o.main) Story.go(o); else light(); say(`${s.n.name}. ${st.steps.length} steps.`); }
 /* Leave the story, back to exactly the view there was. */
 export function leave() {
   const { box } = V.ui; if (!full() && asking()) { clear(); return box.focus({ preventScroll: true }); } const back = full() ? V.held : V.kept; Story.hide(); V.pick = V.sel = V.hover = null; if (full()) V.held = null; else V.kept = null; unpeek(); light(); if (full()) moved(); if (back) fly(back); settle(); box.focus({ preventScroll: true });
@@ -294,11 +300,11 @@ export function tapped(o) {
 const bigger = (o) => (o.kind === 'pic' && V.opts.onOpen ? enlarge(o, V.peek?.o === o ? V.peek.e : null) : open(o));
 
 /* ════ Search: the map answers ════ */
-function quietly() { V.ui.q.value = ''; V.query = ''; V.group = null; V.hits = []; V.ui.clear.hidden = V.ui.found.hidden = true; V.root.classList.remove('pm-asking'); clearTimeout(V.askTimer); clearTimeout(V.popTimer); wipe(); pressed(); }
+function quietly() { V.ui.q.value = ''; V.query = ''; V.group = null; V.spent = null; V.hits = []; V.ui.clear.hidden = V.ui.found.hidden = true; V.root.classList.remove('pm-asking'); clearTimeout(V.askTimer); clearTimeout(V.popTimer); wipe(); pressed(); }
 function search(text) { const had = asking(), q = text.trim(); if (!q && !had) return; if (!had) V.kept ||= V.held || here(); V.query = q; V.group = null; V.ui.clear.hidden = !text; V.hits = q ? find(V.P, q) : []; answer(q); }
 export function gather(name, l, key) { if (V.group?.key === key) return clear(); if (!asking()) V.kept ||= V.held || here(); V.ui.q.value = ''; V.query = ''; V.ui.clear.hidden = true; V.group = { name, key }; V.hits = l; answer(name); }
 function answer(name) {
-  const f = V.ui.found, p = $('p', f), l = V.hits; if (!V.ui.replay.hidden) replay(false); Story.hide(); V.held = V.pick = V.sel = V.hover = null; unpeek(); wipe(); pressed(); V.root.classList.toggle('pm-asking', !!V.query); light(); if (full()) moved(); if (!name) { f.hidden = true; if (V.kept) { fly(V.kept); V.kept = null; } return; }
+  const f = V.ui.found, p = $('p', f), l = V.hits; V.spent = null; if (!V.ui.replay.hidden) replay(false); Story.hide(); V.held = V.pick = V.sel = V.hover = null; unpeek(); wipe(); pressed(); V.root.classList.toggle('pm-asking', !!V.query); light(); if (full()) moved(); if (!name) { f.hidden = true; if (V.kept) { fly(V.kept); V.kept = null; } return; }
   f.hidden = false; const c = {}; for (const o of l) c[o.kind] = (c[o.kind] || 0) + 1; const kinds = Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => count(k, n)); p.textContent = '';
   if (l.length) p.append(el('b', '', V.group ? V.group.name : `${l.length} ${l.length > 1 ? 'things' : 'thing'}`), V.group || !kinds.length || V.phone ? '' : `: ${kinds.join(', ')}`); else p.append(el('b', '', 'Nothing here says that.'), ' Try one shorter word.');
   for (const b of $$('.pm-step-by', f)) b.hidden = !full() || V.phone || l.length < 2; $('.pm-order', f).hidden = !l.some((o) => !o.main && o.kind !== 'piece'); if (!l.length) return say(p.textContent);
@@ -376,7 +382,7 @@ function walk(dx, dy) {
 function keys(e) {
   const { ui } = V, k = e.key, t = e.target, typing = t.matches?.('input:not([type=range]),textarea'), only = !e.ctrlKey && !e.metaKey && !e.altKey;
   if (Area.on && !V.opened) return Area.key(k, only);
-  if (k === 'Escape') { if (V.opened) return close(), true; if (!V.P) return false; if (!ui.list.hidden) return shutList(), true; if (!ui.replay.hidden) return replay(false), true; if (Story.now?.back) return Story.back(), true; if (Story.now) return leave(), true; if (V.sel) { V.sel = null; point(null, 1); settle(); return true; } if (asking()) return clear(), true; return false; }
+  if (k === 'Escape') { if (V.opened) return close(), true; if (!V.P) return false; if (!ui.list.hidden) return shutList(), true; if (!ui.replay.hidden) return replay(false), true; if (Story.now?.back) return Story.back(), true; if (Story.now) return leave(), true; if (V.sel) { V.sel = null; point(null, 1); settle(); return true; } if (asking()) return clear(), true; if (V.spent) { fly(V.spent); V.spent = null; return true; } return false; }
   if (!V.P) return false;
   if (V.opened) { if (k === 'Tab') { const f = $$('button:not([disabled]),summary', ui.sheet).filter((x) => x.offsetParent), a = document.activeElement; if (e.shiftKey ? a === f[0] || !f.includes(a) : a === f.at(-1)) { f.at(e.shiftKey ? -1 : 0).focus(); return true; } } else if (only && (k === 'ArrowRight' || k === 'ArrowLeft') && V.walkPics) { V.walkPics(k === 'ArrowRight' ? 1 : -1); return true; } return false; }
   if (typing) { if (!V.hits.length || (k !== 'ArrowDown' && k !== 'Enter')) return false; ui.box.focus(); const o = V.hits.find((x) => !x.main) || V.hits[0]; if (full()) { show(o); return true; } V.sel = o; light(); keep(o); say(`${KIND[o.kind][0]}: ${o.n.name}`); return true; }

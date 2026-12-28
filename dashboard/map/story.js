@@ -80,7 +80,7 @@ export const Story = {
       const words = [['stuck', 'stuck'], ['work', 'being worked on'], ['hush', 'gone quiet']].map(([hot, t]) => [live.filter((s) => s.hot === hot).length, t]).filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ');
       // Lilac only while somebody is at work: with nobody, red for stuck, and neither for gone quiet.
       const tone = live.some((s) => s.hot === 'work') ? '' : live.some((s) => s.hot === 'stuck') ? ' stuck' : ' hush', one = live[0].hot === 'hush' ? `Gone quiet: ${live[0].o.n.name}` : live[0].o.n.name;
-      const b = el('button', `nowline${tone}`, windowMark(), el('span', '', live.length > 1 ? words : one));b.type = 'button'; b.onclick = () => this.go(live[0].o); hd.append(b);
+      const b = el('button', `nowline${tone}`, windowMark(), el('span', '', live.length > 1 ? words : one)); b.type = 'button'; b.onclick = () => this.go(live[0].o); hd.append(b);
     }
     const end = st.steps.at(-1), from = first && (first.live ? 'today' : day(first.t, V.P.now)), to = end && (end.live ? 'today' : day(end.t, V.P.now)), foot = el('div', 'sum', el('span', '', `${st.steps.length} ${st.steps.length === 1 ? 'step' : 'steps'}${first ? `, ${from}${from === to ? '' : ` to ${to}`}` : ''}`));
     if (more) { const b = el('button', 'btn', st.all ? 'Main ones only' : `Show all ${st.steps.length}`); b.type = 'button'; b.onclick = () => { st.all = !st.all; st.open.clear(); const o = V.sel; this.draw(); if (o) this.go(o); light(); }; foot.append(b); } hd.append(foot);

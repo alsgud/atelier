@@ -62,7 +62,7 @@ function heading(work, places) {
   if (hush === work.length && hush <= places) return 'Gone quiet';
   return upper([on && `being worked on: ${on}`, stuck && `stuck: ${stuck}`, `gone quiet: ${hush}`].filter(Boolean).join(', '));
 }
-const framed = () =>{ try { return JSON.parse(localStorage.getItem(FRAMED)) || {}; } catch { return {}; } };
+const framed = () => { try { return JSON.parse(localStorage.getItem(FRAMED)) || {}; } catch { return {}; } };
 function remember(id, l) { const all = framed(), p = (all[V.m.name] ||= {}); if (String(p[id]) === String(l)) return; p[id] = l; try { localStorage.setItem(FRAMED, JSON.stringify(all)); } catch { /* full or private: the frames hold until the tab is left */ } }
 
 /* ── The address ── Null on a page that isn't the dashboard's Map tab: then there is nothing to write. */
@@ -166,7 +166,7 @@ export const Area = {
     // With nobody there the message, which comes first, takes the place of the first tile. A second tile stays unseen, for its height.
     r.work.forEach((s, i) => {
       const n = r.workers[i] && f.work.find((x) => x.id === r.workers[i]), o = n && V.P.by[n.id], p = o && look(o).find((x) => x.n.sub === r.id); s.hidden = !n && !f.work.length && i === 0; s.classList.toggle('pm-ar-free', !n); s.disabled = !n; s.task = n?.id || null; if (!n) return;
-      const state = hushed(n.id, n.state), stuck = state === 'stuck', hush = state === 'quiet', from = (n.life || []).find(([, k]) => k === 'working')?.[0]; s.classList.toggle('pm-ar-lit', !stuck && !hush); s.classList.toggle('pm-ar-hush', hush); picture(s.frame, p ? by.get(p.id) || p.n : null, { first }); s.frame.classList.toggle('pm-ar-dark', !p); put(s.b, clip(whole(n), 160)); put(s.small, `${role({ n })}. ${stuck ? 'Stuck' : hush ? 'Gone quiet' :n.state === 'review' ? 'Being checked' : from ? `Started ${ago(from)}` : 'Working on it'}`); s.setAttribute('aria-label', `${whole(n)}. ${s.small.textContent}`);
+      const state = hushed(n.id, n.state), stuck = state === 'stuck', hush = state === 'quiet', from = (n.life || []).find(([, k]) => k === 'working')?.[0]; s.classList.toggle('pm-ar-lit', !stuck && !hush); s.classList.toggle('pm-ar-hush', hush); picture(s.frame, p ? by.get(p.id) || p.n : null, { first }); s.frame.classList.toggle('pm-ar-dark', !p); put(s.b, clip(whole(n), 160)); put(s.small, `${role({ n })}. ${stuck ? 'Stuck' : hush ? 'Gone quiet' : n.state === 'review' ? 'Being checked' : from ? `Started ${ago(from)}` : 'Working on it'}`); s.setAttribute('aria-label', `${whole(n)}. ${s.small.textContent}`);
     });
     const [a, b, c] = $$('p', r.idle); put(a, 'Nobody is here right now.'); put(b, f.done ? `Last finished ${ago(f.done.t)}: ${clip(whole(f.done), 160)}` : ''); put(c, upNext(f.next));
     r.words = seats(r.words, f.said.slice(0, r.said.length).map((n) => n.id), r.said.length);
