@@ -100,6 +100,13 @@ test('work is live: who is at it, what waits in red, and nobody there', async ()
   M.update(withAreas(at('done', 180)(structuredClone(m)))); await frames(); assert.equal(room().idle.hidden, false); assert.equal(tile.hidden, true); assert.match(room().idle.textContent, /Nobody is here right now\.Last finished 3 h ago/);
 });
 
+test('two at work who both finish leave the message in the first place, and the height of two', async () => {
+  const m = project(2), task = m.nodes.find((n) => n.kind === 'task' && n.sub === SUB); Object.assign(task, { state: 'working', t: Date.now() }); m.nodes.push({ ...task, id: 'wk77' }); for (const f of [m.places.pc, m.places.phone, m.simple.places.pc.at, m.simple.places.phone.at]) f.wk77 = [...f[task.id]]; m.simple.tier.wk77 = 2; m.simple.weight.wk77 = 5;
+  await open(withAreas(m)); await enter(); const seen = () => room().idle.parentNode.children.filter((e) => !e.hidden), places = room().work.length; assert.equal(places, 2); assert.deepEqual(seen(), room().work);
+  const done = structuredClone(m); for (const n of done.nodes) if (n.kind === 'task' && n.sub === SUB) n.state = 'done'; M.update(withAreas(done)); await frames(); assert.equal(seen().length, 2, 'as many places as before'); assert.equal(seen()[0], room().idle); assert.ok(seen()[1].classList.contains('pm-ar-free'));
+  M.update(withAreas(structuredClone(m))); await frames(); assert.deepEqual(seen(), room().work);
+});
+
 test('a decision, the work and what waits are told in whole sentences, not by a name of four words', async () => {
   const four = (t) => t.split(' ').slice(0, 4).join(' '), rule = 'A red number that needs you has no circle around it: the digits themselves glow until you have dealt with it', long = `${rule}, and ${'so on and '.repeat(20)}on`, title = 'A calmer front page with one swap in the basket';
   const m = project(2), like = m.nodes.find((n) => n.kind === 'rule' && n.sub === SUB), work = m.nodes.find((n) => n.kind === 'task' && n.sub === SUB); m.nodes = m.nodes.filter((n) => n.main || n.sub !== SUB || n === work);

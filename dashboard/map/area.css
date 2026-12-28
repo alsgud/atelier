@@ -21,9 +21,12 @@
 .pm-map .pm-ar-in h3 { font-size: var(--text-base); line-height: var(--leading-base); font-weight: var(--weight-medium); color: var(--text-2); margin-bottom: var(--space-2); }
 .pm-ar-main { grid-area: main; min-width: 0; } .pm-ar-work { grid-area: work; min-width: 0; } .pm-ar-said { grid-area: said; min-width: 0; } .pm-ar-pics { grid-area: pics; min-width: 0; }
 
-/* Each has its own share of the row, so the headline doesn't wrap anew, and push the page, when something starts to wait. */
-.pm-ar-head { grid-area: head; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; gap: var(--space-4); min-width: 0; }
-.pm-map .pm-ar-line { font: var(--weight-regular) 26px/32px var(--font-display); letter-spacing: var(--tracking-display); min-width: 0; min-height: 32px; overflow-wrap: anywhere; }
+/* Each has its own share of the row, so the headline doesn't wrap anew when something starts to wait. The headline changes by
+   itself when work finishes, so it keeps the height of its longest: two lines hold seven long words, one does in a wide room.
+   More than that ends in "…". What waits stands level with its first line. */
+.pm-ar-head { grid-area: head; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: var(--space-4); min-width: 0; }
+.pm-map .pm-ar-line { font: var(--weight-regular) 26px/32px var(--font-display); letter-spacing: var(--tracking-display); min-width: 0; height: 64px; margin-top: 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+@container area (min-width: 1160px) { .pm-map .pm-ar-line { height: 32px; -webkit-line-clamp: 1; } }
 .pm-ar-wait { position: relative; min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: flex-end; color: var(--text-3); }
 .pm-area .pm-ar-ask { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; max-width: 100%; padding: 0 var(--space-2); margin: 0 calc(-1 * var(--space-2)); border-radius: var(--radius-sm); text-align: left; }
 .pm-ar-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
@@ -80,7 +83,7 @@
 /* An upright phone: one below the other. */
 @container area (max-width: 639px) {
   .pm-room > .pm-ar-in { --now: clamp(220px, calc(100cqh - 200px), 420px); display: flex; flex-direction: column; align-items: stretch; gap: var(--space-6); padding: 0 var(--space-4) var(--space-16); } .pm-room.pm-ar-olds > .pm-ar-in { display: block; }
-  .pm-ar-head { display: block; margin-bottom: calc(-1 * var(--space-3)); } .pm-map .pm-ar-line { font-size: 22px; line-height: 28px; min-height: 28px; } .pm-ar-wait { justify-content: flex-start; } .pm-area .pm-ar-more { left: 0; right: auto; }
+  .pm-ar-head { display: block; margin-bottom: calc(-1 * var(--space-3)); } .pm-map .pm-ar-line { font-size: 22px; line-height: 28px; height: 56px; margin-top: 0; } .pm-ar-wait { justify-content: flex-start; } .pm-area .pm-ar-more { left: 0; right: auto; }
   .pm-ar-bare .pm-ar-now .pm-frame { height: 220px; }
   .pm-ar-tasks { --tile: 180px; } [data-places="2"] .pm-ar-tasks { --tile: 120px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pm-ar-said { display: block; } .pm-ar-word span { -webkit-line-clamp: 2; height: 44px; }
