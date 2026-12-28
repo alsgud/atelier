@@ -151,6 +151,17 @@ test('a landing cut off part way no longer shows as being brought in; a live one
   }
 });
 
+test('forgetting an old landing never re-dates a finished task', () => {
+  const old = '2026-12-21T20:06:48.036Z';
+  for (const status of ['done', 'failed']) {
+    card('tc', status, { landing: iso(20), landing_pid: ME });
+    // save() always writes today's date, so the old one goes in by hand.
+    fs.writeFileSync(cards.cardPath('tc'), cards.serialize({ meta: { ...meta('tc'), updated: old }, body: 'goal' }));
+    assert.equal(sweep([prog(ME, ago(10))]).forgot.length, 1);
+    assert.deepEqual([meta('tc').status, meta('tc').landing, meta('tc').landing_pid, meta('tc').updated], [status, undefined, undefined, old]);
+  }
+});
+
 test('stopping a task never ends a program that has its old number; its real runner is ended', () => {
   const ended = [], kill = pid => ended.push(pid);
   card('tb', 'running', { pid: ME, heartbeat: iso(20) });
