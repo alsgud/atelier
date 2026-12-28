@@ -5,6 +5,8 @@
 //   node --test test/versions.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -140,8 +142,10 @@ const item = (kind, id, tweak = s => s) => {
   assert.ok(x, `no ${kind} item in the Inbox`);
   return x;
 };
+// A new connection every time: this process is the server too, and building the queue blocks it. Past the server's
+// keep-alive (about 6 s on a loaded PC) a reused connection is closed under the next request (ECONNRESET).
 async function act(body) {
-  const r = await fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-atelier': '1', cookie }, body: JSON.stringify(body) });
+  const r = await fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-atelier': '1', cookie, connection: 'close' }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
 }
 const refused = async body => { const r = await act(body); assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.code, /changed|gone/); };
@@ -227,6 +231,26 @@ test('a gate on documents already on main: the document changed', async () => {
   assert.match(drawn.review.doc, /Rewritten/);
   await goes(press(drawn));
   assert.equal(project.load(A).gates.brief.status, 'approved');
+});
+
+test('a commit landing while a gate is being read: its words and its version are still from one commit', t => {
+  const p = project.load(A); p.gates.contracts = { status: 'requested', at: new Date().toISOString(), summary: 'Read the contracts' }; project.save(p);
+  const doc = 'atelier/contracts/README.md';
+  commit(doc, 'The words on screen.\n');
+  const drawn = inbox.gateNow(A, 'contracts').version; // of the words as they stand before the read
+  const real = childProcess.spawnSync;
+  let landed = false;
+  t.mock.method(childProcess, 'spawnSync', (cmd, args, opts) => {
+    const out = real(cmd, args, opts);
+    if (!landed && args[0] === 'show' && args[1].endsWith(`:${doc}`)) { landed = true; commit(doc, 'Written while it was read.\n'); }
+    return out;
+  });
+  syncBuiltinESMExports();
+  let review;
+  try { review = inbox.reviewFor(A, 'contracts'); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.ok(landed, 'the commit landed during the read');
+  assert.equal(review.doc, 'The words on screen.\n');
+  assert.equal(v.versions.gate(project.load(A).gates.contracts, null, review.docs), drawn, 'the version is of the words read');
 });
 
 test('a plan: the default budget it shows, and the words of the outcomes it names', async () => {
