@@ -253,7 +253,9 @@ const Rows = (() => {
     if (s === 'needs-you') return askOf(t.id).needs ? 'asked' : (state?.queue || []).some(q => q.kind === 'question' && q.id === t.id) ? 'asked-later' : 'asked-lead';
     if (isOver(t)) return s;
     if (x.state === 'paced' && !['stalled', 'paused'].includes(s)) return 'paced';
-    if (s === 'review' || (s === 'running' && x.kind === 'reviewer')) return x.state !== 'reviewing' ? 'to-check' : x.quietMin ? 'quiet' : 'review';
+    // After 45 minutes without a word the server calls a reviewer 'quiet' instead of 'reviewing' (lib/team.mjs): it is
+    // still the one at work, so the task is not merely built and waiting.
+    if (s === 'review' || (s === 'running' && x.kind === 'reviewer')) return !['reviewing', 'quiet'].includes(x.state) ? 'to-check' : x.quietMin ? 'quiet' : 'review';
     return s === 'running' && x.quietMin ? 'quiet' : s;
   }
   // [what its window shows, the word, the line under it]
@@ -267,7 +269,8 @@ const Rows = (() => {
   }
   const INK = { active: 'is-active', stuck: 'is-needs', done: 'is-done' }, RANK = { stuck: 0, quiet: 1, active: 2, off: 3, done: 4 };
   const byRank = (p, l) => l.map(t => [RANK[taskWords(p, t)[0]], t]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  const left = (p, t) => (t.eta && ['running', 'quiet'].includes(stateOf(p, t)) ? `${t.eta.low}–${t.eta.high} min left` : '');
+  // Whoever has gone quiet promises no time left, as on the server (F-33).
+  const left = (p, t) => (t.eta && stateOf(p, t) === 'running' ? `${t.eta.low}–${t.eta.high} min left` : '');
   // A stuck task says since when. Any other says when it last did something: a held task's card is touched every minute,
   // so there its agent's own time counts.
   const time = (p, t) => { const s = stateOf(p, t); return ['stalled', 'asked', 'screen'].includes(s) ? `since ${when(t.updated)}` : when((['running', 'quiet', 'review', 'paced'].includes(s) && agentOf(p, t).lastAt) || t.updated); };
@@ -349,7 +352,7 @@ const Rows = (() => {
     const PHASE = { brief: 'The lead is shaping the brief.', spec: 'The spec is being written.', design: 'The design is being drawn.', contracts: 'The contracts are being drafted.' }[p.phase];
     if (PHASE) return [PHASE, 'It comes to your Inbox when it is ready for your OK.'];
     const calm = 'Nothing needs you right now.', doing = (kind, s) => agents.some(a => a.kind === kind && a.state === s);
-    if (busy.length) return [of('running').length || hush.length ? 'The team is building.' : 'Finished work is being checked.', calm];
+    if (busy.length) return [of('running').length ? 'The team is building.' : 'Finished work is being checked.', calm];
     if (hush.length) return ['The team has gone quiet.', `Nothing for ${Math.max(...hush.map(t => agentOf(p, t).quietMin))} min, longer than usual.`];
     const stuck = of('stalled').length;
     if (stuck) return [`${many(stuck, 'task is', 'tasks are')} stuck.`, 'The lead decides what happens next.'];
@@ -4167,8 +4170,9 @@ const Project = (() => {
   function auditsTab(p) {
     const by = (...s) => [...p.findings].reverse().filter(f => s.includes(f.status)), mine = by('open'), fixing = by('confirmed', 'sent-to-lead'), old = by('fixed', 'dismissed', 'withdrawn');
     const run = p.team.agents.find(x => x.kind === 'auditor')?.audit, past = p.events.filter(e => e.type === 'audit');
+    // The stage already says how many of the checkers are done (auditProgress in lib/team.mjs), so it is not said again.
     const panel = run ? `<div class="p-audit" role="status" aria-label="Audit running">${win(run.quietMin ? 'quiet' : 'active')}
-        <span class="t"><b>Audit running · ${run.startedMin ? `${run.startedMin} min` : 'just started'}</b><span class="s">${run.quietMin ? `Gone quiet: nothing for ${run.quietMin} min, longer than usual` : esc(cap1(run.stage || 'getting ready'))}${run.checkers ? ` · ${run.finished} of ${run.checkers} checks done` : ''}</span></span></div>` : '';
+        <span class="t"><b>Audit running · ${run.startedMin ? `${run.startedMin} min` : 'just started'}</b><span class="s">${run.quietMin ? `Gone quiet: nothing for ${run.quietMin} min, longer than usual · ` : ''}${esc(cap1(run.stage || 'getting ready'))}</span></span></div>` : '';
     const how = f => `${esc(SEVERITY[f.severity] || cap1(f.severity || ''))}${f.reversibility === 'hard' ? ' · Costly to change later' : ''}`, harm = f => (f.impact ? `<div><b>If nobody fixes it</b>${md(f.impact)}</div>` : '');
     const TECH = [['expected', 'You asked for'], ['observed', 'The auditor found'], ['evidence', 'Where']];
     const tech = f => (TECH.some(([k]) => f[k]) ? fold(`ft-${f.id}`, 'Technical details', TECH.filter(([k]) => f[k]).map(([k, h]) => `<div><b>${h}</b>${md(f[k])}</div>`).join('')) : '');

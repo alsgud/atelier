@@ -2,8 +2,9 @@
 // accepted by the owner), run as the page runs them: the whole of dashboard/app.js on a stand-in page, over the design's
 // own made-up project (sample.js) in each of its states. Covers what the design promises and a later change could lose:
 // the tabs and their red dots, yesterday's addresses, one task on several lines of the round, the round high on Overview
-// and without dates, and that no open task ever goes missing from Overview, over 1,500 random mixes. The last test asks
-// the server's own page for the two things it had to start sending. The real browser run is in the task's evidence.
+// and without dates, and that no open task ever goes missing from Overview, over 1,500 random mixes. The tests under "the
+// server" draw what the server itself answers from a throwaway home: made-up answers once hid that a review gone quiet
+// was called built, and that an audit said its count twice. The real browser run is in the task's evidence.
 //   node --test test/ui-pages.test.mjs        (APP_JS=<file> runs it on another app.js)
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -158,17 +159,27 @@ test('and over 1,500 random mixes of tasks, lines, agents and Inbox; whoever is 
     NOT_DONE: /\b(?:cancelled|superseded|duplicate of|folded into)\b/i, askOf: id => ({ needs: ctx.state.queue.some(q => q.kind === 'question' && q.id === id && q.needs) }), screenAsk: t => ctx.state.queue.some(q => q.kind === 'screen' && q.taskTitle === t) });
   const { round, other } = vm.runInContext(`const esc = String;\n${cut('const money = ', '; };\n')}${cut('const taskStatus = ', ';\n')}${cut('const roundLines = ', ';\n')}${cut('const tokenWords = ', ';\n')}${cut('function roundFacts(r) {', '\n}\n')}${cut('const Rows = (() => {', '\n})();\n')}${cut('function roundCard(p) {', '\n}\n')}({ round: roundCard, other: p => Rows.otherOpen(p) })`, ctx);
   const STATUS = ['running', 'review', 'needs-you', 'stalled', 'paused', 'queued', 'planned', 'requested', 'done', 'failed', 'a-word-nobody-knows'];
+  // What the server says of a running task's agent, and nothing else (team() in lib/team.mjs): past 45 minutes without a
+  // word, a builder and a reviewer are both 'quiet'.
+  const AT_IT = [['task', 'working', 0], ['task', 'working', 20], ['task', 'quiet', 50], ['task', 'paced', 0], ['reviewer', 'reviewing', 0], ['reviewer', 'reviewing', 20], ['reviewer', 'quiet', 70], ['reviewer', 'paced', 0]].map(([kind, state, quietMin]) => ({ kind, state, quietMin }));
+  const seen = new Set();
   for (let n = 0; n < 1500; n++) {
     const items = Array.from({ length: rnd(8) }, (_, i) => ({ id: `C-${i}`, text: `Line ${i}`, status: pick(['open', 'ready', 'sent-back', 'accepted', 'moved', 'dropped', 'a-new-state']) }));
     const tasks = Array.from({ length: rnd(30) }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, status: pick(STATUS), role: 'builder', reason: pick(['', '', 'superseded by t1']), updated: '2026-12-28T09:00:00Z', for: Array.from({ length: rnd(4) }, () => `C-${rnd(9)}`).join(pick([',', ', ', ' '])) }));
-    const agents = tasks.filter(() => rnd(2)).map(t => ({ id: t.id, kind: pick(['builder', 'reviewer']), state: pick(['working', 'paced', 'reviewing', 'idle']), quietMin: pick([0, 0, 40]), step: 'At it' }));
+    const agents = tasks.filter(t => ['running', 'needs-you', 'stalled'].includes(t.status)).map(t => ({ id: t.id, step: 'At it', ...(t.status === 'running' ? pick(AT_IT) : { kind: pick(['task', 'reviewer']), state: t.status === 'stalled' ? 'stuck' : 'needs', quietMin: pick([0, 40]) }) }));
     ctx.state = { queue: tasks.filter(t => t.status === 'needs-you' && rnd(2)).map(t => ({ kind: 'question', id: t.id, project: 'x', needs: !!rnd(2), key: t.id, title: 'Q' })) };
     const p = { alias: 'x', phase: 'build', tasks, team: { agents }, checklist: rnd(9) ? { n: 1, goal: 'G', cost: 9, spent: 1, status: pick(['active', 'active', 'review', 'proposed', 'done']), items, outside: tasks.filter(() => !rnd(5)).map(t => ({ id: t.id, title: t.title, why: 'you asked', cost: 1 })) } : null };
     const html = round(p) + other(p), shown = new Set([...html.matchAll(/href="#\/t\/(t\d+)"/g)].map(m => m[1])), more = Number(html.match(/data-more="(\d+)"/)?.[1] || 0);
     const missing = tasks.filter(t => !OVER(t) && !shown.has(t.id));
     assert.equal(missing.length, more, `mix ${n}: ${missing.map(t => `${t.id} ${t.status}`)} not shown, ${more} counted`);
-    for (const t of missing) assert.ok(!['stalled', 'needs-you'].includes(t.status), `mix ${n}: ${t.id} is ${t.status} and only counted`);
+    for (const t of missing) {
+      const x = agents.find(a => a.id === t.id);
+      assert.ok(!['stalled', 'needs-you'].includes(t.status), `mix ${n}: ${t.id} is ${t.status} and only counted`);
+      assert.ok(t.status !== 'running' || x.state === 'paced', `mix ${n}: ${t.id} is only counted, and its ${x?.kind} is ${x?.state}`);
+    }
+    if (missing.length) for (const x of agents) seen.add(`${x.kind} ${x.state}`);
   }
+  for (const x of AT_IT) assert.ok(seen.has(`${x.kind} ${x.state}`), `some full page had a ${x.kind} that is ${x.state}`);
 });
 
 test('Tasks lists every task once, whatever its state', async () => {
@@ -243,15 +254,25 @@ test('a closed project says Closed where the Lead button is, and Settings can re
 });
 
 // ---------- the server ----------
-test('the server sends which lines a task is for, and where it is on the map', async t => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-pages-'));
+// The product's own server code on a throwaway home, one for this file: its modules read the home once, when loaded.
+let home1, tmp;
+test.after(() => { if (tmp) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+const server = () => (home1 ||= (async () => {
+  const home = tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-pages-'));
   process.env.ATELIER_HOME = home; process.env.ATELIER_NO_TICK = '1';
-  t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const { paths, writeJson } = await import('../lib/home.mjs');
-  const project = await import('../lib/project.mjs'), cards = await import('../lib/card.mjs'), map = await import('../lib/project-map.mjs');
-  const { projectPage } = await import('../lib/dashboard.mjs');
-  const repo = path.join(home, 'repo'); fs.mkdirSync(path.join(repo, 'atelier'), { recursive: true }); fs.mkdirSync(paths.board, { recursive: true });
-  writeJson(paths.repos, { shop: repo }); project.init('shop');
+  const [project, cards, map, events, { projectPage }] = await Promise.all(['project', 'card', 'project-map', 'events', 'dashboard'].map(f => import(`../lib/${f}.mjs`)));
+  fs.mkdirSync(paths.board, { recursive: true });
+  const repos = {};
+  const start = alias => { repos[alias] = path.join(home, alias); fs.mkdirSync(path.join(repos[alias], 'atelier'), { recursive: true }); writeJson(paths.repos, repos); project.init(alias); project.dir(alias); return path.join(project.PROJECTS, alias); };
+  return { paths, writeJson, cards, map, events, projectPage, start };
+})());
+// A file last written so many minutes ago.
+const wrote = (file, text, min) => { const at = new Date(Date.now() - min * 60_000); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); fs.utimesSync(file, at, at); };
+
+test('the server sends which lines a task is for, and where it is on the map', async () => {
+  const { projectPage, cards, map, writeJson, start } = await server();
+  start('shop');
   for (const [id, more] of [['aa11', { for: 'C-1,C-2' }], ['bb22', {}]]) cards.save({ meta: { id, title: `Task ${id}`, status: 'queued', project: 'shop', role: 'builder', iterations: '3', hours: '1', ...more }, body: 'x' });
   const none = projectPage('shop');
   assert.deepEqual(none.map, { parts: [] }, 'no map yet');
@@ -264,6 +285,60 @@ test('the server sends which lines a task is for, and where it is on the map', a
   assert.deepEqual(placed.map, { parts: [{ id: 'till', name: 'The till' }] });
   assert.deepEqual(placed.tasks.find(x => x.id === 'aa11').place, ['till', 'The till']);
   assert.equal('place' in placed.tasks.find(x => x.id === 'bb22'), false);
+});
+
+test('a review gone quiet says so, with its minutes, wherever the page tells of it: the server’s own words for it', async () => {
+  const { projectPage, cards, map, paths, writeJson, start } = await server();
+  start('greengate');
+  cards.save({ meta: { id: 'dd44', title: 'Fewer half-empty boxes', status: 'running', reason: 'in review', project: 'greengate', role: 'frontend', iterations: '4', hours: '2' }, body: 'x' });
+  wrote(path.join(paths.runs, 'dd44', 'review-1.jsonl'), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Checking the small box.' }] } })}\n`, 70);
+  fs.mkdirSync(map.mapDir('greengate'), { recursive: true });
+  writeJson(path.join(map.mapDir('greengate'), 'map.json'), { v: '1', nodes: [{ id: 'fill', kind: 'part', main: 1, name: 'Filling the boxes', sub: 'fill' }, { id: 'dd44', kind: 'task', name: 'It', sub: 'fill' }] });
+  const real = projectPage('greengate'), x = real.team.agents.find(a => a.id === 'dd44');
+  assert.deepEqual([x.kind, x.state], ['reviewer', 'quiet'], 'what the server calls it');
+  // The rest of the page's project is the design's own; its tasks, team and map are the server's.
+  const drawn = (tab, more = []) => page(tab, 'quiet', (p, d) => {
+    Object.assign(p, { phase: 'build', tasks: [...real.tasks.map(t => ({ ...t, eta: { low: 1, high: 25 } })), ...more], team: real.team, map: real.map, checklist: null, findings: [] });
+    d.overview.queue = []; Object.assign(d.overview.summary.projects.greengate, { needsNow: 0, waiting: 0, lead: true, atLimit: false });
+  });
+  const p = await drawn('overview'), gone = /Gone quiet.*Nothing for (70|71) min/;
+  assert.match(p.words('[data-r="now"]'), /The team has gone quiet\. ?Nothing for (70|71) min/);
+  assert.match(p.words('[data-r="work"]'), gone);
+  assert.equal(p.$('.mini-plan a').dataset.k, 'quiet');
+  assert.match(p.words('.mini'), /Filling the boxes: gone quiet/);
+  const t = await drawn('tasks');
+  assert.match(t.words('.p-list'), gone);
+  for (const y of [p, t]) assert.doesNotMatch(y.words(), /Waits for the reviewer|min left/);
+  // With five louder rows and calm ones to count, it still has its own.
+  const many = (n, id, status) => Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, title: `Job ${id}${i}`, status, role: 'builder', updated: new Date().toISOString(), for: '' }));
+  const full = await drawn('overview', [...many(5, 'st', 'stalled'), ...many(7, 'q', 'queued')]);
+  assert.ok(full.$('[data-r="work"] a[href="#/t/dd44"]'));
+  assert.match(full.words('[data-r="work"] [data-more]'), /^7 more in Tasks: 7 next$/);
+});
+
+test('a running audit says once how many checkers are done, at every stage the server knows', async () => {
+  const { projectPage, events, start } = await server(), P = start('stall'), dir = path.join(P, 'audits', '2026-12-28T03-40-00');
+  fs.writeFileSync(path.join(P, 'audit.lock'), String(process.pid));
+  const RESULT = '{"type":"result"}\n', GOING = '{"type":"assistant"}\n';
+  const says = async () => {
+    const audit = projectPage('stall').team.agents.find(a => a.kind === 'auditor');
+    const p = await page('outcomes', 'busy', x => { x.team.agents = [...x.team.agents.filter(a => a.kind !== 'auditor'), audit]; });
+    return p.words('.p-audit .s');
+  };
+  const checkers = (done, min) => { for (let i = 1; i <= 5; i++) wrote(path.join(dir, `checker-${i}.jsonl`), i <= done ? RESULT : GOING, min); };
+  assert.equal(await says(), 'Getting ready');
+  checkers(2, 1);
+  assert.equal(await says(), '2 of 5 checkers done');
+  checkers(2, 30);
+  assert.match(await says(), /^Gone quiet: nothing for 3[01] min, longer than usual · 2 of 5 checkers done$/);
+  events.emit('audit-stall', 'paced', 'held for the plan window', { project: 'stall' });
+  assert.equal(await says(), '2 of 5 checkers done, waiting for your plan window');
+  checkers(5, 1);
+  assert.equal(await says(), 'All 5 checkers done, summarising what they found');
+  wrote(path.join(dir, 'crosscheck.jsonl'), GOING, 1);
+  assert.equal(await says(), 'All 5 checkers done, cross-checking what they found');
+  wrote(path.join(dir, 'crosscheck.jsonl'), RESULT, 1);
+  assert.equal(await says(), 'All 5 checkers done, writing the report');
 });
 
 test('a short page keeps the head where it was once its sections take their real height', () => {
