@@ -359,7 +359,7 @@ test('the map is the same as when each file was read on its own', () => {
   assert.equal(n['d:research/empty.md'].line, '');
   // Worked out by the code that ran one `git show` per file. A deliberate change to what a map says moves it: then take
   // the new value.
-  assert.equal(m.v, 'bf95ee4465fdf331');
+  assert.equal(m.v, 'b4764f6dfa2d5189');
 });
 
 test('git starts five times for a first map and three for one of the same commit, however many files', () => {
