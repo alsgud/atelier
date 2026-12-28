@@ -85,6 +85,15 @@ Lines, in order: the agents' account (moved from C-45, owner's switch) · areas 
 - Follow-ups to put in the briefs: LEDGER.md "For round 9" (Map, Pages, Board, Jumps).
 - On approval: record the charter addition (notes and areas reach the teams) and ask the owner to add it in the dashboard, since only they edit the charter.
 
+### Round 10 (proposed 28 Dec 2026, about $45): finish and protect what is in use
+Line numbers: `atelier checklist atelier-ui`. The account line (was C-64) is carried and waits for the owner's switch; no task.
+Split, one at a time on this project (owner's setting). Details of each fault are in the candidates list below. Write one brief, with every file listed, before queuing:
+- **Tests can't touch the real home** (backend, sonnet, $4), first, because every later task runs tests: lib/home.mjs refuses the default home when loaded by a test run; test sign-ins expire fast and never reach the real dashboard.
+- **Exactly what was on screen** (backend, sonnet, $5): lib/versions.mjs fields left out (d35v), attached files by content, charter-save with a base.
+- **Never stuck unseen**: runner lockHolder and superviseLeads check the process's start time, resume of a cancelled task, `--after` with a paused dependency (backend, opus, $8); then the map uses the Overview's rule for quiet (backend, sonnet, $3).
+- **Picture notes**: a changed note in the Inbox (backend, sonnet, $4: lib/inbox.mjs, lib/versions.mjs) → its Inbox card, and the task page on the shared viewer (frontend, opus, $11).
+- Reviews are included; the rest is slack. This round changes the runner, which the charter leaves alone: the owner's approval of the card covers it (said on the card).
+
 ### Next round candidates (left over from round 6; the lines above cover some)
 - **Put early (safety, 325m, 28 Dec): a test can never open the real Atelier home.** rdss's new test imported lib/home.mjs before setting ATELIER_HOME, so it wrote a made-up project and a sign-in into ~/.atelier. Fix at the source: lib/home.mjs refuses the default home when it is loaded by a test run (or an agent's test), with a plain error, and a test for it. Small backend task.
 - From cgwz's review (28 Dec): the big map counts a task gone quiet as working, while the new Overview says quiet (two screens disagree, so put it early). Small: "Limit for a day" keeps the old limit in the line above until the cursor leaves the box; dashboard/app.js:4362 and its check in test/docs-tab.test.mjs are leftovers to remove together.
