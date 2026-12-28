@@ -80,28 +80,6 @@
 .p-dl .is-needs { color: var(--needs); }
 .p-dl .link .icon { width: 12px; height: 12px; margin-left: 2px; vertical-align: -1px; }
 
-/* Proof viewer: the picture as large as the screen allows, on the scrim */
-.t-lb { width: min(1200px, calc(100% - 2 * var(--space-6))); max-height: calc(100% - 2 * var(--space-6)); padding: 0; border: var(--border-width) solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-3); overflow: hidden; }
-.t-lb[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); animation: t-zoom var(--dur-base) var(--ease-enter); }
-.t-lb::backdrop { background: var(--scrim); }
-.t-lb-bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--border); }
-.t-lb-cap { font-weight: var(--weight-medium); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-lb-n { color: var(--text-3); font-size: var(--text-sm); }
-.t-lb-bar .btn { height: 44px; }
-.t-lb-bar .btn-icon { width: 44px; }
-.t-lb-fig { position: relative; margin: 0; display: grid; place-items: center; background: var(--surface-sunken); min-height: 0; overflow: hidden; }
-.t-lb-media { position: relative; display: block; max-width: 100%; }
-.t-lb-fig img { display: block; max-width: 100%; max-height: calc(100vh - 2 * var(--space-6) - 64px); object-fit: contain; }
-.t-lb.is-phone .t-lb-fig img { padding: var(--space-4) 0; }
-.t-lb-fig .play { position: absolute; left: var(--space-3); bottom: var(--space-3); display: inline-flex; align-items: center; gap: var(--space-1-5); height: 36px; padding: 0 var(--space-3) 0 var(--space-2-5); border-radius: var(--radius-full); background: var(--overlay-media); color: var(--text-on-media); font-size: var(--text-sm); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
-.t-lb-fig .play[hidden] { display: none; }
-.t-lb-fig .play .icon { width: 16px; height: 16px; fill: currentColor; }
-.t-lb-prev, .t-lb-next { position: absolute; top: 50%; width: 44px; height: 44px; background: var(--surface); }
-.t-lb-prev { left: var(--space-3); }
-.t-lb-next { right: var(--space-3); }
-.t-lb-prev[hidden], .t-lb-next[hidden] { display: none; }
-@keyframes t-zoom { from { opacity: 0; transform: scale(0.97); } }
-
 /* Live: a new step rises in (R7) */
 .t-now .is-entering, .p-feed .is-entering { animation: p-in var(--dur-slow) var(--ease-enter); }
 
@@ -122,8 +100,6 @@
   .t-log summary, .t-folds summary { min-height: 44px; }
   .p-dl .link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .p-dl dt { align-self: center; }
-  .t-lb { width: 100%; max-width: 100%; max-height: 100%; height: 100%; border-radius: 0; border: 0; }
-  .t-lb-fig img { max-height: calc(100vh - 64px); }
 }
 
 /* When it needs you, the question comes before the facts below the desk width: the decision first */
@@ -136,7 +112,6 @@
 
 /* dashboard: a recording's frame shows its first picture (the browser's poster) under the length pill */
 .t-proof .frame-img video { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
-.t-lb-media video { display: block; max-width: 100%; max-height: calc(100vh - 2 * var(--space-6) - 64px); }
 /* dashboard: a review that asked for changes is neutral words, like the stuck signal (nothing for the owner to do) */
 .t-verdict.is-changes { color: var(--text); }
 /* dashboard: a task may use many tries; the dots wrap inside the facts column */
@@ -153,7 +128,5 @@
 @media (max-width: 767px) { .t-proof .frames.is-hero > .frame-more { display: block; } }
 @media (max-width: 767px) { .t-files .link { display: inline-flex; align-items: center; min-height: 44px; } }
 
-/* dashboard: reduced motion (DESIGN Motion › Reduced motion): the viewer fades in instead of zooming, and a proof
-   frame neither lifts on hover nor presses in */
-[data-motion="reduce"] .t-lb[open] { animation-name: rm-fade; }
+/* dashboard: reduced motion (DESIGN Motion › Reduced motion): a proof frame neither lifts on hover nor presses in */
 [data-motion="reduce"] .frame .frame-img { transform: none !important; }

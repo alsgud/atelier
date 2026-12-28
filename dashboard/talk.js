@@ -22,12 +22,12 @@ const Zoom = (() => {
   let z = null, muted = false;
 
   const btn = (act, icon, label, key = '') => `<button type="button" class="zm-b" data-zm="${act}" aria-label="${label}" title="${label}${key ? ` (${key})` : ''}">${I(icon)}</button>`;
-  // list: [{ src, title, video, talk }]; from: where the picture is on the page now; at: seconds into a video.
+  // list: [{ src, title, video, talk, cap }]; cap: its title and place in the list are written over the controls. from: where the picture is on the page now; at: seconds into a video.
   function open(box, list, i, { from = null, at = 0, onStep, onClose, onTalk, onFail }) {
     z = { box, list, i: -1, el: null, n: null, fit: 1, v: { k: 1, x: 0, y: 0, p: 0 }, to: { k: 1, x: 0, y: 0, p: 0 }, pts: new Map(), from, onStep, onClose, onTalk, onFail };
     box.classList.add('is-zoom');
     box.innerHTML = `<div class="zm-bg"></div><div class="zm-st"></div><p class="zm-note" role="status" hidden></p><span class="sr-only" aria-live="polite" data-say></span>
-      <div class="zm-row" role="group" aria-label="Picture controls"><div class="zm-v" hidden>${btn('play', 'pause', 'Pause', 'Space')}<input type="range" min="0" max="0" step="0.01" value="0" aria-label="Place in the video"><span class="zm-t"></span>${btn('sound', 'sound', 'Sound off')}</div>
+      <div class="zm-row" role="group" aria-label="Picture controls"><p class="zm-cap" aria-hidden="true" hidden><span></span><span class="num"></span></p><div class="zm-v" hidden>${btn('play', 'pause', 'Pause', 'Space')}<input type="range" min="0" max="0" step="0.01" value="0" aria-label="Place in the video"><span class="zm-t"></span>${btn('sound', 'sound', 'Sound off')}</div>
       <div class="zm-z">${list.length > 1 ? btn('prev', 'chevron-left', 'Previous', 'Left arrow') + btn('next', 'chevron-right', 'Next', 'Right arrow') : ''}${btn('out', 'minus', 'Zoom out', '-')}<button type="button" class="zm-b zm-k" data-zm="fit" title="Fit to the window (0)"></button>${btn('in', 'plus', 'Zoom in', '+')}${btn('talk', 'talk', 'Talk about this')}</div></div>
       <div class="zm-x">${btn('close', 'x', 'Close', 'Esc')}</div>`;
     const seek = $('input');
@@ -60,6 +60,9 @@ const Zoom = (() => {
     el.setAttribute('draggable', 'false');
     el.style.visibility = 'hidden';
     z.box.setAttribute('aria-label', x.title);
+    const cap = $('.zm-cap');
+    cap.hidden = !x.cap;
+    cap.children[0].textContent = x.title; cap.children[1].textContent = z.list.length > 1 ? `${i + 1} of ${z.list.length}` : '';
     if (z.list.length > 1) $('[data-say]').textContent = `${x.title}, ${i + 1} of ${z.list.length}`;
     note('');
     clearTimeout(z.slow);
@@ -953,8 +956,8 @@ const Talk = (() => {
   const thisBtn = (a, kind, id, label = '', cls = 'btn-secondary btn-sm') => `<button type="button" class="btn ${cls} tk-this" data-tk="this" data-project="${esc(a)}" data-kind="${esc(kind)}" data-id="${esc(id)}"${label ? ` data-label="${esc(label)}"` : ''}>${I('talk')}Talk about this</button>`;
   const seen = id => ['picture', 'video'].includes(kindOf(id)); // what opens over the window; the rest keeps its own tab
   const fullSize = (t, id) => seen(id) ? `<button type="button" class="link" data-tk="zoom">Full size ${I('wide')}</button>` : `<a class="link" href="${esc(t.src)}" target="_blank" rel="noopener">Full size ${I('external')}</a>`;
-  // Pictures and videos over the whole window. list: [{ a, id, src, title, on }], on = where it is shown (SPOTS);
-  // without a project there is no lead to talk about it with.
+  // Pictures and videos over the whole window. list: [{ a, id, src, title, on, cap }], on = where it is shown (SPOTS),
+  // cap = its title is written on it too; without a project there is no lead to talk about it with.
   // note: the owner's own note on it to open at once (N-3). pic: the picture's id on the project's map, which a note names.
   const onMap = x => x.pic || (x.a && kindOf(x.id) === 'picture' && /^\w+\/[^/]+$/.test(x.id) ? `p:${x.id.replace('/', ':')}` : '');
   function cover(list, i, from, at = 0, note = '') {
@@ -966,7 +969,7 @@ const Talk = (() => {
     const r = rise; rise = null; r?.cancel(); stick = false;
     history.pushState({ tk: 'see' }, '', location.href);
     layers();
-    Zoom.open(over, list.map(x => ({ src: x.src, title: x.title, video: kindOf(x.id) === 'video', talk: !!x.a })), i, {
+    Zoom.open(over, list.map(x => ({ src: x.src, title: x.title, video: kindOf(x.id) === 'video', talk: !!x.a, cap: x.cap })), i, {
       from: boxOf(from?.matches?.('.link') ? document.querySelector('#view [data-stage]') : from), at, onStep: set, onClose: closeView,
       // An item with its own say() answers for itself. It runs once the picture's step in the history is really gone
       // (added after Talk's own popstate, so that one closes it first): any sooner, a talk that say() opens on a phone
@@ -991,6 +994,8 @@ const Talk = (() => {
     page: x => [...document.querySelectorAll('#view a.frame')].find(n => linked(n)?.id === x.id),
     stage: () => document.querySelector('#view [data-tk="zoom"]'),
     map: () => document.querySelector('#view .pm-canvas'),
+    task: x => [...document.querySelectorAll('#view .t-proof [data-shot]')].find(b => b.dataset.shot === x.id),
+    note: x => document.querySelector(`#view .pn-in .pn-frame .pn-open[data-which="${x.which}"]`),
   };
   function look(a, id, t, from) {
     things.set(`${a}/${id}`, t);
@@ -1066,9 +1071,9 @@ const Talk = (() => {
   }
 
   // "Talk about this": puts it in the message you are writing to that project's lead.
-  async function about(a, x, from) {
+  async function about(a, x) {
     if (!known(a)) return;
-    const rect = viewer ? seenAt() : boxOf(document.querySelector('#view .vw [data-stage]') || from);
+    const rect = viewer ? seenAt() : boxOf(document.querySelector('#view .vw [data-stage]'));
     const seeing = viewer;
     if (seeing) {
       gone();
@@ -1268,10 +1273,8 @@ const Talk = (() => {
       if (t?.src) cover([{ a, id, ...t, on: 'stage' }], 0, b, v?.currentTime || 0);
     },
     this: b => {
-      const d = b.dataset, box = b.closest('dialog'), from = box?.querySelector('img, video')?.getBoundingClientRect();
-      if (d.src) things.set(`${d.project}/${d.id}`, { src: d.src, title: d.label });
-      box?.close(); // a task's picture viewer: the conversation can't be reached under it
-      about(d.project, { kind: d.kind, id: d.id, label: d.label || '' }, from);
+      const d = b.dataset;
+      about(d.project, { kind: d.kind, id: d.id, label: d.label || '' });
     },
     noabout: () => { C().draft.about = null; keep(C()); drawFoot(); el('tkSay').focus({ preventScroll: true }); },
     nofile: b => { const [f] = C().draft.files.splice(Number(b.dataset.id), 1); f?.xhr?.abort(); keep(C()); drawFoot(); el('tkSay').focus({ preventScroll: true }); },

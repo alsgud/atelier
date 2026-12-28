@@ -207,7 +207,7 @@ const typeOf = q => {
   // A change still waiting on Accept or Decline is a decision; an older one already made is only news.
   if (q.kind === 'run-change' && q.pending) return 'decide';
   return { gate: 'decide', charter: 'decide', 'charter-tampered': 'problem', criterion: 'decide', criteria: 'decide', plan: 'decide', dial: 'decide', screen: 'decide', checklist: 'decide',
-    question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'agent-signin': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi', 'gate-reopen': 'decide', holdout: 'decide', 'run-change': 'fyi' }[q.kind] || 'fyi';
+    question: 'answer', 'owner-criterion': 'review', 'checklist-item': 'review', 'picture-note': 'review', finding: 'problem', budget: 'problem', github: 'problem', 'claude-app': 'problem', 'agent-signin': 'problem', 'team-idle': 'problem', 'screen-notice': 'fyi', 'gate-reopen': 'decide', holdout: 'decide', 'run-change': 'fyi' }[q.kind] || 'fyi';
 };
 // Lines still in the round: one dropped, or moved to the next, isn't counted anywhere.
 const roundLines = r => r.items.filter(i => i.status !== 'dropped' && i.status !== 'moved');
@@ -955,9 +955,10 @@ const Inbox = (() => {
   const rowsMove = () => wide();
   const tok = v => parseFloat(getComputedStyle(ROOT).getPropertyValue(v)) || 0;
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  const S = { open: null, dock: 'ready', which: '', note: '', choice: '', items: [], hidden: new Map(), decided: [], ghost: null, active: false, each: new Set(), stale: null, shown: null, gone: false, changed: null, kept: new Map() };
+  const S = { open: null, dock: 'ready', which: '', note: '', choice: '', items: [], hidden: new Map(), decided: [], ghost: null, active: false, each: new Set(), stale: null, shown: null, gone: false, changed: null, kept: new Map(), wrong: '' };
   // shown: the item exactly as it is drawn, and the only one a press may decide: S.items moves on with every refresh
   // gone: it was drawn as decided elsewhere; changed: { id, at } of the open item once it has been redrawn with new words
+  // wrong: why the note being written stops the button that was pressed, when it isn't the dock's usual reason
   // kept: key → the note of a decision that came back while the owner was busy with another item
   // stale: the key whose "already decided" notice is on screen; it stays until the owner picks something
   // each: projects whose batch of outcomes the owner chose to decide one at a time (Decide each)
@@ -1327,6 +1328,22 @@ const Inbox = (() => {
             done: 'Accepted.', toast: 'Accepted that line.', log: `Accepted: ${q.title}`,
             alt: { done: 'Sent back with your note.', toast: 'Sent it back to the team.', log: `Sent back: ${q.title}` } } };
       }
+      case 'picture-note': {
+        // The owner marked a spot on a picture, and the lead sent a changed one (C-71). Told from the thread: the remark
+        // it answers is the owner's last one, and an older reply never stands under a newer remark. The pictures are put
+        // in by drawPair below, and nothing here says area: the picture may be under none.
+        const T = q.thread || [], mine = T.map(t => t.from).lastIndexOf('owner'), said = T.slice(mine + 1).map(t => t.text).join('\n\n');
+        const line = (who, text) => `<${who === 'The lead says' ? 'div class="pn-from"' : 'blockquote class="m-you"'}><span class="section-label">${who}</span><p class="pn-words">${esc(text)}</p></${who === 'The lead says' ? 'div' : 'blockquote'}>`;
+        const before = T.slice(0, Math.max(0, mine));
+        return { ...base, glyph: 'design', kind: 'Your note on a picture', short: 'your note', todo: 'Close it, or say what’s still wrong.',
+          body: () => `${line('You asked', q.text)}${mine >= 0 ? line('Then you wrote', T[mine].text) : ''}
+            ${said ? line('The lead says', said) : '<p class="p-quiet">The lead sent this new picture without a word about it.</p>'}<div class="pn-in"></div>${before.length ? `<details class="details"><summary>${I('chevron-down')}Earlier in this note</summary><div class="details-body">${before.map(t => line(t.from === 'owner' ? 'You wrote' : 'The lead says', t.text)).join('')}</div></details>` : ''}`,
+          dock: { note: 'If it isn’t right yet, say what’s wrong', noteSends: 'secondary', rejectNeedsNote: true, primaryNoNote: true, required: 'Say what’s still wrong, so the lead can fix it.',
+            primaryDrops: 'Closing the note doesn’t send these words. Press “Not yet” to send them, or clear them to close it.', primary: 'Close the note', secondary: 'Not yet',
+            send: (w, note) => ({ project: a, id: q.id, ...(w === 'secondary' ? { action: 'picture-note-again', text: note } : { action: 'picture-note-close' }) }),
+            done: 'Closed.', toast: 'Closed the note.', log: 'Closed a picture note',
+            alt: { done: 'Sent back with your words.', toast: 'Sent it back to the lead.', log: 'Sent a picture note back' } } };
+      }
       default:
         return { ...base, glyph: 'log', kind: cap1(q.kind), short: q.kind, body: () => md(q.detail || ''), dock: { hint: 'Open the project to act on this.' } };
     }
@@ -1363,6 +1380,9 @@ const Inbox = (() => {
   function sync() {
     const q = expand(state?.queue || []);
     const keys = new Set(q.map(x => x.key));
+    // A picture note sent back comes again under the same key, and maybe before this page saw it gone: one at another
+    // version than was decided on is a new change to look at.
+    for (const x of q) { const h = S.hidden.get(x.key); if (x.kind === 'picture-note' && h?.committed && h.x.q.version !== x.version) keys.delete(x.key); }
     for (const [k, h] of S.hidden) if (h.committed && !keys.has(k)) S.hidden.delete(k); // the server has caught up
     S.decided = S.decided.filter(d => !(d.committed && !keys.has(d.id))); // from here on the server's own ledger lists it
     const prev = S.items;
@@ -1439,7 +1459,7 @@ const Inbox = (() => {
     const faceErr = S.faceErr && S.faceErr.id === x.id ? `<p class="dock-msg is-error" role="alert">${I('alert')}<span>${esc(S.faceErr.text)}</span></p>` : '';
     if (st === 'confirm') return confirmDock((S.asked || x).q.ask, dis, faceErr);
     const field = d.note ? `<textarea class="input" id="note" rows="1" aria-label="${esc(d.note)}" placeholder="${esc(d.note)}"${invalid ? ' aria-invalid="true" aria-describedby="noteErr"' : ''}>${esc(S.note)}</textarea>` : '';
-    const err = invalid ? `<span class="field-error" id="noteErr">${I('alert')}${esc(d.required || 'Say what’s wrong so the team can fix it.')}</span>` : '';
+    const err = invalid ? `<span class="field-error" id="noteErr">${I('alert')}${esc(S.wrong || d.required || 'Say what’s wrong so the team can fix it.')}</span>` : '';
     const primary = d.primary ? `<button class="btn btn-primary" data-act="primary"${dis}><span class="lbl">${esc(d.primary)}</span></button>` : '';
     const second = d.secondary ? `<button class="btn btn-secondary" data-act="secondary"${dis}><span class="lbl">${esc(d.secondary)}</span></button>` : '';
     const ghost = !d.ghost ? '' : d.ghostAct ? `<button class="btn btn-ghost" data-act="${esc(d.ghostAct)}"${dis}>${esc(d.ghost)}</button>`
@@ -1530,6 +1550,33 @@ const Inbox = (() => {
     if (S.open !== S.drawn) { $('view').style.removeProperty('--hold'); S.drawn = S.open; }
     const html = draw();
     if (force || html !== S.last || !$('view').querySelector('.page-head')) { $('view').innerHTML = html; S.last = html; }
+    drawPair();
+  }
+  // A changed picture note's before and after, by map/notes.js, which also lays them over an opened picture. The same
+  // drawing is put back after each redraw of its item, so news neither loads the pictures again nor lets go of "Whole picture".
+  let pair = null; // { id, now: what compare() gave }
+  function drawPair() {
+    const box = document.querySelector('.focus-body .pn-in'), x = S.shown;
+    if (!box) { pair = null; return; }
+    if (box.firstChild && pair?.v === x.q.version) return;
+    const q = x.q, src = { before: viewUrl(q.viewPort, q.before), after: viewUrl(q.viewPort, q.after) };
+    const put = m => {
+      if (!box.isConnected) return;
+      if (pair?.id !== x.id) {
+        const now = m.compare((which, from) => openPair(pair.src, which, from));
+        pair = { id: x.id, now };
+      }
+      pair.v = q.version; pair.src = src;
+      box.replaceChildren(pair.now.e);
+      pair.now.show({ spot: q.spot, before: src.before || null, after: src.after || null });
+    };
+    if (PicNotes.now) put(PicNotes.now);
+    else PicNotes.code().then(put).catch(() => { if (box.isConnected && !box.firstChild) box.innerHTML = '<p class="p-quiet">Before and after can’t be shown right now. Reload the page to try again.</p>'; });
+  }
+  function openPair(src, which, from) {
+    if (typeof Talk === 'undefined') return;
+    const both = ['before', 'after'].filter(w => src[w]).map(w => ({ a: '', id: decodeURIComponent(src[w].split('/').pop()), src: src[w], title: cap1(w), cap: true, on: 'note', which: w }));
+    Talk.look(both, both.findIndex(p => p.which === which), from);
   }
 
   // ── transitions (Flow): only the titles that travel are named, and only at ≥ 1024 ──
@@ -1630,7 +1677,8 @@ const Inbox = (() => {
     S.note = note;
     closeToast(true); // the previous decision's window closes: it is sent now
     const d = x.dock;
-    if ((d.required && which === 'primary' && !d.primaryNoNote && !note && !(d.needsAnswer && S.choice !== '')) || (d.rejectNeedsNote && which === 'secondary' && !note)) {
+    S.wrong = which === 'primary' && note && d.primaryDrops || '';
+    if (S.wrong || (d.required && which === 'primary' && !d.primaryNoNote && !note && !(d.needsAnswer && S.choice !== '')) || (d.rejectNeedsNote && which === 'secondary' && !note)) {
       S.dock = 'invalid'; render(); $('note')?.focus(); return;
     }
     let sent = d.send(which, note, S.choice);
@@ -1698,7 +1746,7 @@ const Inbox = (() => {
     transition('undo', () => {
       S.hidden.delete(h.x.id);
       S.items.splice(Math.min(h.i, S.items.length), 0, h.x);
-      S.open = h.x.id; S.decided = S.decided.filter(dd => dd.id !== h.x.id); S.dock = 'ready';
+      S.open = h.x.id; S.decided = S.decided.filter(dd => dd.id !== h.x.id); S.dock = 'ready'; S.note = h.note || ''; // the words come back with it
       setHash(h.x.id); renderChrome();
       toTop();
     }, -1, () => [h.x.id]).then(focusTitle);
@@ -1780,7 +1828,7 @@ const Inbox = (() => {
     if (!S.active) return;
     if (e.key === 'Escape' && S.dock === 'confirm' && document.activeElement?.closest('.dock-ask')) { editNote(); return; }
     const typing = ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName);
-    if (typing && e.key === 'Enter' && (e.ctrlKey || e.metaKey) && document.activeElement.id === 'note') { e.preventDefault(); decide('primary'); return; }
+    if (typing && e.key === 'Enter' && (e.ctrlKey || e.metaKey) && document.activeElement.id === 'note') { e.preventDefault(); decide(S.shown?.dock.noteSends || 'primary'); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === 'z' && last && $('toasts').firstChild) { undo(); return; }
@@ -1831,6 +1879,7 @@ const Inbox = (() => {
         const box = document.createElement('div');
         box.innerHTML = S.last = draw();
         for (const s of ['.focus-head', '.focus-body']) document.querySelector(`.focus > ${s}`).replaceWith(box.querySelector(`.focus > ${s}`));
+        drawPair();
         const dock = field.parentElement, next = box.querySelector('.focus > .dock'), theirs = next.querySelector(':scope > .field');
         if (!theirs) dock.replaceWith(next);
         else {
@@ -4586,7 +4635,7 @@ const Project = (() => {
 // proof, review and history. Agent text goes through esc() or md(); pictures and recordings come from the view port.
 const Task = (() => {
   const seen = new Map(); // task id → the last read, so switching to the page paints at once
-  let parts = new Map(), pageId = '', shots = [], shotsOf = null; // the pictures in the viewer, and the task they prove
+  let parts = new Map(), pageId = '', shots = []; // the task's pictures and recordings, as the full-screen viewer takes them
   const lazy = new Map(); // fold key → body, made when the fold opens (the brief and notes can be long)
   const dot = (k, word) => Office.dotOf(k, word);
   const viewAt = (port, u) => port && u ? `${location.protocol}//${location.hostname}:${vport(port)}${u}` : '';
@@ -4727,11 +4776,11 @@ const Task = (() => {
     // The builder made these, whoever holds the task now.
     const note = shownList.length ? `${shownList.length > 1 ? `${shownList.slice(0, -1).join(', ')} and ${shownList.at(-1)}` : shownList[0]} of the work.` : ev?.notes ? `The ${(v.m.role || 'builder').toLowerCase()} wrote notes on what it did.` : '';
     const lines = (v.t.lastCheck || '').trim().split('\n').filter(l => l.trim()).slice(-4);
-    const frame = (x, i) => `<button class="frame${x.kind === 'phone' ? ' is-phone' : ''}" type="button" data-ta="shot" data-i="${i}" aria-label="${esc(x.cap)}${x.kind === 'rec' ? ', recording' : ''}. Open large">
+    const frame = x => `<button class="frame${x.kind === 'phone' ? ' is-phone' : ''}" type="button" data-ta="shot" data-shot="${esc(`${v.id}/${x.name}`)}" aria-label="${esc(x.cap)}${x.kind === 'rec' ? ', recording' : ''}. Open large">
         <span class="frame-img">${x.kind === 'rec' ? `<video src="${esc(x.src)}" preload="metadata" muted playsinline data-len></video><span class="play">${I('play')}<span>Recording</span></span>` : `<img src="${esc(x.src)}" alt="" decoding="async" loading="lazy">`}</span>
         <span class="frame-cap"><b>${esc(x.cap)}</b><span>${x.kind === 'rec' ? 'Recording' : x.kind === 'phone' ? 'Phone' : 'Screenshot'}</span></span></button>`;
     const shown = list.length > 3 ? list.slice(0, 2) : list;
-    const more = list.length > 3 ? `<button class="frame frame-more" type="button" data-ta="shot" data-i="2" aria-label="See all ${list.length} pictures and recordings, from the third"><span class="frame-img"><b>+${list.length - 2}</b>more</span><span class="frame-cap"><b>See them all</b><span>${list.length} in all</span></span></button>` : '';
+    const more = list.length > 3 ? `<button class="frame frame-more" type="button" data-ta="shot" data-shot="${esc(`${v.id}/${list[2].name}`)}" aria-label="See all ${list.length} pictures and recordings, from the third"><span class="frame-img"><b>+${list.length - 2}</b>more</span><span class="frame-cap"><b>See them all</b><span>${list.length} in all</span></span></button>` : '';
     if (ev?.notes) lazy.set('t-pnote', () => md(ev.notes));
     const body = list.length || heard.length || note ? `${note ? `<p class="t-note">${esc(note)}</p>` : ''}
         ${list.length ? `<div class="frames ${shown.length + (more ? 1 : 0) > 2 ? 'is-hero' : 't-two'}">${shown.map(frame).join('')}${more}</div>` : ''}
@@ -4817,21 +4866,13 @@ const Task = (() => {
 
   // ── Mounting, patching, states ──
   const dialogs = `<dialog class="p-dialog" id="t-stop" aria-labelledby="tstop-t" aria-describedby="tstop-d"><h2 id="tstop-t"></h2><p id="tstop-d"></p>
-      <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Keep it running</button><button class="btn btn-danger" type="button" value="go">Stop the task</button></div></dialog>
-    <dialog class="t-lb" id="t-lb" aria-labelledby="lb-cap">
-      <div class="t-lb-bar"><span id="lb-cap" class="t-lb-cap"></span><span class="t-lb-n num" data-n></span>
-        <span data-lb-talk></span>
-        <a class="btn btn-ghost btn-sm" href="#" target="_blank" rel="noopener" data-full>${I('external')}Full size</a>
-        <button class="btn btn-ghost btn-icon" type="button" data-ta="lb-close" aria-label="Close" autofocus>${I('x')}</button></div>
-      <figure class="t-lb-fig"><span class="t-lb-media"></span></figure>
-      <button class="btn btn-secondary btn-icon t-lb-prev" type="button" data-ta="lb-prev" aria-label="Previous picture">${I('chevron-left')}</button>
-      <button class="btn btn-secondary btn-icon t-lb-next" type="button" data-ta="lb-next" aria-label="Next picture">${I('chevron-right')}</button></dialog>`;
+      <div class="p-dialog-act"><button class="btn btn-secondary" type="button" value="keep" autofocus>Keep it running</button><button class="btn btn-danger" type="button" value="go">Stop the task</button></div></dialog>`;
   const fillLazy = root => root.querySelectorAll('details[open] > [data-tlazy]').forEach(b => { if (!b.childElementCount) b.innerHTML = lazy.get(b.parentElement.dataset.key)?.() || ''; });
 
   function draw(t) {
     const v = view(t);
     const regions = [['head', head(v)], ['now', now(v)], ['facts', facts(v)], ['ask', ask(v)], ['proof', proof(v)], ['steps', steps(v)], ['review', review(v)], ['folds', folds(v)]];
-    shots = v.shots; shotsOf = v;
+    shots = v.shots.map(x => ({ a: v.a || '', id: `${v.id}/${x.name}`, src: x.src, title: x.cap, cap: true, on: 'task' }));
     const box = $('view'), root = box.querySelector(':scope > .task');
     const cls = `p-grid t-grid${failedAt ? ' is-stale' : ''}${v.dock ? ' has-dock' : ''}`;
     if (root && root.dataset.id === v.id) {
@@ -4981,32 +5022,12 @@ const Task = (() => {
   });
   addEventListener('pagehide', () => commit({ keepalive: true }));
 
-  // ── Stop (asks first: it can't be undone), the proof viewer, Undo ──
-  let at = 0, opener = null;
-  function showShot(i) {
-    const lb = $('t-lb'); if (!lb || !shots.length) return;
-    at = (i + shots.length) % shots.length;
-    const x = shots[at];
-    lb.querySelector('.t-lb-media').innerHTML = x.kind === 'rec' ? `<video src="${esc(x.src)}" controls playsinline preload="metadata" aria-label="${esc(x.cap)}"></video>` : `<img src="${esc(x.src)}" alt="${esc(x.cap)}">`;
-    lb.querySelector('[data-full]').href = x.src;
-    lb.querySelector('.t-lb-cap').textContent = x.cap;
-    const talk = lb.querySelector('[data-lb-talk]');
-    talk.innerHTML = shotsOf?.a ? talkAbout(shotsOf.a, 'picture', `${shotsOf.id}/${x.name}`, x.cap, 'btn-ghost btn-sm') : '';
-    if (talk.firstElementChild) talk.firstElementChild.dataset.src = x.src; // talk.js learns where the picture is
-    lb.querySelector('[data-n]').textContent = `${at + 1} of ${shots.length}`;
-    lb.classList.toggle('is-phone', x.kind === 'phone');
-    lb.querySelectorAll('[data-ta="lb-prev"],[data-ta="lb-next"]').forEach(b => { b.hidden = shots.length < 2; });
-  }
+  // ── Stop (asks first: it can't be undone), its pictures (in the full-screen viewer, talk.js), Undo ──
   document.addEventListener('click', e => {
-    const lb = $('t-lb');
-    if (lb && e.target === lb) return lb.close(); // the scrim
     const b = e.target.closest('[data-ta]');
     if (!b) return;
     switch (b.dataset.ta) {
-      case 'shot': opener = b; showShot(Number(b.dataset.i)); lb.showModal(); break;
-      case 'lb-close': lb.close(); break;
-      case 'lb-prev': showShot(at - 1); break;
-      case 'lb-next': showShot(at + 1); break;
+      case 'shot': if (typeof Talk !== 'undefined' && shots.length) Talk.look(shots, Math.max(0, shots.findIndex(x => x.id === b.dataset.shot)), b); break;
       case 'undo': {
         if (!pend) return;
         clearTimeout(pend.timer);
@@ -5032,10 +5053,6 @@ const Task = (() => {
       }
     }
   });
-  document.addEventListener('keydown', e => {
-    if ($('t-lb')?.open && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); showShot(at + (e.key === 'ArrowLeft' ? -1 : 1)); }
-  });
-  document.addEventListener('close', e => { if (e.target.id === 't-lb') { e.target.querySelector('video')?.pause(); if (typeof Talk === 'undefined' || !Talk.holds(document.activeElement)) opener?.focus(); } }, true);
   document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('.task details[open]')) fillLazy(d.parentElement); }, true);
   // A recording's pill shows its length once the browser knows it.
   document.addEventListener('loadedmetadata', e => {

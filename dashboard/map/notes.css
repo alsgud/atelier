@@ -34,10 +34,18 @@
 .pn-pair { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); } .pn-pair figure { margin: 0; min-width: 0; } .pn-pair figcaption { margin-bottom: var(--space-1); color: var(--text-2); font-weight: var(--weight-medium); }
 .pn-frame { position: relative; height: clamp(160px, 42vh, 420px); overflow: hidden; border-radius: var(--radius-md); background: var(--surface-sunken); } .pn-pic { position: absolute; inset: 0; overflow: hidden; } .pn-pic img { position: absolute; max-width: none; } .pn-ring { pointer-events: none; }
 .pn-frame:not(.is-before) .is-b ~ .is-a, .pn-frame.is-before .is-b { visibility: hidden; }
+.pn-pair.is-wait .pn-pic { opacity: 0; } .pn-ring[hidden], .pn-tools > [hidden] { display: none; } .pn-other { flex: 1 1 160px; margin: 0; align-self: center; color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .pn-pic.is-lost > * { display: none; } .pn-pic.is-lost::after { content: "This picture can’t be shown now"; position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-3); text-align: center; color: var(--text-3); }
 .pn-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); } .pn-hold { min-width: 168px; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .pn-side { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; user-select: text; -webkit-user-select: text; }
 .pn-look .pn-do { position: sticky; bottom: 0; margin-top: auto; padding: var(--space-3) 0 max(var(--safe-bottom), var(--space-3)); background: var(--bg); } .pn-look .pn-do .pn-acts { margin-top: var(--space-2); } .pn-look .pn-do .btn { flex: 1; } .pn-look .pn-do .btn-ghost { flex: none; }
+
+/* ── In the Inbox ── The same two pictures, at a height of their own. Their room is held from the first moment, so nothing
+   below moves when they come. Each opens whole. */
+.pn-in { --pn-h: clamp(200px, 36vh, 400px); min-height: calc(var(--pn-h) + var(--leading-base) + var(--size-control) + var(--space-1) + var(--space-3)); }
+.pn-in .pn-pair { grid-template-rows: auto auto; gap: var(--space-3) var(--space-2); } .pn-in .pn-frame { flex: none; height: var(--pn-h); }
+.pn-open { position: absolute; z-index: 1; inset: 0; width: 100%; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: zoom-in; } .pn-open:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
+.pn-words { white-space: pre-wrap; overflow-wrap: anywhere; } .pn-from { display: grid; gap: var(--space-1); max-width: var(--measure); } .pn-from p { margin: 0; }
 
 /* A window with room beside the picture, or a phone on its side. An upright tablet keeps the box under the picture. */
 @media (min-width: 560px) and (min-aspect-ratio: 1/1) {

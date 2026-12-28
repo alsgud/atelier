@@ -251,6 +251,7 @@ const KINDS = {
   'a lead’s reply': { q: W => ask('question', { reply: true, thread: [{ from: 'owner', text: 'Hm?' }, { from: 'lead', text: `${W} reply` }] })(W) },
   'something ready to try': { q: ask('approval', { reply: true, run: { state: 'done', command: 'x', shell: 's' } }) },
   'the next checklist': { q: W => base('checklist', { round: round(W) }) },
+  'a picture note the lead changed': { q: W => base('picture-note', { id: 'N-1', text: `${W} wish`, thread: [{ from: 'lead', at: AT, text: 'Done' }], spot: { x: 0, y: 0, w: 1, h: 1 }, before: null, after: null }) },
   'a checklist line to review': { q: W => base('checklist-item', { item: { id: 'C-1', text: 'A line', how: `${W} way to try it` }, round: round('A') }) },
 };
 const at = (kind, W) => ({ ...KINDS[kind].q(W), version: `v-${W}` });

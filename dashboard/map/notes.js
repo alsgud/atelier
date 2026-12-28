@@ -72,6 +72,45 @@ const LOST = 'Couldn’t reach Atelier. Your words are kept here: send them agai
 const day = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const lay = (e, s) => { for (const [k, v] of [['left', s.x], ['top', s.y], ['width', s.w], ['height', s.h]]) e.style[k] = `${v * 100}%`; };
 
+/* Before and after of a changed note, side by side; while the button is held, the second place shows the first picture
+   too, so the eye sees what moved. It lies over an opened picture (below) and in the Inbox (app.js), whose pictures also
+   open whole: onOpen('before' | 'after', button).
+   The marked box says "this is the same place", which holds only while both pictures have the same shape. A new one of
+   another shape, or one with nothing left to hold it against, is shown whole and without the box; so neither shows
+   until both are here. */
+export const sameShape = (a, b) => Math.abs((a.w / a.h) / (b.w / b.h) - 1) < 0.01;
+export function compare(onOpen = null) {
+  const fig = (name) => { const f = el('div', 'pn-frame'), c = el('figcaption', '', name); return { f, c, e: el('figure', '', c, f) }; }, a = fig('Before'), b = fig('After'), size = new Map(); let n = null, whole = false, keyed = '';
+  const hold = button('btn btn-secondary pn-hold', 'Hold to see before', null), all = button('btn btn-ghost', 'Whole picture', () => { whole = !whole; put(all, whole ? 'Just the spot' : 'Whole picture'); fitAll(); }), other = el('p', 'pn-other', 'The new picture has another shape, so you see both whole.');
+  const pair = el('div', 'pn-pair', a.e, b.e, el('div', 'pn-tools', hold, all, other)); other.hidden = true;
+  const press = (e) => e.key === ' ' || e.key === 'Enter', flip = (x) => { b.f.classList.toggle('is-before', x); hold.classList.toggle('is-active', x); put(b.c, x ? 'Before' : 'After'); };
+  hold.onpointerdown = (e) => { if (e.button) return; try { hold.setPointerCapture(e.pointerId); } catch { /* already lifted */ } flip(true); }; hold.onpointerup = hold.onpointercancel = hold.onblur = () => flip(false); hold.oncontextmenu = (e) => e.preventDefault();
+  hold.onkeydown = (e) => { if (press(e)) { e.preventDefault(); if (!e.repeat) flip(true); } }; hold.onkeyup = (e) => { if (press(e)) flip(false); };
+  const contain = (s, w, h) => { const k = Math.min(w / s.w, h / s.h), W = s.w * k, H = s.h * k; return { x: (w - W) / 2, y: (h - H) / 2, w: W, h: H }; };
+  const set = (e, x, y, w, h) => { for (const [k, v] of [['left', x], ['top', y], ['width', w], ['height', h]]) e.style[k] = `${v}px`; };
+  const fitAll = () => {
+    if (!n) return; const [p, q] = [n.before, n.after].map((src) => (src ? size.get(src) : null)); pair.classList.toggle('is-wait', p === undefined || q === undefined);
+    const differ = !!p && !!q && !sameShape(p, q), alone = !p && !!q; all.hidden = differ || alone; other.hidden = !differ;
+    for (const { f } of [a, b]) for (const pic of f.querySelectorAll('.pn-pic')) {
+      const s = size.get(pic.dataset.src), w = f.clientWidth, h = f.clientHeight; if (!s || !w || !h) continue;
+      const c = whole || differ || alone ? contain(s, w, h) : crop(n.spot, s, { w, h }), [img, ring] = pic.children; set(img, c.x, c.y, c.w, c.h); ring.hidden = (differ || alone) && pic.dataset.src === n.after; set(ring, c.x + n.spot.x * c.w, c.y + n.spot.y * c.h, n.spot.w * c.w, n.spot.h * c.h);
+    }
+  };
+  const picture = (src, name, cls) => {
+    const p = el('div', `pn-pic ${cls}`), img = el('img'); p.dataset.src = src || ''; img.setAttribute('alt', name); img.setAttribute('draggable', 'false'); p.append(img, el('span', 'pn-ring'));
+    const lost = () => { p.className = `pn-pic ${cls} is-lost`; }; img.onload = () => { size.set(src, { w: img.naturalWidth, h: img.naturalHeight }); fitAll(); }; img.onerror = () => { lost(); size.set(src, null); fitAll(); };
+    if (src) img.src = src; else lost(); return p;
+  };
+  const opens = (which, src) => { if (!onOpen || !src) return null; const o = button('pn-open', '', () => onOpen(which, o)); o.dataset.which = which; o.setAttribute('aria-label', `The whole picture ${which}. Open large`); return o; };
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fitAll).observe(a.f);
+  return { fitAll, flip, hold, e: pair, show(x) {
+    n = x; const k = `${x.before}|${x.after}`; if (k !== keyed) {
+      keyed = k; size.clear(); a.f.replaceChildren(...[picture(x.before, 'The marked spot before', 'is-a'), opens('before', x.before)].filter(Boolean));
+      b.f.replaceChildren(...[picture(x.after, 'The marked spot after', 'is-b'), picture(x.before, '', 'is-a'), opens('after', x.after)].filter(Boolean));
+    } fitAll();
+  } };
+}
+
 export function over({ box, zoom, list, i, note = '' }) {
   /* mode: see, write (marking and writing are one: either may come first) or note (an earlier note, opened). */
   let mode = 'see', at = i, item = list[i], can = null, info = null, draft = null, shown = null, rect = null, from = null, was = null, sending = false, unsure = 0, wait = 0, direct = !!note, over_ = false;
@@ -156,7 +195,7 @@ export function over({ box, zoom, list, i, note = '' }) {
     } catch (e) { if (offline(e)) msg = LOST; else { unsure = 0; msg = e.message; if (e.code === 'changed') msg = null; } }
     sending = false; if (said) { keep(`${it.a}/${it.pic}`, null); unsure = 0; await load(it.a).catch(() => {}); if (over_ || item !== it) return; draft = null; back(); return say('Sent to the lead'); }
     if (over_ || item !== it || mode !== 'write') return; if (msg) return write(msg);
-    try { const p = await pinned(); if (p === undefined) return; if (p) { info = p; draft.seen = p.seen; save(); write(NEWER); } else write('This picture isn’t in its area any more, so the note wasn’t sent. Your words are kept here.'); } catch { write(LOST); }
+    try { const p = await pinned(); if (p === undefined) return; if (p) { info = p; draft.seen = p.seen; save(); write(NEWER); } else write('This picture isn’t there any more, so the note wasn’t sent. Your words are kept here.'); } catch { write(LOST); }
   }
 
   // ---------- an earlier note, opened ----------
@@ -187,18 +226,6 @@ export function over({ box, zoom, list, i, note = '' }) {
   }
   /* The note as it is now, in place of the one on screen. */
   function renew(n, msg) { const other = !!n.after !== !!shown.after; shown = n; wait = performance.now() + HOLD; if (other) { look.textContent = card.textContent = ''; pair = null; set('note'); } drawNote(msg); }
-  /* The same spot of both, side by side; held, the second place shows the first picture too, so the eye sees what moved. */
-  function compare() {
-    const fig = (name) => { const f = el('div', 'pn-frame'), c = el('figcaption', '', name); return { f, c, e: el('figure', '', c, f) }; }, a = fig('Before'), b = fig('After'), size = new Map(); let n = null, whole = false, keyed = '';
-    const hold = button('btn btn-secondary pn-hold', 'Hold to see before', null), all = button('btn btn-ghost', 'Whole picture', () => { whole = !whole; put(all, whole ? 'Just the spot' : 'Whole picture'); fitAll(); });
-    const flip = (x) => { b.f.classList.toggle('is-before', x); hold.classList.toggle('is-active', x); put(b.c, x ? 'Before' : 'After'); };
-    hold.onpointerdown = (e) => { if (e.button) return; try { hold.setPointerCapture(e.pointerId); } catch { /* already lifted */ } flip(true); }; hold.onpointerup = hold.onpointercancel = hold.onblur = () => flip(false); hold.oncontextmenu = (e) => e.preventDefault(); hold.onkeyup = (e) => { if (e.key === ' ' || e.key === 'Enter') flip(false); };
-    const fitAll = () => { for (const { f } of [a, b]) for (const p of f.children) { const s = size.get(p.dataset.src), w = f.clientWidth, h = f.clientHeight; if (!s || !w || !h) continue; const c = whole ? contain(s, w, h) : crop(n.spot, s, { w, h }), [img, ring] = p.children; for (const [k, v] of [['left', c.x], ['top', c.y], ['width', c.w], ['height', c.h]]) img.style[k] = `${v}px`; for (const [k, v] of [['left', c.x + n.spot.x * c.w], ['top', c.y + n.spot.y * c.h], ['width', n.spot.w * c.w], ['height', n.spot.h * c.h]]) ring.style[k] = `${v}px`; } };
-    const contain = (s, w, h) => { const k = Math.min(w / s.w, h / s.h), W = s.w * k, H = s.h * k; return { x: (w - W) / 2, y: (h - H) / 2, w: W, h: H }; };
-    const picture = (src, name, cls) => { const p = el('div', `pn-pic ${cls}`), img = el('img'); p.dataset.src = src || ''; img.setAttribute('alt', name); img.setAttribute('draggable', 'false'); img.onload = () => { size.set(src, { w: img.naturalWidth, h: img.naturalHeight }); fitAll(); }; img.onerror = () => { p.className = `pn-pic ${cls} is-lost`; }; if (src) img.src = src; else p.className += ' is-lost'; p.append(img, el('span', 'pn-ring')); return p; };
-    sizes?.observe(a.f);
-    return { fitAll, flip, hold, e: el('div', 'pn-pair', a.e, b.e, el('div', 'pn-tools', hold, all)), show(x) { n = x; const k = `${x.before}|${x.after}`; if (k !== keyed) { keyed = k; a.f.replaceChildren(picture(x.before, 'The marked spot before', 'is-a')); b.f.replaceChildren(picture(x.after, 'The marked spot after', 'is-b'), picture(x.before, '', 'is-a')); } fitAll(); } };
-  }
 
   // ---------- one step back ----------
   function back() { draft = item.pic ? kept(key()) : null; shown = null; pair = null; set('see'); (go.hidden ? box : go).focus({ preventScroll: true }); }
