@@ -56,7 +56,7 @@ function project(alias, task) {
   git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'first');
   const reposFile = path.join(HOME, 'repos.json');
   put(reposFile, { ...(fs.existsSync(reposFile) ? JSON.parse(fs.readFileSync(reposFile)) : {}), [alias]: repo });
-  put(path.join(HOME, 'projects', `${alias}.json`), { alias, repo, base: 'main', name: 'Greengate', roster: [], gates: {} });
+  put(path.join(HOME, 'projects', `${alias}.json`), { alias, repo, base: 'main', name: 'Greengate', roster: [], gates: {}, overrules: [] });
   put(path.join(map.mapDir(alias), 'names.json'), { subjects: [{ id: 'vans', name: 'Getting it there', paths: ['vans/'] }, { id: 'later', name: 'Later', paths: [] }] });
   card(alias, task);
   const source = shot(task, 'screen.png');
@@ -375,4 +375,110 @@ test('the lead’s own watch hears a note as the owner’s decision', async () =
   const n = add('van', van.picture, { text: 'Heard by the watch' });
   await Promise.race([exited, sleep(60_000)]);
   assert.match(out, new RegExp(`OWNER DECIDED · owner-note · van · Picture note ${n.id} on .*Heard by the watch`));
+});
+
+// ---------- the Inbox (C-71) ----------
+const inbox = await import('../lib/inbox.mjs');
+const itemOf = id => inbox.queue().find(x => x.key === `picture-note:van:${id}`);
+const words_ = () => inbox.decidedToday().filter(d => d.project === 'van').map(d => d.what);
+
+test('a changed note is an Inbox item until the owner sends it back or closes it', () => {
+  const n = add('van', van.picture, { text: 'Round the corners' });
+  assert.equal(itemOf(n.id), undefined, 'sent');
+  notes.working('van', n.id, 'ab12');
+  assert.equal(itemOf(n.id), undefined, 'being worked on');
+  const before = inbox.summary();
+  const c = notes.changed('van', n.id, { file: van.source, text: 'Rounded' });
+  const x = itemOf(n.id);
+  assert.deepEqual([x.kind, x.priority, x.needs, x.author, x.project, x.id], ['picture-note', 1, true, 'lead', 'van', n.id]);
+  assert.deepEqual([x.area, x.areaName, x.text, x.picture, x.version], ['vans', 'Getting it there', 'Round the corners', van.picture, c.version]);
+  assert.deepEqual([x.spot, x.thread.map(t => t.text), x.at], [SPOT, ['Rounded'], c.changedAt]);
+  assert.deepEqual([x.before, x.after], [null, null], 'no signer, no addresses');
+  assert.equal(x.title, 'Check the change you asked for on “Getting it there”');
+  assert.equal(inbox.summary().waiting, before.waiting + 1);
+  assert.equal(inbox.summary().needsNow, before.needsNow + 1);
+  inbox.setViews({ port: () => 4999, sign: scope => `sig-${scope.replace(':', '-')}` });
+  try {
+    const signed = itemOf(n.id);
+    assert.equal(signed.before, `/note/sig-note-van/van/${n.id}/before/${n.id}-before.png`);
+    assert.equal(signed.after, `/note/sig-note-van/van/${n.id}/after/${n.id}-after-1.png`);
+    assert.equal(signed.viewPort, 4999);
+  } finally { inbox.setViews({ port: () => null, sign: () => '' }); }
+
+  assert.throws(() => as(() => notes.close('van', n.id, { version: n.version })), e => e.code === 'changed');
+  assert.ok(itemOf(n.id), 'a refused answer leaves it waiting');
+  const r = as(() => notes.again('van', n.id, 'More', { version: x.version }));
+  assert.equal(itemOf(n.id), undefined, 'sent back');
+  assert.equal(words_()[0], 'Sent a picture note back');
+  const c2 = notes.changed('van', n.id, { file: van.source });
+  assert.equal(itemOf(n.id).version, c2.version);
+  assert.notEqual(c2.version, r.version);
+  as(() => notes.close('van', n.id, { version: c2.version }));
+  assert.equal(itemOf(n.id), undefined, 'closed');
+  assert.equal(words_()[0], 'Closed a picture note');
+  assert.ok(words_().includes('Marked a spot on a picture'));
+});
+
+test('a damaged store hides only the picture notes from the Inbox', () => {
+  const file = path.join(HOME, 'projects', 'van', 'picture-notes.json'), good = stored();
+  put(file, '{');
+  try { assert.ok(!inbox.queue().some(x => x.kind === 'picture-note' && x.project === 'van')); } finally { put(file, good); }
+});
+
+// ---------- pictures in a task's proof (C-71) ----------
+test('a picture from a task’s proof can be marked though the map doesn’t list it', () => {
+  shot('ab12', 'later.png', png(400, 300, 33)); // made after the map was
+  const pic = 'p:ab12:later.png';
+  assert.deepEqual(notes.markable('van', pic), { area: 'vans', task: 'ab12' });
+  const n = add('van', pic);
+  assert.deepEqual([n.area, n.picture], ['vans', pic]);
+  assert.deepEqual(fs.readFileSync(notes.noteFile('van', n.id, 'before')), png(400, 300, 33));
+  assert.throws(() => add('van', pic, { area: 'later' }), /isn’t one of this area’s/);
+  assert.throws(() => add('van', pic, { area: '' }), /isn’t one of this area’s/);
+  const old = seen('van', pic);
+  shot('ab12', 'later.png', png(40, 30, 34));
+  assert.throws(() => add('van', pic, { seen: old }), e => e.code === 'changed');
+});
+
+test('a task under no subject has an area of nothing, and every name of it copes', async () => {
+  card('van', 'cd34');
+  const file = path.join(HOME, 'board', 'cd34.md');
+  put(file, fs.readFileSync(file, 'utf8').replace('files: vans/**', 'files: elsewhere/**'));
+  shot('cd34', 'lone.png');
+  const pic = 'p:cd34:lone.png';
+  assert.deepEqual(notes.markable('van', pic), { area: '', task: 'cd34' });
+  const n = add('van', pic, { area: '', text: 'Darker' });
+  assert.equal(n.area, '');
+  const { msg } = logged('owner-note').at(-1);
+  assert.match(msg, new RegExp(`^Picture note ${n.id} on a task’s picture: “Darker” \\(details: task cd34; `));
+  assert.equal(activity(logged('owner-note').at(-1)), 'Owner note: Picture note on a task’s picture: “Darker”');
+  assert.match(await notes.forLead('van', n.id), /on a task’s picture \(under no area\)/);
+  notes.changed('van', n.id, { file: van.source });
+  const x = itemOf(n.id);
+  assert.deepEqual([x.area, x.areaName, x.title], ['', '', 'Check the change you asked for on a task’s picture']);
+});
+
+test('only a file in this project’s own task proof, named and never pathed, can be marked', () => {
+  const was = stored(), count = logged('owner-note').length;
+  shot('zz99', 'theirs.png');
+  put(path.join(HOME, 'runs', 'ab12', 'secret.png'), png(30, 30));
+  put(path.join(HOME, 'runs', 'ab12', 'evidence', 'sub', 'deep.png'), png(30, 30));
+  put(path.join(HOME, 'runs', 'ab12', 'evidence', 'notes.txt'), 'x');
+  shot('lead-van', 'x.png');
+  const outside = put(path.join(tmp, 'elsewhere', 'mine.png'), png(10, 10));
+  fs.linkSync(outside, path.join(HOME, 'runs', 'ab12', 'evidence', 'linked.png'));
+  card('van', 'ef56');
+  put(path.join(HOME, 'runs', 'ef56', 'keep'), '');
+  fs.symlinkSync(path.join(tmp, 'elsewhere'), path.join(HOME, 'runs', 'ef56', 'evidence'), 'junction');
+  for (const picture of [
+    'p:zz99:theirs.png', 'p:zz99:screen.png', 'p:ab12:../secret.png', 'p:ab12:..\\secret.png', 'p:ab12:sub/deep.png', 'p:ab12:sub\\deep.png',
+    'p:../runs/ab12:later.png', `p:ab12:${outside}`, 'p:ab12:..', 'p:ab12:LATER.png', 'p:AB12:later.png', 'p:ab12:gone.png', 'p:ab12:notes.txt',
+    'p:lead-van:x.png', 'p:ab12:linked.png', 'p:ef56:mine.png',
+  ]) {
+    assert.equal(notes.markable('van', picture), null, picture);
+    assert.equal(notes.pictureSeen('van', picture), null, picture);
+    for (const area of ['vans', '']) assert.throws(() => add('van', picture, { area, seen: 'x' }), /isn’t one of this area’s/, picture);
+  }
+  assert.equal(stored(), was);
+  assert.equal(logged('owner-note').length, count);
 });
