@@ -85,7 +85,9 @@ Lines, in order: the agents' account (moved from C-45, owner's switch) · areas 
 - Follow-ups to put in the briefs: LEDGER.md "For round 9" (Map, Pages, Board, Jumps).
 - On approval: record the charter addition (notes and areas reach the teams) and ask the owner to add it in the dashboard, since only they edit the charter.
 
-### Round 10 (proposed 28 Dec 2026, about $45): finish and protect what is in use
+### Round 10 (approved 28 Dec 2026, about $45): finish and protect what is in use
+**As queued (wins over the sketch below).** Brief: r10-finish-and-protect.md. C-71 notes, C-72 exact approvals, C-73 nothing stuck, C-74 tests, C-70 account (owner's switch, no task).
+fe5q C-74 ($5, first) · cxh9 C-72 ($6) → bbf8 C-71 server ($6) → gzex C-71 screens ($13) → quiet on the map C-73 (frontend sonnet, $5) · pn3g C-73 (opus, $10). Ceilings add up to $45; one runs at a time.
 Line numbers: `atelier checklist atelier-ui`. The account line (was C-64) is carried and waits for the owner's switch; no task.
 Split, one at a time on this project (owner's setting). Details of each fault are in the candidates list below. Write one brief, with every file listed, before queuing:
 - **Tests can't touch the real home** (backend, sonnet, $4), first, because every later task runs tests: lib/home.mjs refuses the default home when loaded by a test run; test sign-ins expire fast and never reach the real dashboard.
