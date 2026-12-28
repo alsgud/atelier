@@ -36,7 +36,7 @@ const seat = (o, p, view) => { [o.x, o.y, o.w, o.h, o.tilt] = p; if (view === 'f
 const cut = (n) => (n.words.length > 104 ? n.words.slice(0, 101).replace(/\s+\S*$/, '') + '…' : n.words);
 
 /* A task's state as it is shown. Overview says "Gone quiet" from the live status, which the stored map can't know, so
-   the dashboard hands the map those tasks (V.quiet: id → minutes without a word; map.js, quiet). */
+   the dashboard hands the map those tasks (V.quiet: their ids; map.js, quiet). */
 export const hushed = (id, state) => (V.quiet?.has(id) && (state === 'working' || state === 'review') ? 'quiet' : state);
 
 function dress(o, n, m) { // everything that may change while the thing stands

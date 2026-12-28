@@ -258,9 +258,8 @@ const Rows = (() => {
     if (s === 'review' || (s === 'running' && x.kind === 'reviewer')) return !['reviewing', 'quiet'].includes(x.state) ? 'to-check' : x.quietMin ? 'quiet' : 'review';
     return s === 'running' && x.quietMin ? 'quiet' : s;
   }
-  // The tasks that are "Gone quiet" here, with the minutes, for the map: its stored copy can't know, and the two screens
-  // must say the same.
-  const quietNow = p => Object.fromEntries((p.tasks || []).filter(t => stateOf(p, t) === 'quiet').map(t => [t.id, agentOf(p, t).quietMin]));
+  // The tasks that are "Gone quiet" here, for the map: its stored copy can't know, and the two screens must say the same.
+  const quietNow = p => (p.tasks || []).filter(t => stateOf(p, t) === 'quiet').map(t => t.id);
   // [what its window shows, the word, the line under it]
   function taskWords(p, t) {
     const x = agentOf(p, t), s = stateOf(p, t), y = reasonWords(t);
@@ -4097,7 +4096,7 @@ const MapTab = (() => {
   }
 
   // The tasks that have gone quiet, as the page's own read says (Rows.quietNow). A draw without that read says nothing.
-  let hush = {};
+  let hush = [];
 
   // Called after every draw of the tab: the page around the map may be a new one.
   function show(a, quiet) {
@@ -4131,7 +4130,7 @@ const MapTab = (() => {
   function leave() {
     clearTimeout(timer);
     if (on) map?.unmount();
-    on = ''; turn++; down = making = false; hush = {};
+    on = ''; turn++; down = making = false; hush = [];
     box.remove();
   }
   return { show, goTo, tell, leave, warm: () => { (window.requestIdleCallback || setTimeout)(() => { code().catch(() => { /* asked again when the tab opens */ }); }); } };

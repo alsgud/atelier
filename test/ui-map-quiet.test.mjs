@@ -129,11 +129,22 @@ test('the same task goes quiet and comes back, on Overview, the map and its area
     assert.deepEqual(await p.run('M.Simple.note(M.V.P.by[M.V.P.by.aa11.sub]).filter(([k]) => k === "work" || k === "hush").map(([k]) => k)'), ['work', 'hush'], `${w}: one at work, one gone quiet`);
     await p.run('M.tapped(M.V.P.by[M.V.P.by.aa11.sub]); true'); await p.until('/1 being worked on, 1 gone quiet/.test(document.querySelector(".pm-nowline")?.textContent)', 'the subject’s story to count both'); await p.run('M.leave(); true'); await sleep(600);
 
+    // With stuck work too there are four things to count at the foot, more than a phone holds: what is finished makes way.
+    for (const wide of w < 768 ? [390, 375, 360] : [1440]) {
+      await p.run(`document.querySelector('.p-map-in').style.width = '${wide < 768 ? wide + 'px' : ''}'; true`); await p.until(`M.V.w === ${wide < 768 ? wide : 'M.V.root.clientWidth'}`, 'the width'); await sleep(200);
+      const spill = await p.run(`(() => { const m = M.V.m, task = m.nodes.find(n => n.id === 'aa11'); const more = structuredClone(m); more.v = 'stuck too'; more.nodes.push({ ...task, id: 'st1', state: 'stuck' });
+        for (const at of [more.places.pc, more.places.phone, more.simple.places.pc.at, more.simple.places.phone.at]) at.st1 = at.aa11; M.update(more);
+        const s = document.querySelector('.pm-status'), low = document.querySelector('.pm-low'), r = [...low.querySelectorAll('button')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()), edge = document.querySelector('.pm-map').getBoundingClientRect().right;
+        const out = { signs: [...s.querySelectorAll('button')].map(e => e.getAttribute('aria-label')), over: r.filter((x, i) => x.right > edge + 1 || (i && r[i - 1].right > x.left + 1)).length }; M.update({ ...m, v: 'as it was' }); return out; })()`);
+      assert.ok(spill.signs.includes('1 gone quiet') && spill.signs.includes('1 stuck'), `${wide}: ${spill.signs}`); assert.equal(spill.over, 0, `${wide}: the foot of the map fits ${spill.signs}`);
+    }
+    await p.run(`document.querySelector('.p-map-in').style.width = ''; true`); await sleep(400);
+
     // Its area, open while it comes back and goes again: the words and the light change, the pictures stay as they are.
     const sub = await p.run('M.V.P.by.aa11.sub'); await go(`#/p/greengate/map/${encodeURIComponent(sub)}`);
     await p.until(`!!(${TILE}) && !!document.querySelector('.pm-area img')`, `${w}: the area`); await sleep(600);
     let a = await p.run(AREA);
-    assert.match(a.text, /Gone quiet\. Nothing for 5\d min, longer than usual/); assert.equal(a.head, 'Being worked on: 1, gone quiet: 1'); assert.deepEqual([a.lit, a.coloured], [false, false], `${w}: neither lilac nor red`);
+    assert.equal(a.text, 'Builder. Gone quiet'); assert.equal(await p.run(`(e => e.scrollWidth <= e.clientWidth)((${TILE}).querySelector('small'))`), true, `${w}: the words are whole`);assert.equal(a.head, 'Being worked on: 1, gone quiet: 1'); assert.deepEqual([a.lit, a.coloured], [false, false], `${w}: neither lilac nor red`);
     await p.run('window.pics = [...document.querySelectorAll(".pm-area img")]; true');
     const same = 'window.pics.length > 0 && [...document.querySelectorAll(".pm-area img")].every((e, i) => e === window.pics[i])';
     quietFor(0); await p.hear(`!(${TILE}).textContent.includes('Gone quiet')`, `${w}: the area to hear it came back`);

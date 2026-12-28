@@ -48,14 +48,14 @@ export function mount(element, opts = {}) {
   Object.assign(V, {
     root, opts, off, m: null, P: null, views: {}, view: remembered(), images: new Map(), cam: { x: 0, y: 0, k: 1 }, w: 0, h: 0, dpr: 1, phone: false, near: 9, col: {}, lines: [], lineIn: 0, focus: null, trail: null, hover: null, sel: null, pick: null,
     query: '', hits: [], group: null, kept: null, held: null, tween: null, glide: null, fingers: new Map(), moving: false, zooming: false, touch: matchMedia('(pointer: coarse)').matches, opened: null, path: [], peek: null, pops: [], marks: new Map(), stands: {}, time: 0, offline: false, failed: false, misses: 0, ask: null, asked: false, frame, dt: 16, last: 0, settled: false, spreadKey: '',
-    area: null, album: null, notes: [], quiet: new Map(), backing: false, wants: null, minute: 0, deaf: 0, closer: null,
+    area: null, album: null, notes: [], quiet: new Set(), backing: false, wants: null, minute: 0, deaf: 0, closer: null,
   });
   Room.reset(); Story.now = Story.at = null; page(root); element.append(root); colours(); size(); listen(off.signal); state(); refresh();
 }
-/* The tasks that have gone quiet, id → minutes without a word: the dashboard knows from the live status, the stored map
-   can't. Only states and words change: nothing is placed, moved or loaded again. */
-export function quiet(tasks) {
-  if (!V.root) return; const next = new Map(Object.entries(tasks || {})), key = (m) => String([...m].sort()); if (key(next) === key(V.quiet)) return;
+/* The ids of the tasks that have gone quiet: the dashboard knows from the live status, the stored map can't. Only
+   states and words change: nothing is placed, moved or loaded again. */
+export function quiet(ids) {
+  if (!V.root) return; const next = new Set(ids), key = (s) => String([...s].sort()); if (key(next) === key(V.quiet)) return;
   V.quiet = next; if (!V.m || !V.P) return;
   for (const P of Object.values(V.views)) for (const o of P.all) if (o.state) o.state = hushed(o.id, o.n.state);
   // A group lit from the foot keeps to what its name says.
@@ -153,8 +153,10 @@ function status() {
   Area.note(); const s = V.ui.status, { P } = V; if (!P || !V.m) { s.hidden = true; return; } s.hidden = false; const held = s.contains(document.activeElement) && document.activeElement.dataset.key; s.textContent = '';
   const b = (cls, icon, text, name, f, key) => { const x = el('button', 'btn', el('span', `sign ${cls}`, icon), text); x.type = 'button'; if (name) x.setAttribute('aria-label', name); if (key) { x.dataset.key = key; x.setAttribute('aria-pressed', V.group?.key === key); } x.onclick = f; s.append(x); return x; };
   const old = V.offline ? ['Offline', `You are offline. This is the map as it was at ${new Date(V.m.at || V.m.now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. It catches up by itself when the connection is back.`] : V.m.problem ? [V.phone ? 'Old' : 'Not up to date', V.m.problem] : null; if (!old) V.ui.why.hidden = true; else { V.ui.why.textContent = old[1]; const x = b('o', svg(ICON.off), old[0], null, () => { V.ui.why.hidden = !V.ui.why.hidden; x.setAttribute('aria-expanded', !V.ui.why.hidden); }); x.setAttribute('aria-expanded', !V.ui.why.hidden); }
+  // A phone holds three of these. What is finished makes way: beside the old-map sign, or when stuck, working and gone quiet all show.
+  const crowded = V.phone && (old || SIGNS.slice(0, 3).every(([, f]) => P.all.some(f)));
   if (!V.offline) for (const [c, f, text, long] of SIGNS) {
-    const l = P.all.filter(f); if (!l.length || (old && V.phone && c === 'd')) continue; const word = V.phone ? (V.w < 375 ? '' : text.split(' ')[c === 'q' ? 1 : 0]) : text; b(c, c === 'd' ? svg(ICON.tick) : windowMark(), el('span', '', `${l.length}`, word && el('span', 'word', ` ${word}`)), `${l.length} ${text}`, () => gather(long, l, 's:' + c), 's:' + c);
+    const l = P.all.filter(f); if (!l.length || (crowded && c === 'd')) continue; const word = V.phone ? (V.w < 375 ? '' : text.split(' ')[c === 'q' ? 1 : 0]) : text; b(c, c === 'd' ? svg(ICON.tick) : windowMark(), el('span', '', `${l.length}`, word && el('span', 'word', ` ${word}`)), `${l.length} ${text}`, () => gather(long, l, 's:' + c), 's:' + c);
   }
   if (!s.children.length) s.append(el('span', 'btn quiet', V.phone ? 'Nobody at work' : 'Nobody is working right now')); if (held) $(`[data-key="${held}"]`, s)?.focus({ preventScroll: true }); fitLow();
 }
