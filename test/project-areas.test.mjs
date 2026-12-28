@@ -106,7 +106,7 @@ test('with no such break, small words left dangling are dropped and an ellipsis 
     ['Compare the oat loaf vs. the rye loaf this week', 'Compare the oat loaf vs. the rye…'],
     ['Of the and to in a on the other hand', 'Of…'],
     ['Mend the two loose steps on on2 before Friday', 'Mend the two loose steps on on2…'],
-    ['Mend the porch light and the bell & chime too', 'Mend the porch light and the bell…'],
+    ['Mend the porch light and bell & chime too', 'Mend the porch light and bell…'],
   ]) assert.equal(lineOf(title), line, title);
 });
 
