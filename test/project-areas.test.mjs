@@ -71,10 +71,48 @@ test('areas follow the map’s subjects in their own order, and an empty one is 
   const m = refresh('veg');
   assert.deepEqual(m.areas.map((a) => a.id), ['vans', 'shop', 'later']);
   assert.deepEqual(area(m, 'later'), { id: 'later', line: '', current: null, pics: [], older: [], tasks: [], waiting: [] });
-  assert.equal(area(m, 'shop').line, 'Swap one vegetable in the shop without', 'seven words at most, from the newest open idea');
+  assert.equal(area(m, 'shop').line, 'Swap one vegetable in the shop…', 'seven words at most, from the newest open idea');
   assert.equal(area(m, 'vans').line, 'Build the van route planner ab12');
   assert.deepEqual(area(m, 'vans').tasks, ['ab12'], 'finished work is not open');
   assert.equal(m.counts.unknownAreas, 0);
+});
+
+const lineOf = (words, mine) => areasOf({ nodes: [{ id: 's', main: true }, { id: 't1', kind: 'task', sub: 's', words, t: 1 }], set: mine === undefined ? {} : { s: { line: mine } } }).areas[0].line;
+
+test('a long title is cut back to its last natural break, when three words or more stand before it', () => {
+  for (const [title, line] of [
+    ['Her boots made anew in clay: a second try at the soles', 'Her boots made anew in clay'],
+    ['Sort the parcels by street, then by house number', 'Sort the parcels by street'],
+    ['Draw the new map - with every bus stop on it', 'Draw the new map'],
+    ['Draw the new map — with every bus stop on it', 'Draw the new map'],
+    ['Draw the new map—with every bus stop on it', 'Draw the new map'],
+    ['The kettle boils faster. Now the cups need warming too', 'The kettle boils faster'],
+    ['Paint the shed door; the hinges can wait until spring', 'Paint the shed door'],
+    ['Count the jars, label them, stack them by the back door', 'Count the jars, label them'],
+    ['Water the tall plants in the porch, then rest', 'Water the tall plants in the porch'],
+    ['Water the tall plants in the porch — then rest', 'Water the tall plants in the porch'],
+  ]) assert.equal(lineOf(title), line, title);
+});
+
+test('with no such break, small words left dangling are dropped and an ellipsis says there is more', () => {
+  for (const [title, line] of [
+    ['Swap one vegetable in the shop without calling anyone', 'Swap one vegetable in the shop…'],
+    ['Teach the oven to warm up in the morning', 'Teach the oven to warm up…'],
+    ['Bring the old blue bicycle back to life again', 'Bring the old blue bicycle back…'],
+    ['Boots: her brand new pair made of soft red leather', 'Boots: her brand new pair made…'],
+    ['Make the made-up v2.5 rota of 1,000 shifts load quickly', 'Make the made-up v2.5 rota of 1,000…'],
+    ['Put the gate back on Plan A before winter', 'Put the gate back on Plan A…'],
+    ['Check the soup for salt (and for pepper) today please', 'Check the soup for salt…'],
+    ['Compare the oat loaf vs. the rye loaf this week', 'Compare the oat loaf vs. the rye…'],
+    ['Of the and to in a on the other hand', 'Of…'],
+  ]) assert.equal(lineOf(title), line, title);
+});
+
+test('a title of seven words or fewer, and the lead’s own line, are left as they were', () => {
+  for (const title of ['Her boots made anew in clay: a', 'Where do the vans go to', 'Fix the gate, then the', 'Boots — made anew in clay for her']) assert.equal(lineOf(title), title);
+  assert.equal(lineOf('Paint the vans.'), 'Paint the vans');
+  assert.equal(lineOf('unused', 'Her boots made anew in clay: a'), 'Her boots made anew in clay: a');
+  assert.equal(lineOf('unused', 'Testing the new route with every driver on board today'), 'Testing the new route with every driver');
 });
 
 test('work being worked on comes first, and what needs the owner is listed as waiting', () => {
