@@ -6,6 +6,9 @@ A redesign of the Atelier dashboard: the one place where I, a solo developer run
 Also, added 20 Dec 2026:
 1. Security first: no agent on my PC can act as me. Only I can approve, answer, reopen or change a setting, my sign-in stays private, and what I approve is exactly what I saw.
 2. Then a read-only connector, started with atelier mcp, so Tuesday can tell me each project's status, what is waiting on me, what changed, and how a task is doing. It never performs or requests a decision of mine; for any decision it gives me the dashboard link.
+3. Areas and notes on pictures: from a project's map I can open an area and mark a spot on a picture to say what should change. The note reaches the lead and the specialist doing the work, and only I can close it.
+- No accounts for other people. Sign-in changes only as I decided on 20 December: Face ID, and the agents' own Windows account.
+
 
 ## The quality bar
 - In one glance I know whether anything needs me. If nothing does, the screen says so quietly and I leave.

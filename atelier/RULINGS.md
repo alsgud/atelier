@@ -100,3 +100,6 @@ _2026-12-26 · C-57, owner 27 Dec 2026: That circle is not centered on the numbe
 
 ## R-33: A red number that needs the owner has no circle, ring or halo shape around it: the digits themselves glow, gently and visibly moving, until dealt with. The white speech bubble for a lead's message stays exactly as built. Changes R-32 only in how the red number is drawn.
 _2026-12-27 · C-62, owner 27 Dec 2026: i dont like that circle around the number. looks cheap. maybe the text itself can glow instead. but text bubble is good_
+
+## R-34: Sign-in and the agents' accounts are in scope as decided on 20 December: Face ID sign-in and the agents' own Windows account, and no accounts for other people. Where older charter lines under Out of bounds (accounts and login are not part of this; login stays as it is) say otherwise, the owner's newer charter line wins. No other sign-in change is in scope.
+_2026-12-28 · Owner's charter edit 28 Dec 2026, asked in A-115: No accounts for other people. Sign-in changes only as I decided on 20 December_
