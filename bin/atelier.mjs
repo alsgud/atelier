@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, assertNotCopy, copiedHome, resolveRepo, repoAlias, runDir, agentRunFolder, AGENT, AGENT_HOME } from '../lib/home.mjs';
+import { HOME, PKG, paths, ensureHome, config, readJson, writeJson, renameRetry, assertNotCopy, copiedHome, resolveRepo, repoAlias, runDir, agentRunFolder, AGENT, AGENT_HOME, assertMayServe } from '../lib/home.mjs';
 import * as cards from '../lib/card.mjs';
 import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
@@ -1683,6 +1683,7 @@ function asksCmd() {
 }
 
 async function dashboardCmd() {
+  assertMayServe(); // before the crash log below, which is the owner's
   // The background service starts the dashboard with no window and nowhere for its output to go, so a crash left no
   // trace (29 Nov). Write down why it stopped; the scheduled task starts it again within 5 minutes.
   const crashLog = path.join(HOME, 'dashboard-errors.log');
@@ -1704,6 +1705,7 @@ async function openCmd() {
   const port = Number(flags.port) || 4747;
   const up = await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false);
   if (!up) {
+    assertMayServe(); // said here: the background copy's refusal would only reach its log
     const args = ['dashboard', '--port', String(port), ...(flags.lan ? ['--lan'] : []), ...(flags['no-tailscale'] ? ['--no-tailscale'] : [])];
     const out = fs.openSync(path.join(HOME, 'dashboard.log'), 'a');
     spawn(process.execPath, [path.join(PKG, 'bin', 'atelier.mjs'), ...args], { detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();

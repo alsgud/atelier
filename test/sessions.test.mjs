@@ -43,6 +43,22 @@ test('one used again after its first day keeps the 30 days', () => {
   assert.deepEqual(listed(T + 33 * DAY), []);
 });
 
+const HEADLESS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36';
+
+test('a headless browser’s sign-in goes after two quiet hours, even for itself', () => {
+  const owner = signIn(T), run = sessions.create({ userAgent: HEADLESS }, T);
+  assert.ok(sessions.check(run.cookie, T + 90 * MIN), 'a run at work stays signed in');
+  assert.deepEqual(listed(T + 3 * H).sort(), [owner.id, run.id].sort());
+  assert.deepEqual(listed(T + 4 * H), [owner.id]);
+  assert.equal(sessions.check(run.cookie, T + 4 * H), null);
+});
+
+test('a headless browser used on a later day never earns the 30 days', () => {
+  const run = sessions.create({ userAgent: HEADLESS }, T);
+  for (let at = T; at <= T + 2 * DAY; at += 90 * MIN) assert.ok(sessions.check(run.cookie, at));
+  assert.deepEqual(listed(T + 3 * DAY), []);
+});
+
 test('a first use after day one counts even within the hour of the last written use', () => {
   const phone = signIn(T);
   assert.ok(sessions.check(phone.cookie, T + DAY - 10 * MIN)); // written

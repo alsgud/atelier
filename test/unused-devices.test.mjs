@@ -60,6 +60,18 @@ test('the device making the request is never dropped, even when it looks like a 
   assert.equal((await devices(leftover.cookie)).status, 401);
 });
 
+test('a headless browser that signed in leaves the list once quiet; the owner’s devices stay', async () => {
+  const pc = entry(5, 0);
+  const login = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0) HeadlessChrome/131.0 Safari/537.36' }, body: new URLSearchParams({ token: dashboard.token() }).toString() });
+  assert.match(login.headers.get('set-cookie') || '', /atelier_session=/);
+  const all = readJson(FILE, {});
+  const [run] = Object.keys(all).filter(id => id !== pc.id);
+  assert.equal(all[run].headless, true);
+  writeJson(FILE, { ...all, [run]: { ...all[run], seen: Date.now() - 3 * 3600_000 } });
+  assert.deepEqual((await (await devices(pc.cookie)).json()).sessions.map(d => d.id), [pc.id]);
+  assert.deepEqual(Object.keys(readJson(FILE, {})), [pc.id]);
+});
+
 test('more than 30 days unused is still signed out', async () => {
   assert.equal((await devices(entry(40, 31).cookie)).status, 401);
 });
