@@ -67,6 +67,14 @@ Added by piece 3 as built (zdy4, 28 Dec; its PROGRESS.md under C:/Users/oiyew/.a
 - Everything in an area has a fixed height so that nothing moves: a note's state needs a place that is always there.
 - The only red is `.pm-ar-red`, drawn by `waits()` from `waiting`.
 
+Added by piece 4 as built (rdss, 28 Dec; its PROGRESS.md under C:/Users/oiyew/.atelier/runs/rdss has the rest):
+- `GET /api/picture-notes/<alias>?picture=<id>` gives `{ id, area, seen, src }`. Map pictures take `?seen=`, which answers 404 once the file is another version, so the screen is sure it shows what the note names.
+
+Added by piece 5 as built (tkfk, 28 Dec; its PROGRESS.md under C:/Users/oiyew/.atelier/runs/tkfk has the commands, one example each):
+- The agents' read-only view holds `picture-notes.json`, the pictures of open notes, and `area-list.json` (each area's names, line and picture ids). It does not hold the map itself.
+- A changed picture from a task's agent clone is accepted: `sendChanged` in `lib/ingest.mjs` checks and copies it. `lib/picture-notes.mjs` is unchanged.
+- `auto` clears an area's line or current picture.
+
 If a piece has to differ, it writes the difference here first, in the same commit.
 
 ## Piece 1: areas data (backend)
