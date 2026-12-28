@@ -59,6 +59,14 @@ Added by piece 2 as built (jtvf, 28 Dec; exact functions in C:/Users/oiyew/.atel
 - `working` and `changed` don't check who calls. The commands in piece 5 must: only this project's lead (`chat.isLead`).
 - A note and an "again" reach the lead as the event `owner-note`; closing writes `picture-note-closed`, a new event that needs its plain sentence in Activity (piece 4).
 
+Added by piece 3 as built (zdy4, 28 Dec; its PROGRESS.md under C:/Users/oiyew/.atelier/runs/zdy4 has the rest):
+- It also changed `dashboard/map/story.js` and `dashboard/map/sheet.js`. On a picked subject, "Open" now goes into the area; the old "Open" (all its words and links) is called "Details".
+- `area.js` writes the address `#/p/<project>/map/<subject>` itself: nothing is needed for it in `dashboard/app.js`.
+- Piece 4 adds one line in `MapTab`'s `ask()` in `dashboard/app.js`, so the pictures in `areaPics` get full addresses as those in `nodes` do (written out in that PROGRESS.md, "For the next task"). Without it, a project whose map draws no picture can't show an area's pictures. With a test.
+- In a slot, `pic` is the picture's node id and `frame` its frame. The large picture is shown whole, the small ones are cropped, so a spot lands differently in each.
+- Everything in an area has a fixed height so that nothing moves: a note's state needs a place that is always there.
+- The only red is `.pm-ar-red`, drawn by `waits()` from `waiting`.
+
 If a piece has to differ, it writes the difference here first, in the same commit.
 
 ## Piece 1: areas data (backend)

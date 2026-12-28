@@ -19,6 +19,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-map-api-')), HOME = 
 for (const k of ['ATELIER_AGENT', 'ATELIER_TASK', 'ATELIER_ROLE']) delete process.env[k];
 process.env.ATELIER_HOME = HOME;
 process.env.ATELIER_NO_TICK = '1';
+// What the Overview tab draws: the six-tab project page (atelier/cgwz, no LINE_WORD in app.js) has its own block.
+const OVERVIEW = fs.readFileSync(new URL('../dashboard/app.js', import.meta.url), 'utf8').includes('const LINE_WORD = ') ? '.p-grid' : '.pp-over';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const put = (file, x) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof x === 'string' || Buffer.isBuffer(x) ? x : JSON.stringify(x)); };
 const until = async (look, what, ms = 60_000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) { const r = await look(); if (r) return r; } throw new Error(`waited ${ms / 1000} s for ${what}`); };
@@ -211,7 +213,7 @@ test('the tab, on a PC and a phone', { skip: SKIP, timeout: 180_000 }, async t =
     await p.run('location.hash = "#/p/greengate/tasks"'); await p.until('!!document.querySelector(".p-list") && !document.querySelector(".pm-map")', 'the tasks'); assert.equal(await p.run('document.querySelectorAll(".p-map-in").length'), 0, 'nothing of the map is left');
     await p.run('document.querySelector(".project").style.minHeight = "2000px"; scrollTo(0, 40)'); await sleep(100); const was = (await p.run('document.querySelector(".p-tabs").getBoundingClientRect().top'));
     await p.run('document.querySelector(".p-tabs .tab:nth-child(2)").click()'); await p.until(OPEN, 'the map again'); const now = await is('from a scrolled tab'); assert.ok(Math.abs(now.tab - was) <= 1, `${w}: the tab row stayed (${was}, ${now.tab})`);
-    await p.run('document.querySelector(".p-tabs .tab:nth-child(1)").click()'); await p.until('!!document.querySelector(".p-grid")', 'the overview'); assert.ok(Math.abs(await p.run('document.querySelector(".p-tabs").getBoundingClientRect().top') - was) <= 1, `${w}: and back`);
+    await p.run('document.querySelector(".p-tabs .tab:nth-child(1)").click()'); await p.until(`!!document.querySelector("${OVERVIEW}")`, 'the overview'); assert.ok(Math.abs(await p.run('document.querySelector(".p-tabs").getBoundingClientRect().top') - was) <= 1, `${w}: and back`);
     await p.close();
   }));
 

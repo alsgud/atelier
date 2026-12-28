@@ -70,15 +70,24 @@ test('only Accept needs Face ID, and a failed one says nothing was approved', ()
   assert.equal(faceWord({ action: 'run-change-decide', verdict: 'decline' }), 'sent');
 });
 
+// The six-tab project page (atelier/cgwz) draws the round's lines with Rows, where today's page has LINE_WORD.
+// The old side can go once cgwz is on main.
+const TABS = !SRC.includes('const LINE_WORD = ');
+
 test('a dropped checklist line has its word and is not counted', () => {
+  const lines = TABS
+    ? `${piece('const taskStatus = ', ';\n')}\n${piece('const Rows = (() => {', '\n})();\n')}`
+    : piece('const LINE_WORD = ', ';\n');
+  // What Rows reads from the rest of the page.
+  const rows = TABS ? { I: () => '', when: () => '', longAgo: () => '', titleWords: String, cap1: String, reasonWords: () => '', askOf: () => ({}), screenAsk: () => false, NOT_DONE: /cancelled/i, state: { queue: [] }, Inbox: { isHidden: () => false } } : {};
   const code = ROUND_NEW
-    ? `${piece('const money = ', '; };\n')}\n${piece('const roundLines = ', ';\n')}\n${piece('const tokenWords = ', ';\n')}\n${piece('function roundFacts(r) {', '\n}\n')}\n${piece('const LINE_WORD = ', ';\n')}\n${piece('function roundCard(p) {', '\n}\n')}`
-    : `${piece('const LINE_WORD = ', ';\n')}\n${piece('function roundCard(p) {', '\n}\n')}`;
-  const { roundCard } = run(code, ROUND_NEW ? { esc } : { esc, roundFacts: () => '' }, 'roundCard');
+    ? `${piece('const money = ', '; };\n')}\n${piece('const roundLines = ', ';\n')}\n${piece('const tokenWords = ', ';\n')}\n${piece('function roundFacts(r) {', '\n}\n')}\n${lines}\n${piece('function roundCard(p) {', '\n}\n')}`
+    : `${lines}\n${piece('function roundCard(p) {', '\n}\n')}`;
+  const { roundCard } = run(code, ROUND_NEW ? { esc, ...rows } : { esc, roundFacts: () => '', ...rows }, 'roundCard');
   const html = roundCard({ checklist: { n: 2, status: 'active', goal: 'g', items: [
     { id: 'C-1', status: 'accepted', text: 'one' }, { id: 'C-2', status: 'open', text: 'two' }, { id: 'C-3', status: 'dropped', text: 'three' }] } });
   assert.match(text(html), ROUND_NEW ? /1 of 2 built · 1 accepted/ : /1 of 2 accepted/);
-  assert.match(text(html), /Dropped three/);
+  assert.match(text(html), TABS ? /three Dropped/ : /Dropped three/);
 });
 
 test('a checklist line’s review says which line of the kept ones it is, and how many are accepted', () => {
