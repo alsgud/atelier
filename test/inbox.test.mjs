@@ -367,3 +367,49 @@ test('a project\'s total cost is budget.total() everywhere', () => {
   assert.deepEqual(s.budget.total, budget.total(ALIAS));
   assert.match(metrics.render(s), new RegExp(`Cost: \\$${s.budget.total.spent} `));
 });
+
+// ---------- picture notes, through the real server (C-71) ----------
+test('a task’s picture is marked, comes to the Inbox changed, and leaves when closed', async () => {
+  await startServer();
+  const owner = await import('../lib/owner.mjs');
+  const notes = await import('../lib/picture-notes.mjs');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const file = path.join(paths.runs, 'dz1', 'evidence', 'shot.png');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, png);
+  const read = async (p, headers = { cookie }) => fetch(`${base}${p}`, { headers, redirect: 'manual' });
+  const view = `http://127.0.0.1:${Number(new URL(base).port) + 1}`;
+  const post = async (body, headers = { cookie, 'x-atelier': '1' }) => {
+    const r = await fetch(`${base}/api/action`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), redirect: 'manual' });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const about = async id => (await (await read(`/api/picture-notes/${ALIAS}?picture=${encodeURIComponent(id)}`)).json()).picture;
+
+  assert.equal(await about('p:dz1:../shot.png'), null);
+  assert.equal((await read(`/api/picture-notes/${ALIAS}?picture=p:dz1:shot.png`, {})).status, 401);
+  const p = await about('p:dz1:shot.png');
+  assert.equal(p.area, '');
+  const shown = await fetch(view + p.src);
+  assert.equal(shown.status, 200);
+  assert.deepEqual(Buffer.from(await shown.arrayBuffer()), png);
+  assert.equal((await fetch(view + p.src.replace(/\?.*/, ''))).status, 404, 'without what was seen, the map’s own pictures only');
+
+  const send = { action: 'picture-note', project: ALIAS, area: '', picture: 'p:dz1:shot.png', spot: { x: 0, y: 0, w: 0.5, h: 0.5 }, text: 'Bolder', seen: p.seen };
+  assert.notEqual((await post(send, {})).status, 200, 'no session');
+  assert.equal((await post({ ...send, seen: 'old' })).status, 409);
+  assert.equal((await post({ ...send, picture: 'p:dz1:../shot.png' })).status >= 400, true);
+  assert.equal((await post(send)).status, 200);
+  const id = notes.list(ALIAS).at(-1).id;
+  notes.changed(ALIAS, id, { file });
+
+  const item = (await overview()).queue.find(x => x.kind === 'picture-note');
+  assert.equal(item.id, id);
+  for (const src of [item.before, item.after]) assert.equal((await fetch(view + src)).status, 200);
+  assert.deepEqual(json(inbox.queue().find(x => x.kind === 'picture-note')), item);
+  const stale = await post({ action: 'picture-note-close', project: ALIAS, id, version: 'old' });
+  assert.deepEqual([stale.status, stale.body.code], [409, 'changed']);
+  assert.equal((await post({ action: 'picture-note-close', project: ALIAS, id, version: item.version })).status, 200);
+  const o = await overview();
+  assert.ok(!o.queue.some(x => x.kind === 'picture-note'));
+  assert.equal(o.decidedToday[0].what, 'Closed a picture note');
+});

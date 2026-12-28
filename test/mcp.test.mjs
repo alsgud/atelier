@@ -493,3 +493,10 @@ test('a 2026-07-28 request (no handshake, version in _meta) is answered; an unkn
     assert.equal(init.result.protocolVersion, '2025-11-25', 'an unknown version gets the newest the server speaks');
   } finally { await c.close(); }
 });
+
+test('a changed picture note is one plain sentence, and closing it is told as one', async () => {
+  const { decision, plainEvent } = await import('../lib/mcp.mjs');
+  assert.equal(decision({ kind: 'picture-note', areaName: 'Getting it there', text: 'Make this button bigger. And red.' }), 'Check the change you asked for on “Getting it there”: Make this button bigger.');
+  assert.equal(decision({ kind: 'picture-note', areaName: '', text: 'Darker' }), 'Check the change you asked for on a task’s picture: Darker.');
+  assert.equal(plainEvent({ type: 'picture-note-closed', msg: 'Picture note N-1 closed by the owner', project: ALIAS }, { card: () => null }), 'You closed a picture note');
+});
