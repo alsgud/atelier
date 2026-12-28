@@ -231,8 +231,8 @@ test('a gate on documents already on main: the document changed', async () => {
 
 test('a plan: the default budget it shows, and the words of the outcomes it names', async () => {
   const c = decisions.addCriterion(A, { statement: 'The page is fast', kind: 'review', verify: '', serves: 'the charter', level: 'team' });
-  const plan = id => cards.save({ meta: { id, title: 'Make it fast', status: 'planned', project: A, role: 'builder', criteria: c.id, iterations: '3', after: 'dep1' }, body: 'Make it fast.' });
-  cards.save({ meta: { id: 'dep1', title: 'Comes first', status: 'needs-you', project: A, role: 'builder', iterations: '3' }, body: 'x' });
+  const plan = id => cards.save({ meta: { id, title: 'Make it fast', status: 'planned', project: A, role: 'builder', criteria: c.id, iterations: '3' }, body: 'Make it fast.' });
+  writeJson(paths.config, { ...readJson(paths.config, {}), maxParallel: 0 }); // approved, but the scheduler has no room to start it
   plan('pn1');
   const press = x => ({ action: 'plan-approve', id: x.id, version: x.version });
   const status = () => cards.load('pn1').meta.status;
@@ -248,7 +248,7 @@ test('a plan: the default budget it shows, and the words of the outcomes it name
 
   drawn = item('plan', 'pn1');
   await goes(press(drawn));
-  assert.equal(status(), 'waiting', 'approved, and held by the task it comes after, so nothing starts');
+  assert.equal(status(), 'queued');
 });
 
 test('a change to who does what: the role it names', async () => {
