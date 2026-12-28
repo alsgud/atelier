@@ -130,6 +130,8 @@ test("the tick's restart message names the lead's model, not the team's", async 
   // A stand-in lead whose last turn, ten minutes ago, hit the Fable limit.
   const lead = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
   try {
+    // The launches above leave a dead lead.loop behind; clear it so this test's backdated lead.pid is not read as a reused pid.
+    fs.rmSync(path.join(dir, 'lead.loop'), { force: true });
     fs.writeFileSync(path.join(dir, 'lead.wanted'), '');
     fs.writeFileSync(path.join(dir, 'lead.pid'), String(lead.pid));
     const old = new Date(Date.now() - 3600_000);
