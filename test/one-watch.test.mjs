@@ -98,12 +98,15 @@ test('a newer copy whose sweep is slow still ends up the one watch', { skip: pro
   await sleep(3000);
   const newer = await watch({ ATELIER_WATCH_SWEEP_DELAY_MS: '4000' });
   // The older copy writes the lock last, as when two start together.
+  // The older copy may be leaving already, and its exit handler then deletes the lock: it is missing for a moment,
+  // until the newer copy takes it back. Waiting has to go on through that.
+  const holder = () => { try { return fs.readFileSync(lockFile(), 'utf8'); } catch { return ''; } };
   const t0 = Date.now();
-  while (fs.readFileSync(lockFile(), 'utf8') !== String(newer.pid) && Date.now() - t0 < 60_000) await sleep(5);
+  while (holder() !== String(newer.pid) && Date.now() - t0 < 60_000) await sleep(5);
   fs.writeFileSync(lockFile(), String(older.pid));
   // The newer copy takes the lock back only once its own sweep is over, so that, with the older one gone, is the
   // handover finished (a fixed wait was too short on a busy PC). Then give it time to go wrong after all.
-  await until('the handover', () => newer.done || (older.done && fs.readFileSync(lockFile(), 'utf8') === String(newer.pid)));
+  await until('the handover', () => newer.done || (older.done && holder() === String(newer.pid)));
   await sleep(4500);
   assert.equal(newer.done, false, 'the newer copy is still the watch');
   assert.equal(older.done, true, 'the older copy was ended');
