@@ -18,6 +18,9 @@
 // needs to see that it is still on the Map tab. The step into an area is one step in the history, and Back undoes it;
 // walking from area to area replaces it, so that one Back always leads to the map.
 //
+// The owner's notes on pictures (V.notes, from notes.js, which also writes and shows them) say how they stand in three
+// places that are always there: on the picture's own frame, in the line of what waits, and in a button that lists them.
+//
 // Project and owner text goes in through el() as text, never as HTML.
 import { V, $, $$, el, svg, ICON, LIVE, calm, clamp, clip, day, need, role, say, toScreen, upper, windowMark } from './base.js';
 import { look } from './things.js';
@@ -25,6 +28,7 @@ import { moved } from './full.js';
 import { Story } from './story.js';
 import { open as details } from './sheet.js';
 import { unpeek } from './map.js';
+import { first as foremost, word } from './notes.js';
 
 export const FRAMES = 8, WORK = 2, SAID = 3, CHUNK = 60;
 const FRAMED = 'atelier.map.frames', HASH = /^(#\/p\/[^/?]+\/map)(?:\/([^/?]+))?\/?(?:\?.*)?$/;
@@ -127,11 +131,11 @@ export const Area = {
   facts(id) {
     const a = area(id), by = album(), all = V.m.nodes.filter((n) => n.sub === id && !n.main), tasks = a.tasks.map(node).filter(Boolean), newest = (x, y) => (y.t || 0) - (x.t || 0);
     return { a, current: by.get(a.current) || null, pics: a.pics.filter((p) => by.has(p)), older: a.older.filter((p) => by.has(p)), work: tasks.filter((n) => LIVE.includes(n.state)), next: tasks.filter((n) => !LIVE.includes(n.state)), done: all.filter((n) => n.kind === 'task' && n.state === 'done' && n.t).sort(newest)[0],
-      said: all.filter((n) => n.kind === 'rule' || n.kind === 'said').sort(newest), waiting: a.waiting.map(node).filter(Boolean) };
+      said: all.filter((n) => n.kind === 'rule' || n.kind === 'said').sort(newest), waiting: a.waiting.map(node).filter(Boolean), notes: V.notes.filter((n) => n.area === id) };
   },
   room(id) {
     const f = this.facts(id), e = el('div', 'room'), r = { id, e, all: [], seat: framed()[V.m.name]?.[id] || [], workers: [], words: [] }; e.dataset.area = id;
-    r.none = !f.current && !f.work.length && !f.next.length && !f.done && !f.said.length && !f.waiting.length && !f.a.line;
+    r.none = !f.current && !f.work.length && !f.next.length && !f.done && !f.said.length && !f.waiting.length && !f.a.line && !f.notes.length;
     if (r.none) { e.append(el('div', 'ar-none', el('b', '', 'Nothing here yet'), el('p', '', `Pictures, work and decisions about ${node(id).name} appear here by themselves.`))); return r; }
     const col = (cls, title, ...kids) => { const h = el('h3', '', title), s = el('section', cls, h, ...kids); s.head = h; return s; }, slot = (cls, open) => { const s = button(`slot ${cls}`, '', () => s.pic && open(s)); s.frame = el('span', 'frame'); s.b = el('b'); s.small = el('small'); s.append(s.frame, el('span', 'ar-cap', s.b, s.small)); return s; };
     const see = (s) => this.see([this.current, ...r.seat].filter(Boolean), s.pic, s.frame);
@@ -139,6 +143,7 @@ export const Area = {
     e.classList.toggle('pm-ar-bare', !f.current); // settled as you come in too: the frame must not grow under the first picture
     r.places = clamp(f.work.length, 1, WORK); r.work = Array.from({ length: r.places }, () => { const s = button('slot ar-task', '', () => s.task && V.P.by[s.task] && details(V.P.by[s.task])); s.frame = el('span', 'frame', windowMark()); s.b = el('b'); s.small = el('small'); s.append(s.frame, el('span', 'ar-cap', windowMark(), s.b, s.small)); return s; }); r.idle = el('div', 'ar-idle', windowMark(), el('p'), el('p'), el('p')); r.working = col('ar-work', 'Being worked on', el('div', 'ar-tasks', r.idle, ...r.work)); r.working.dataset.places = r.places;
     r.said = Array.from({ length: Math.min(SAID, f.said.length) }, () => { const b = button('ar-word', '', () => b.word && V.P.by[b.word] && details(V.P.by[b.word]), el('span'), el('small')); return b; }); r.told = col('ar-said', 'What you decided', ...r.said); r.told.head.hidden = !r.said.length; r.told.append(button('btn ar-about', '', () => V.P.by[id] && details(V.P.by[id]), 'Everything about this'));
+    r.mine = el('div', 'ar-mine'); r.told.append(r.mine);
     r.frames = Array.from({ length: FRAMES }, () => slot('ar-pic', (s) => see(s))); r.fold = button('ar-fold', '', () => this.unfold(1), el('span', 'ar-stack', ...[0, 1, 2].map(() => el('span', 'frame'))), el('span')); r.around = col('ar-pics', 'Other pictures', el('div', 'ar-grid', ...r.frames, r.fold));
     e.append(el('div', 'ar-in', el('header', 'ar-head', r.line, r.wait), el('section', 'ar-main', r.now), r.working, r.told, r.around)); this.fill(r, f, 1); return r;
   },
@@ -149,7 +154,7 @@ export const Area = {
   /* first: the room is being made, so nothing in it is news and nothing fades in. */
   fill(r, f, first) {
     const by = album(), set = (s, p, line, large) => { s.pic = p?.id || null; picture(s.frame, p, { large, first }); put(s.b, p?.name || ''); put(s.small, line); s.disabled = !p; s.setAttribute('aria-label', p ? `${p.name}. ${line}. See it full screen` : 'No picture yet'); };
-    put(r.line, f.a.line || 'Nothing is open here right now'); this.waits(r, f.waiting); r.empty.hidden = !!f.current; set(r.now, f.current, f.current ? `The design now, ${ago(f.current.t) || 'day not known'}` : '', 1);
+    put(r.line, f.a.line || 'Nothing is open here right now'); this.waits(r, f.waiting, f.notes); this.mine(r, f.notes); r.empty.hidden = !!f.current; set(r.now, f.current, f.current ? `The design now, ${ago(f.current.t) || 'day not known'}` : '', 1);
     const active = f.work.filter((n) => n.state !== 'stuck'); r.workers = seats(r.workers, (active.length < r.places ? f.work : active).map((n) => n.id), r.places); const stuck = f.work.filter((n) => n.state === 'stuck').length; put(r.working.head, f.work.length <= r.places ? 'Being worked on' : `Being worked on: ${f.work.length - stuck}${stuck ? `, stuck: ${stuck}` : ''}`); r.idle.hidden = !!f.work.length;
     // With nobody there the message, which comes first, takes the place of the first tile. A second tile stays unseen, for its height.
     r.work.forEach((s, i) => {
@@ -160,20 +165,37 @@ export const Area = {
     r.words = seats(r.words, f.said.slice(0, r.said.length).map((n) => n.id), r.said.length);
     r.said.forEach((e, i) => { const n = f.said.find((x) => x.id === r.words[i]), [q, t] = e.children; e.word = n?.id; e.classList.toggle('pm-ar-free', !n); if (!n) return; const own = n.said || n.kind === 'said'; q.className = own ? 'pm-hand' : 'pm-ar-print'; put(q, own ? `“${clip(n.words, 220)}”` : clip(whole(n), 220)); put(t, upper(n.t ? day(n.t, Date.now()) : 'day not known')); });
     r.seat = seats(r.seat, f.pics); remember(r.id, r.seat); const last = r.seat.findLastIndex(Boolean); r.around.hidden = last < 0 && !f.older.length; r.frames.forEach((s, i) => { const p = by.get(r.seat[i]) || null; s.hidden = i > last; s.classList.toggle('pm-ar-free', !p); set(s, p, p ? ago(p.t) : ''); });
-    r.fold.hidden = !f.older.length; if (f.older.length) { put(r.fold.children[1], `${f.older.length} older`); r.fold.setAttribute('aria-label', `See ${f.older.length} older ${f.older.length > 1 ? 'pictures' : 'picture'}`); $$('.pm-frame', r.fold).forEach((e, i) => { e.hidden = !f.older[i]; picture(e, by.get(f.older[i]) || null, { first }); }); }
+    this.chips(r.e); if (V.area?.older) this.chips(V.area.older.e); r.fold.hidden = !f.older.length; if (f.older.length) { put(r.fold.children[1], `${f.older.length} older`); r.fold.setAttribute('aria-label', `See ${f.older.length} older ${f.older.length > 1 ? 'pictures' : 'picture'}`); $$('.pm-frame', r.fold).forEach((e, i) => { e.hidden = !f.older[i]; picture(e, by.get(f.older[i]) || null, { first }); }); }
   },
-  /* What waits for the owner, in red words that keep glowing (R-32, R-33), in a line that is always there. */
-  waits(r, l) {
-    const key = l.map((n) => n.id + whole(n)).join('|') || '-'; if (r.wait.dataset.key === key) return; const held = r.wait.contains(document.activeElement); r.wait.dataset.key = key; r.wait.textContent = ''; if (!l.length) { r.wait.append(el('p', '', 'Nothing here waits for you')); if (held) V.area?.name.focus({ preventScroll: true }); return; }
-    const red = el('span', 'ar-red', 'Waiting for you'), name = (n) => clip(whole(n), 120), open = (n) => V.P.by[n.id] && details(V.P.by[n.id]); red.dataset.n = 'Waiting for you'; const more = el('div', 'ar-more plate', ...l.map((n) => button('to', '', () => { more.hidden = true; b.setAttribute('aria-expanded', 'false'); open(n); }, el('span', '', name(n))))); more.hidden = true;
-    const b = button('ar-ask', '', () => { if (l.length === 1) return open(l[0]); more.hidden = !more.hidden; b.setAttribute('aria-expanded', !more.hidden); }, red, el('span', 'ar-what', l.length > 1 ? `${l.length} things` : name(l[0]))); r.wait.append(b); if (l.length > 1) { b.setAttribute('aria-expanded', 'false'); r.wait.append(more); } if (held) b.focus({ preventScroll: true });
+  /* How the owner's note on a picture stands, on that picture's frame. It lies over the frame, so it moves nothing. */
+  chips(e) {
+    for (const s of $$('.pm-slot', e)) {
+      const n = s.pic && foremost(V.notes.filter((x) => x.picture === s.pic)), t = n ? word(n) : '', c = $('.pm-ar-chip', s); spoken(s, t); if ((c?.dataset.s || '') === t) continue; c?.remove(); if (!n) continue;
+      const chip = el('span', `ar-chip ar-${n.state}`, n.state === 'changed' ? glow(t) : t); chip.dataset.s = t; s.frame.append(chip);
+    }
+  },
+  /* A button that lists the owner's notes on pictures here, those that still run first. */
+  mine(r, l) {
+    const key = l.map((n) => n.version).join('|') || '-'; if (r.mine.dataset.key === key) return; const held = r.mine.contains(document.activeElement); r.mine.dataset.key = key; r.mine.textContent = '';
+    const b = button('btn ar-notes', '', null, l.length ? `Your notes on pictures: ${l.length}` : 'No notes on pictures yet'); b.disabled = !l.length; r.mine.append(b); if (!l.length) return;
+    const some = [...l].reverse().sort((x, y) => (x.state === 'closed') - (y.state === 'closed')).slice(0, 8); r.mine.append(menu(b, some.map((n) => [el('span', '', `“${clip(n.text, 90)}”`, el('small', '', n.state === 'changed' ? glow(word(n)) : word(n))), () => this.look(n, b)]))); if (held) b.focus({ preventScroll: true });
+  },
+  /* A note, opened on its picture, or on its own kept copy when that has left the map. */
+  look(n, from) { const p = album().get(n.picture); V.opts.onOpen?.({ list: [{ id: n.picture, title: p?.name || 'The picture you marked', src: p?.large || p?.small || n.before }], index: 0, from: from.isConnected ? from : null, note: n.id }); },
+
+  /* What waits for the owner, in red words that keep glowing (R-32, R-33), in a line that is always there: things on the
+     map, then the notes whose changed picture is there to look at. */
+  waits(r, things, notes = []) {
+    const l = [...things.map((n) => ({ id: n.id, name: clip(whole(n), 120), open: () => V.P.by[n.id] && details(V.P.by[n.id]) })), ...notes.filter((n) => n.state === 'changed').map((n) => ({ id: n.id, name: `A changed picture: “${clip(n.text, 90)}”`, open: () => this.look(n, b) }))];
+    let b = null; const key = l.map((n) => n.id + n.name).join('|') || '-'; if (r.wait.dataset.key === key) return; const held = r.wait.contains(document.activeElement); r.wait.dataset.key = key; r.wait.textContent = ''; if (!l.length) { r.wait.append(el('p', '', 'Nothing here waits for you')); if (held) V.area?.name.focus({ preventScroll: true }); return; }
+    b = button('ar-ask', '', () => l[0].open(), glow('Waiting for you'), el('span', 'ar-what', l.length > 1 ? `${l.length} things` : l[0].name)); r.wait.append(b); if (l.length > 1) r.wait.append(menu(b, l.map((n) => [el('span', '', n.name), n.open]))); if (held) b.focus({ preventScroll: true });
   },
 
   /* ════ Older pictures, in the same place ════ There can be hundreds: a part at a time, as the end comes near. The list
      holds still while it is open; what folds in meanwhile is there the next time. */
   unfold(push) {
     const A = V.area; if (A.older) return; const l = this.facts(A.id).older; if (!l.length) return; if (push && base()) history.pushState({ pm: 'older' }, '', location.href); const grid = el('div', 'ar-grid ar-all'), end = el('div', 'ar-end'), e = el('div', 'room ar-olds', el('div', 'ar-in', el('p', 'ar-hint', `${l.length} ${l.length > 1 ? 'pictures' : 'picture'}, newest first. They fold away when something newer takes their place.`), grid, end)); let n = 0;
-    const more = () => { for (const id of l.slice(n, n + CHUNK)) { const p = album().get(id); if (!p) continue; const f = el('span', 'frame'), b = button('slot ar-pic', `${p.name}. ${ago(p.t)}. See it full screen`, () => this.see(l, id, f), f, el('span', 'ar-cap', el('b', '', p.name), el('small', '', ago(p.t)))); b.dataset.pic = id; picture(f, p, { first: 1, lazy: 1 }); grid.append(b); } n += CHUNK; end.hidden = n >= l.length; };
+    const more = () => { for (const id of l.slice(n, n + CHUNK)) { const p = album().get(id); if (!p) continue; const f = el('span', 'frame'), b = button('slot ar-pic', `${p.name}. ${ago(p.t)}. See it full screen`, () => this.see(l, id, f), f, el('span', 'ar-cap', el('b', '', p.name), el('small', '', ago(p.t)))); b.dataset.pic = b.pic = id; b.frame = f; picture(f, p, { first: 1, lazy: 1 }); grid.append(b); } n += CHUNK; end.hidden = n >= l.length; this.chips(grid); };
     more(); A.older = { e, stop: null }; A.stage.append(e); A.room.e.inert = true; if (!end.hidden) { if (typeof IntersectionObserver === 'undefined') while (n < l.length) more(); else { const w = new IntersectionObserver((x) => { if (!x.some((y) => y.isIntersecting)) return; more(); w.unobserve(end); if (!end.hidden) w.observe(end); }, { root: e, rootMargin: '600px' }); w.observe(end); A.older.stop = () => w.disconnect(); } }
     go(e, [{ opacity: 0 }, { opacity: 1 }], { duration: 200 }); this.title(); A.name.focus({ preventScroll: true }); say(`Older pictures: ${l.length}`);
   },
@@ -195,7 +217,7 @@ export const Area = {
 
   /* ════ Keys. True: it was for the area. ════ */
   key(k, only) {
-    if (k === 'Escape') { const m = $('.pm-ar-more', V.area.root); if (m && !m.hidden) { m.hidden = true; const b = $('.pm-ar-ask', V.area.root); b.setAttribute('aria-expanded', 'false'); b.focus({ preventScroll: true }); } else this.leave(); return true; }
+    if (k === 'Escape') { const m = shutMenus(V.area.root); if (m) m.by.focus({ preventScroll: true }); else this.leave(); return true; }
     if (only && (k === 'ArrowRight' || k === 'ArrowLeft') && !V.area.older) { this.walk(k === 'ArrowRight' ? 1 : -1); return true; } return false;
   },
 
@@ -206,6 +228,18 @@ export const Area = {
     V.tween = V.glide = null; this.enter(s.id, from); V.deaf = performance.now() + 400; return true;
   },
 };
+
+/* Red words that glow until dealt with. */
+const glow = (t) => { const e = el('span', 'ar-red', t); e.dataset.n = t; return e; };
+/* A frame is a button with a name of its own, which has to say what the chip on it says. */
+function spoken(s, t) { const l = (s.getAttribute('aria-label') || '').split(' Your note: ')[0], full = t ? `${l} Your note: ${t}.` : l; if (s.getAttribute('aria-label') !== full) s.setAttribute('aria-label', full); }
+/* A short list that opens under its button, over what is there. rows: [what it shows, what a press does]. */
+function menu(b, rows) {
+  const more = el('div', 'ar-more plate', ...rows.map(([what, f]) => button('to', '', () => { more.hidden = true; b.setAttribute('aria-expanded', 'false'); f(); }, what))); more.hidden = true; more.by = b;
+  b.setAttribute('aria-expanded', 'false'); b.onclick = () => { more.hidden = !more.hidden; b.setAttribute('aria-expanded', !more.hidden); }; return more;
+}
+/* but: the place a press was in, whose own button sees to its list. Gives the list that was open. */
+function shutMenus(root, but) { let was = null; for (const m of $$('.pm-ar-more', root)) if (!m.hidden && !but?.contains(m)) { m.hidden = true; m.by.setAttribute('aria-expanded', 'false'); was = m; } return was; }
 
 /* A picture in its frame: the small copy first, the large one over it only where it is shown large. A newer picture fades
    in over the old one, which stays until the new one is there, so a frame is never empty in between. */
@@ -234,7 +268,7 @@ function hands(root) {
     if (was[0]) { if (was[0] < 0.82) Area.leave(); else back(`scale(${was[0]})`); } else if (e.type !== 'pointercancel' && Math.abs(was[1]) > 64) Area.walk(was[1] < 0 ? 1 : -1, was[1]); else back(`translateX(${was[1]}px)`);
   };
   on('pointerup', up); on('pointercancel', up); on('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
-  on('click', (e) => { if (ate) { e.preventDefault(); e.stopPropagation(); return; } const b = e.target.closest?.('button'); if (b) Area.opened = b; const m = $('.pm-ar-more', root); if (m && !m.hidden && !e.target.closest?.('.pm-ar-wait')) { m.hidden = true; $('.pm-ar-ask', root).setAttribute('aria-expanded', 'false'); } }, { capture: true });
+  on('click', (e) => { if (ate) { e.preventDefault(); e.stopPropagation(); return; } const b = e.target.closest?.('button'); if (b) Area.opened = b; shutMenus(root, e.target.closest?.('.pm-ar-wait, .pm-ar-mine')); }, { capture: true });
   // Pinching a trackpad arrives as a wheel with Ctrl. The rest of the movement that led in here is not for this page.
   on('wheel', (e) => { const now = performance.now(); if (now < (V.deaf || 0)) { V.deaf = now + 150; return e.preventDefault(); } if (!e.ctrlKey) return; e.preventDefault(); if (now - rolled > 400 || Math.sign(e.deltaY) !== Math.sign(roll)) roll = 0; rolled = now; roll += e.deltaY; if (roll > 40 && V.area?.root === root) { roll = 0; Area.leave(); } }, { passive: false });
 }
