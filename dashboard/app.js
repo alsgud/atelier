@@ -258,6 +258,9 @@ const Rows = (() => {
     if (s === 'review' || (s === 'running' && x.kind === 'reviewer')) return !['reviewing', 'quiet'].includes(x.state) ? 'to-check' : x.quietMin ? 'quiet' : 'review';
     return s === 'running' && x.quietMin ? 'quiet' : s;
   }
+  // The tasks that are "Gone quiet" here, with the minutes, for the map: its stored copy can't know, and the two screens
+  // must say the same.
+  const quietNow = p => Object.fromEntries((p.tasks || []).filter(t => stateOf(p, t) === 'quiet').map(t => [t.id, agentOf(p, t).quietMin]));
   // [what its window shows, the word, the line under it]
   function taskWords(p, t) {
     const x = agentOf(p, t), s = stateOf(p, t), y = reasonWords(t);
@@ -380,7 +383,7 @@ const Rows = (() => {
       <a class="mini-line" href="${esc(to(p.alias, 'map'))}"><span class="gl" aria-hidden="true">${lit.slice(0, 16).map(([, k]) => `<i data-k="${k}"></i>`).join('')}</span><span><b>Map</b><span class="s">${[on.length ? `Work in ${esc(and(on))}.` : hush.length ? '' : 'Nobody is working right now.', bad.length && `<em>${esc(and(bad))}: stuck or waiting for you.</em>`, hush.length && `${esc(and(hush))}: gone quiet.`].filter(Boolean).join(' ')}</span></span>${I('chevron-right')}</a></section>`;
   }
 
-  return { to, inbox, many, stop, and, dot, win, row, fold, openRow, own, ids, roleOf, isOver, stateOf, taskWords, byRank, taskRow, INK, live, lines, settled, otherOpen, say, mini, placeOf, link };
+  return { to, inbox, many, stop, and, dot, win, row, fold, openRow, own, ids, roleOf, isOver, stateOf, quietNow, taskWords, byRank, taskRow, INK, live, lines, settled, otherOpen, say, mini, placeOf, link };
 })();
 // The round the team is working from, or the one waiting for a yes, high on the project's Overview: its lines with the
 // task on each, how far along it is, what was agreed and what is spent. Never a date (R-31).
@@ -4093,11 +4096,15 @@ const MapTab = (() => {
     box.append(t); t.firstElementChild.click(); t.remove();
   }
 
+  // The tasks that have gone quiet, as the page's own read says (Rows.quietNow). A draw without that read says nothing.
+  let hush = {};
+
   // Called after every draw of the tab: the page around the map may be a new one.
-  function show(a) {
+  function show(a, quiet) {
     const place = document.querySelector('#view .p-map');
     if (!place) return;
     if (on !== a) leave();
+    if (quiet) { hush = quiet; if (on) map?.quiet(hush); }
     if (box.parentElement !== place) place.replaceChildren(box);
     if (on === a) return;
     on = a; v = undefined;
@@ -4114,6 +4121,7 @@ const MapTab = (() => {
           ...(!taskPicture(x.id) && { say: () => tell(a, { id: x.id, kind: 'pic', name: x.title }) }),
         })), index, from, 0, note)),
       });
+      map.quiet(hush);
       if (PicNotes.now) map.notes(PicNotes.now.of(a));
       notes(a);
       v = last.get(a)?.v;
@@ -4123,7 +4131,7 @@ const MapTab = (() => {
   function leave() {
     clearTimeout(timer);
     if (on) map?.unmount();
-    on = ''; turn++; down = making = false;
+    on = ''; turn++; down = making = false; hush = {};
     box.remove();
   }
   return { show, goTo, tell, leave, warm: () => { (window.requestIdleCallback || setTimeout)(() => { code().catch(() => { /* asked again when the tab opens */ }); }); } };
@@ -4423,7 +4431,7 @@ const Project = (() => {
     // On a very narrow phone the tab row scrolls sideways; a new one starts at its left end, with the tab just pressed off screen.
     const x = mine ? root.querySelector('.p-tabs')?.scrollLeft : 0;
     const keepSide = () => { if (x) view.querySelector(':scope > .project').querySelector('.p-tabs').scrollLeft = x; };
-    if (root && root.dataset.key === key) { patch(root, regions); if (tab === 'map') MapTab.show(a); return keepSide(); }
+    if (root && root.dataset.key === key) { patch(root, regions); if (tab === 'map') MapTab.show(a, Rows.quietNow(p)); return keepSide(); }
     // The Map tab doesn't scroll: how far the head had gone is kept in --up there (keepTabs).
     const fromMap = mine && root.dataset.key === `${a}/map/`, y0 = !sub && mine ? (fromMap ? parseFloat(view.style.getPropertyValue('--up')) || 0 : scrollY) : 0;
     // What Settings or Activity had already drawn while this page was still loading stays.
@@ -4431,7 +4439,7 @@ const Project = (() => {
     view.innerHTML = `<div class="project" data-key="${esc(key)}">${regions[0][1]}${regions[1][1]}<div class="hf-body${tab === 'map' ? ' p-map' : ''}">${body}</div>${dialogs(a)}</div>`;
     if (host) view.querySelector(`[data-host="${tab}"]`).replaceWith(host);
     parts = new Map(regions); pageKey = key;
-    if (tab === 'map') { keepSide(); view.style.removeProperty('--up'); if (y0) keepTabs(view.querySelector(':scope > .project'), y0); return MapTab.show(a); }
+    if (tab === 'map') { keepSide(); view.style.removeProperty('--up'); if (y0) keepTabs(view.querySelector(':scope > .project'), y0); return MapTab.show(a, Rows.quietNow(p)); }
     keepSide();
     // Documents were folds here once, and test/docs-tab.test.mjs still asks for this line. land() is what opens a
     // document at its top now; asked of the lead: take this line and that test out together.

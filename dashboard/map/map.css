@@ -73,6 +73,8 @@
 .pm-status { display: flex; } .pm-map .pm-status .pm-btn { color: var(--text); padding: 0 10px; } .pm-map .pm-status .pm-quiet { color: var(--text-2); }
 .pm-sign { display: flex; } .pm-sign svg { width: 13px; height: 16px; } .pm-sign:is(.pm-d, .pm-o) svg { width: 16px; } .pm-sign.pm-d svg { stroke-width: 3; }
 .pm-sign.pm-w { color: var(--active); } .pm-sign.pm-s { color: var(--needs); } .pm-sign.pm-d { color: var(--done); } .pm-sign.pm-o { color: var(--text-2); }
+/* Gone quiet: neither lilac (nobody is known to be at it) nor red (nothing needs the owner), and the window is dark. */
+.pm-sign.pm-q { color: var(--text-3); } .pm-sign.pm-q .pm-glass, .pm-hush .pm-glass { fill-opacity: 0; }
 .pm-why { position: absolute; z-index: 8; left: calc(12px + var(--pm-left)); bottom: calc(66px + var(--pm-bottom)); max-width: min(380px, calc(100% - 24px)); padding: 12px 14px; color: var(--text-2); box-shadow: var(--shadow-2); }
 /* The story or the list lies over the right edge: in Full the bars make way, in Simple the foot goes. */
 .pm-map:not(.pm-phone):is(.pm-told, .pm-listing) .pm-found, .pm-map:not(.pm-phone).pm-told[data-view="full"] .pm-low { right: calc(var(--pm-panel) + 24px + var(--pm-right)); }
@@ -84,8 +86,8 @@
 /* ── Who is at work: always readable, at any distance ── */
 .pm-map .pm-live { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 7px; margin: -16px 0 0 -16px; border-radius: 16px; background: var(--surface); color: var(--text); font-size: var(--text-sm); white-space: nowrap; pointer-events: auto; box-shadow: 0 0 0 1.5px var(--pm-c), 0 6px 18px rgba(0, 0, 0, .35); transition: opacity var(--dur-base); --pm-c: var(--active); }
 .pm-live::after { content: ""; position: absolute; inset: -6px; } /* a finger's worth of room round it */
-.pm-live.pm-stuck { --pm-c: var(--needs); } .pm-live svg { width: 16px; height: 19px; color: var(--pm-c); flex: none; } .pm-live b { font-weight: var(--weight-medium); }
-.pm-live:not(.pm-stuck) .pm-glass { animation: pm-breathe var(--dur-pulse) ease-in-out infinite; } @keyframes pm-breathe { 50% { opacity: .35; } }
+.pm-live.pm-stuck { --pm-c: var(--needs); } .pm-live.pm-hush { --pm-c: var(--text-3); }.pm-live svg { width: 16px; height: 19px; color: var(--pm-c); flex: none; } .pm-live b { font-weight: var(--weight-medium); }
+.pm-live:not(.pm-stuck, .pm-hush) .pm-glass { animation: pm-breathe var(--dur-pulse) ease-in-out infinite; } @keyframes pm-breathe { 50% { opacity: .35; } }
 .pm-map .pm-live.pm-small { padding: 0; width: 32px; justify-content: center; } .pm-live.pm-small b { display: none; } .pm-live.pm-dim { opacity: .4; }
 .pm-win { width: 16px; height: 19px; flex: none; }
 
@@ -111,14 +113,14 @@
 .pm-story h2 { font: var(--weight-regular) 24px/29px var(--font-display); letter-spacing: var(--tracking-display); text-wrap: balance; overflow-wrap: anywhere; } .pm-story header p { color: var(--text-2); margin-top: 2px; padding-right: 12px; }
 .pm-quiet { color: var(--text-3); }
 .pm-sum { display: flex; align-items: center; justify-content: space-between; color: var(--text-3); font-size: var(--text-sm); min-height: 32px; margin-top: 2px; } .pm-map .pm-sum .pm-btn { margin: -4px 0 -8px; color: var(--text); }
-.pm-map .pm-nowline { display: flex; align-items: center; gap: 9px; min-height: 44px; width: calc(100% - 12px); margin-top: 8px; padding: 6px 12px; border-radius: var(--radius-md); text-align: left; background: color-mix(in srgb, var(--active) 13%, transparent); } .pm-nowline .pm-win { color: var(--active); } .pm-map .pm-nowline.pm-stuck { background: color-mix(in srgb, var(--needs) 13%, transparent); } .pm-nowline.pm-stuck .pm-win { color: var(--needs); }
+.pm-map .pm-nowline { display: flex; align-items: center; gap: 9px; min-height: 44px; width: calc(100% - 12px); margin-top: 8px; padding: 6px 12px; border-radius: var(--radius-md); text-align: left; background: color-mix(in srgb, var(--active) 13%, transparent); } .pm-nowline .pm-win { color: var(--active); } .pm-map .pm-nowline.pm-stuck { background: color-mix(in srgb, var(--needs) 13%, transparent); } .pm-nowline.pm-stuck .pm-win { color: var(--needs); } .pm-map .pm-nowline.pm-hush { background: var(--surface-sunken); } .pm-nowline.pm-hush .pm-win { color: var(--text-3); }
 .pm-map .pm-story ol { list-style: none; padding: 0 0 12px; overflow: hidden auto; overscroll-behavior: contain; flex: 1; min-height: 0; position: relative; }
 .pm-day h3 { font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-semibold); color: var(--text-2); padding: 14px 18px 4px; } .pm-map .pm-day h3 { padding: 14px 18px 4px; } .pm-day { position: sticky; top: 0; z-index: 2; background: linear-gradient(var(--surface) 82%, transparent); } .pm-day .pm-now { color: var(--text); }
 .pm-at { position: relative; } .pm-at::before, .pm-folded::before { content: ""; position: absolute; left: 28px; top: 0; bottom: 0; width: 1px; background: var(--border-strong); }
 .pm-map .pm-step { position: relative; display: flex; gap: 14px; width: 100%; padding: 9px 14px 9px 18px; text-align: left; transition: background var(--dur-fast); } .pm-step > svg { flex: none; width: 21px; height: 21px; color: var(--text-2); background: var(--surface); border-radius: 4px; box-shadow: 0 0 0 3px var(--surface); margin-top: 1px; } .pm-step > .pm-win { width: 19px; height: 22px; }
 .pm-body { flex: 1; min-width: 0; } .pm-step small { display: flex; gap: 5px; align-items: center; color: var(--text-3); font-size: var(--text-xs); line-height: var(--leading-xs); } .pm-step small svg { width: 14px; height: 14px; color: var(--done); stroke-width: 3; } .pm-step .pm-txt { color: var(--text); overflow-wrap: anywhere; } .pm-step em { display: block; font-style: normal; color: var(--text-3); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .pm-step img { flex: none; width: 74px; height: 56px; object-fit: cover; object-position: 50% 22%; border-radius: 4px; box-shadow: 0 0 0 2px var(--pm-photo-edge); }
-.pm-work .pm-step > .pm-win, .pm-work small { color: var(--active); } .pm-at.pm-stuck .pm-step > .pm-win, .pm-at.pm-stuck small { color: var(--needs); }
+.pm-work .pm-step > .pm-win, .pm-work small { color: var(--active); } .pm-at.pm-stuck .pm-step > .pm-win, .pm-at.pm-stuck small { color: var(--needs); } .pm-at.pm-hush .pm-step > .pm-win, .pm-at.pm-hush small { color: var(--text-3); }
 .pm-lit > .pm-step { background: var(--surface-hover); } .pm-lit > .pm-step > svg { background: var(--surface-hover); box-shadow: 0 0 0 3px var(--surface-hover); } .pm-lit::after { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 0 3px 3px 0; background: var(--text); }
 .pm-map :is(.pm-step, .pm-fold):focus-visible { outline-offset: -2px; }
 .pm-sel { background: var(--surface-selected); } .pm-sel > .pm-step { background: none; } .pm-sel > .pm-step > svg { background: var(--surface-selected); box-shadow: 0 0 0 3px var(--surface-selected); } .pm-sel > .pm-step img { display: none; }

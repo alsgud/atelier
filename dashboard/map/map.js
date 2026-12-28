@@ -33,7 +33,7 @@
 // Nothing moves by itself: places come from the answer, and only the owner's own hand, a pick, a search or leaving one
 // moves the camera. Leaving brings back exactly the view there was, unless they moved the map themselves meanwhile.
 import { V, $, $$, el, svg, ICON, KIND, calm, clamp, clip, count, need, say, target, toScreen, toMap, windowMark, photo, upper, role } from './base.js';
-import { build, merge, reseat, stateOf, isFresh, isLive, look, about, find } from './things.js';
+import { build, merge, reseat, stateOf, isFresh, isLive, look, about, find, hushed } from './things.js';
 import { Full, team, moved, spread, wipe, fade as fadeFull, day26 } from './full.js';
 import { Simple, Room, fade as fadeSimple } from './simple.js';
 import { Story } from './story.js';
@@ -48,9 +48,22 @@ export function mount(element, opts = {}) {
   Object.assign(V, {
     root, opts, off, m: null, P: null, views: {}, view: remembered(), images: new Map(), cam: { x: 0, y: 0, k: 1 }, w: 0, h: 0, dpr: 1, phone: false, near: 9, col: {}, lines: [], lineIn: 0, focus: null, trail: null, hover: null, sel: null, pick: null,
     query: '', hits: [], group: null, kept: null, held: null, tween: null, glide: null, fingers: new Map(), moving: false, zooming: false, touch: matchMedia('(pointer: coarse)').matches, opened: null, path: [], peek: null, pops: [], marks: new Map(), stands: {}, time: 0, offline: false, failed: false, misses: 0, ask: null, asked: false, frame, dt: 16, last: 0, settled: false, spreadKey: '',
-    area: null, album: null, notes: [], backing: false, wants: null, minute: 0, deaf: 0, closer: null,
+    area: null, album: null, notes: [], quiet: new Map(), backing: false, wants: null, minute: 0, deaf: 0, closer: null,
   });
   Room.reset(); Story.now = Story.at = null; page(root); element.append(root); colours(); size(); listen(off.signal); state(); refresh();
+}
+/* The tasks that have gone quiet, id → minutes without a word: the dashboard knows from the live status, the stored map
+   can't. Only states and words change: nothing is placed, moved or loaded again. */
+export function quiet(tasks) {
+  if (!V.root) return; const next = new Map(Object.entries(tasks || {})), key = (m) => String([...m].sort()); if (key(next) === key(V.quiet)) return;
+  V.quiet = next; if (!V.m || !V.P) return;
+  for (const P of Object.values(V.views)) for (const o of P.all) if (o.state) o.state = hushed(o.id, o.n.state);
+  // A group lit from the foot keeps to what its name says.
+  if (V.group?.key.startsWith('s:')) { V.hits = V.P.all.filter(SIGNS.find(([c]) => 's:' + c === V.group.key)[1]); if (!V.hits.length) clear(); }
+  team(); Story.renew(); light(); Area.paint(); status(); Full.spare();
+  if (V.opened) { const e = $('.pm-about', V.ui.sheet); if (e) e.textContent = `${about(V.opened)}.`; }
+  if (V.peek && !V.peek.o.main && V.peek.o.kind !== 'piece') { const e = $('.pm-cap small', V.peek.e); if (e) e.textContent = about(V.peek.o); }
+  need();
 }
 /* The owner's notes on pictures (notes.js), whole. They are shown only in an area; the map itself stays as it is. */
 export function notes(l) { if (!V.root) return; V.notes = l; if (V.m) Area.paint(); }
@@ -133,13 +146,15 @@ function state(as) {
   s.append(el('h2', '', title), el('p', '', line)); if (again) { const b = el('button', 'btn plate', 'Try again'); b.type = 'button'; b.onclick = () => { reached(); V.empty = null; V.pressed = true; state('wait'); refresh(); }; s.append(b); }
   if (V.pressed && again) { V.pressed = false; if (!document.activeElement || document.activeElement === document.body) $('button', s).focus({ preventScroll: true }); } // pressing it took the button away: the keyboard gets the new one
 }
-/* Who is stuck, at work, just finished: each one lights its things. When the map may be old, it says that instead. */
+/* The signs in the bar at the foot: [mark, which things, its words, what the lit group is called]. */
+const SIGNS = [['s', (o) => o.state === 'stuck', 'stuck', 'Stuck'], ['w', (o) => ['working', 'review'].includes(o.state), 'working', 'Working now'], ['q', (o) => o.state === 'quiet', 'gone quiet', 'Gone quiet'], ['d', (o) => isFresh(o), 'finished today', 'Finished in the last day']];
+/* Who is stuck, at work, gone quiet, just finished: each one lights its things. When the map may be old, it says that instead. */
 function status() {
   Area.note(); const s = V.ui.status, { P } = V; if (!P || !V.m) { s.hidden = true; return; } s.hidden = false; const held = s.contains(document.activeElement) && document.activeElement.dataset.key; s.textContent = '';
   const b = (cls, icon, text, name, f, key) => { const x = el('button', 'btn', el('span', `sign ${cls}`, icon), text); x.type = 'button'; if (name) x.setAttribute('aria-label', name); if (key) { x.dataset.key = key; x.setAttribute('aria-pressed', V.group?.key === key); } x.onclick = f; s.append(x); return x; };
   const old = V.offline ? ['Offline', `You are offline. This is the map as it was at ${new Date(V.m.at || V.m.now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. It catches up by itself when the connection is back.`] : V.m.problem ? [V.phone ? 'Old' : 'Not up to date', V.m.problem] : null; if (!old) V.ui.why.hidden = true; else { V.ui.why.textContent = old[1]; const x = b('o', svg(ICON.off), old[0], null, () => { V.ui.why.hidden = !V.ui.why.hidden; x.setAttribute('aria-expanded', !V.ui.why.hidden); }); x.setAttribute('aria-expanded', !V.ui.why.hidden); }
-  if (!V.offline) for (const [c, f, text, long] of [['s', (o) => o.state === 'stuck', 'stuck', 'Stuck'], ['w', (o) => ['working', 'review'].includes(o.state), 'working', 'Working now'], ['d', isFresh, 'finished today', 'Finished in the last day']]) {
-    const l = P.all.filter(f); if (!l.length || (old && V.phone && c === 'd')) continue; const word = V.phone ? (V.w < 375 ? '' : text.split(' ')[0]) : text; b(c, c === 'd' ? svg(ICON.tick) : windowMark(), el('span', '', `${l.length}`, word && el('span', 'word', ` ${word}`)), `${l.length} ${text}`, () => gather(long, l, 's:' + c), 's:' + c);
+  if (!V.offline) for (const [c, f, text, long] of SIGNS) {
+    const l = P.all.filter(f); if (!l.length || (old && V.phone && c === 'd')) continue; const word = V.phone ? (V.w < 375 ? '' : text.split(' ')[c === 'q' ? 1 : 0]) : text; b(c, c === 'd' ? svg(ICON.tick) : windowMark(), el('span', '', `${l.length}`, word && el('span', 'word', ` ${word}`)), `${l.length} ${text}`, () => gather(long, l, 's:' + c), 's:' + c);
   }
   if (!s.children.length) s.append(el('span', 'btn quiet', V.phone ? 'Nobody at work' : 'Nobody is working right now')); if (held) $(`[data-key="${held}"]`, s)?.focus({ preventScroll: true }); fitLow();
 }

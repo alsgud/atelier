@@ -50,7 +50,9 @@ export const windowMark = () => svg('<path class="pm-glass" d="M1.5 17.5V8a6.5 6
 export const KIND = { part: ['Subject', 'Subjects'], idea: ['Idea', 'Ideas'], rule: ['Decision', 'Decisions'], said: ['Your words', 'Your words'], pic: ['Picture', 'Pictures'], task: ['Work', 'Work'], doc: ['Paper', 'Papers'], piece: ['Piece', 'Pieces'] };
 export const count = (k, n) => `${n} ${k === 'task' ? (n > 1 ? 'tasks' : 'task') : k === 'said' ? 'of your words' : KIND[k][n > 1 ? 1 : 0].toLowerCase()}`;
 export const role = (o) => ({ ml: 'ML' }[o.n.role] || upper(o.n.role) || 'Agent');
-export const LIVE = ['working', 'review', 'stuck'];
+// The states of work that somebody holds right now. 'quiet' is one the stored map never says (things.js, hushed): its
+// agent has said nothing for a while, so it is neither lit (nobody is known to be there) nor red.
+export const LIVE = ['working', 'review', 'stuck', 'quiet'];
 export const day = (t, now) => {
   const gone = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY);
   return gone <= 0 ? 'today' : gone === 1 ? 'yesterday' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });

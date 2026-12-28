@@ -5,7 +5,7 @@
 // Only times that are written down are used. A decision that carries a day but no hour says so, and a thing without a
 // known time is left out and counted. The steps you need to follow the story show; the smaller ones between them are
 // folded, and the fold says what it holds. A port of atelier/design/montage/story.js.
-import { V, $, $$, el, svg, ICON, KIND, HOUR, calm, clip, day, say, upper, windowMark, photo, role } from './base.js';
+import { V, $, $$, el, svg, ICON, KIND, LIVE, HOUR, calm, clip, day, say, upper, windowMark, photo, role } from './base.js';
 import { stateOf, isFresh, look, about, reason, replaced, what } from './things.js';
 import { enlarge, open } from './sheet.js';
 import { keep, leave, light, replay } from './map.js';
@@ -43,7 +43,7 @@ export const Story = {
     else if (n.life) {
       let last = ''; const had = new Set();
       for (const [t, k] of n.life) if (['working', 'stuck', 'done', 'review'].includes(k) && k !== last && !(k === 'working' && (last === 'review' || had.has(k))) && !(k === 'review' && had.has(k))) { last = k; had.add(k); add({ o, self: 1, k, t, what: { working: 'Work started', stuck: 'It got stuck', done: 'Finished', review: 'Being checked' }[k] }); }
-      if (['working', 'review', 'stuck'].includes(stateOf(o))) add({ o, self: 1, ...what(o), t: V.P.now });
+      if (LIVE.includes(stateOf(o))) add({ o, self: 1, ...what(o), t: V.P.now });
     } else list.push(...steps(o, { self: 1, main: 1 }));
     if (list.length > 16) for (const s of list.filter((s) => !s.self).sort((a, b) => b.o.w8 - a.o.w8).slice(12)) s.main = false;
     const known = this.sort(list), gone = new Set(list.filter((s) => !known.includes(s)).map((s) => s.o));
@@ -77,8 +77,10 @@ export const Story = {
     const h = el('h2', '', st.title), first = st.steps[0]; h.tabIndex = -1; hd.append(h, el('p', '', st.line));
     const live = st.steps.filter((s) => s.live && !s.self);
     if (live.length) {
-      const words = [['stuck', 'stuck'], ['work', 'being worked on']].map(([hot, t]) => [live.filter((s) => s.hot === hot).length, t]).filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ');
-      const b = el('button', `nowline${live.every((s) => s.hot === 'stuck') ? ' stuck' : ''}`, windowMark(), el('span', '', live.length > 1 ? words : live[0].o.n.name)); b.type = 'button'; b.onclick = () => this.go(live[0].o); hd.append(b);
+      const words = [['stuck', 'stuck'], ['work', 'being worked on'], ['hush', 'gone quiet']].map(([hot, t]) => [live.filter((s) => s.hot === hot).length, t]).filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ');
+      // Lilac only while somebody is at work: with nobody, red for stuck, and neither for gone quiet.
+      const tone = live.some((s) => s.hot === 'work') ? '' : live.some((s) => s.hot === 'stuck') ? ' stuck' : ' hush', one = live[0].hot === 'hush' ? `Gone quiet: ${live[0].o.n.name}` : live[0].o.n.name;
+      const b = el('button', `nowline${tone}`, windowMark(), el('span', '', live.length > 1 ? words : one));b.type = 'button'; b.onclick = () => this.go(live[0].o); hd.append(b);
     }
     const end = st.steps.at(-1), from = first && (first.live ? 'today' : day(first.t, V.P.now)), to = end && (end.live ? 'today' : day(end.t, V.P.now)), foot = el('div', 'sum', el('span', '', `${st.steps.length} ${st.steps.length === 1 ? 'step' : 'steps'}${first ? `, ${from}${from === to ? '' : ` to ${to}`}` : ''}`));
     if (more) { const b = el('button', 'btn', st.all ? 'Main ones only' : `Show all ${st.steps.length}`); b.type = 'button'; b.onclick = () => { st.all = !st.all; st.open.clear(); const o = V.sel; this.draw(); if (o) this.go(o); light(); }; foot.append(b); } hd.append(foot);

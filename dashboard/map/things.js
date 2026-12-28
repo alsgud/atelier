@@ -35,9 +35,13 @@ function parts(m, view) {
 const seat = (o, p, view) => { [o.x, o.y, o.w, o.h, o.tilt] = p; if (view === 'full') o.s = p[5] || 1; else [o.f, o.t] = [p[5], p[6]]; o.ink = o.wrap = o.fold = o.still = null; };
 const cut = (n) => (n.words.length > 104 ? n.words.slice(0, 101).replace(/\s+\S*$/, '') + '…' : n.words);
 
+/* A task's state as it is shown. Overview says "Gone quiet" from the live status, which the stored map can't know, so
+   the dashboard hands the map those tasks (V.quiet: id → minutes without a word; map.js, quiet). */
+export const hushed = (id, state) => (V.quiet?.has(id) && (state === 'working' || state === 'review') ? 'quiet' : state);
+
 function dress(o, n, m) { // everything that may change while the thing stands
   if (o.n && (o.n.name !== n.name || o.n.key !== n.key || o.n.words !== n.words)) o.wrap = o.still = null;
-  const had = o.n; o.n = n; o.key = n.key || n.name; o.state = n.life || n.state ? n.state : null;
+  const had = o.n; o.n = n; o.key = n.key || n.name; o.state = n.life || n.state ? hushed(o.id, n.state) : null;
   if (o.main && !n.rows) n.rows = two(n.name);
   o.short = n.kind === 'said' ? cut(n) : n.name;
   o.heard = n.kind === 'rule' && n.said && !!m.simple?.heard?.[n.id];
@@ -118,7 +122,7 @@ export function what(o) {
     case 'doc': return { t: n.t, what: 'Paper written' };
     case 'piece': return { t: 0, what: n.line || 'Part of this' };
     case 'part': return { t: 0, what: n.line || '' };
-    default: return LIVE.includes(s) ? { t: n.t || V.P.now, live: 1, hot: s === 'stuck' ? 'stuck' : 'work', what: `${who}: ${s === 'stuck' ? 'stuck' : s === 'review' ? 'being checked' : 'working on it'}` }
+    default: return LIVE.includes(s) ? { t: n.t || V.P.now, live: 1, hot: s === 'stuck' ? 'stuck' : s === 'quiet' ? 'hush' : 'work', what: `${who}: ${s === 'stuck' ? 'stuck' : s === 'quiet' ? 'gone quiet' : s === 'review' ? 'being checked' : 'working on it'}` }
       : { t: n.t, what: `${who}: ${{ done: 'finished', paused: 'paused', next: 'next in line' }[s] || 'not started'}`, done: s === 'done' };
   }
 }

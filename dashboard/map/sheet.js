@@ -32,7 +32,7 @@ export function open(o, back) {
   const h = el('h2', '', o.kind === 'said' ? 'Your words' : n.name), sub = V.P.by[o.sub]; h.tabIndex = -1;
   side.append(el('div', 'acts', V.path.length ? button('btn', () => open(V.path.pop(), 1), svg(ICON.back), 'Back') : button('btn', () => { close(); show(o); }, svg(ICON.whole), 'Show on the map'), button('btn', close, svg(ICON.x), 'Close')));
   side.append(el('p', 'kind', o.main ? 'Subject' : `${o.kind === 'said' ? 'About' : `${KIND[o.kind][0]} in`} ${sub.n.name}`), h); if (o.kind === 'said' && pics.length) side.append(el('p', 'hand quote', `“${n.words}”`)); // without a picture they fill the stage
-  if (!o.main && o.kind !== 'piece') side.append(el('p', 'txt', `${about(o)}.`));
+  if (!o.main && o.kind !== 'piece') side.append(el('p', 'txt about', `${about(o)}.`));
   const inside = o.near.filter(([b]) => b.kind === 'piece' && b.sub === o.id).map(([b]) => b.n.name), texts = o.main ? [n.line, n.pieces?.length || inside.length ? `Inside: ${(n.pieces?.length ? n.pieces : inside).join(', ')}` : ''] : o.kind === 'rule' ? [n.plain || '', pics.length && n.said ? `“${n.words}”` : ''] : [o.kind !== 'said' && n.words && n.words !== n.name ? n.words : n.line || ''];
   for (const t of texts) if (t && !(t === lead && !pics.length)) side.append(el('p', 'txt', t));
   const r = replaced(o); if (r) side.append(el('p', 'txt', `Later ${r[1]} by: ${r[0].n.name}`));

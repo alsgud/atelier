@@ -159,12 +159,12 @@ export function team() {
   const now = V.view === 'full' ? V.P.all.filter(isLive).sort((a, b) => (stateOf(b) === 'stuck') - (stateOf(a) === 'stuck')) : [];
   for (const [o, m] of V.marks) if (!now.includes(o)) { m.remove(); V.marks.delete(o); V.stands.of?.delete(o); }
   for (const o of now) {
-    const stuck = stateOf(o) === 'stuck', who = stuck ? 'Stuck' : role(o); let m = V.marks.get(o);
+    const s = stateOf(o), stuck = s === 'stuck', who = stuck ? 'Stuck' : s === 'quiet' ? 'Gone quiet' : role(o); let m = V.marks.get(o);
     if (!m) {
       m = el('button', 'live', windowMark(), el('b')); m.type = 'button'; V.ui.crew.append(m); V.marks.set(o, m);
       m.onclick = (e) => { e.stopPropagation(); tapped(o); }; m.onpointerenter = (e) => e.pointerType === 'mouse' && point(o); m.onpointerleave = (e) => e.pointerType === 'mouse' && point(null);
     }
-    m.classList.toggle('pm-stuck', stuck); $('b', m).textContent = who; m.setAttribute('aria-label', `${who}: ${o.n.name}`);
+    m.classList.toggle('pm-stuck', stuck); m.classList.toggle('pm-hush', s === 'quiet'); $('b', m).textContent = who; m.setAttribute('aria-label', `${who}: ${o.n.name}`);
   }
   moved();
 }

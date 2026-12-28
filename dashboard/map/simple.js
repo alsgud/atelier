@@ -3,7 +3,7 @@
 // in for text. What isn't drawn is counted under its subject ("34 more").
 // Shape says what a thing is, so nobody has to learn a legend: a sticky note is an idea, a sign with two points is a
 // decision, a speech bubble is what the owner said, a luggage tag is work, a sheet with a folded corner is a paper.
-import { V, hash, rnd, clamp, toScreen, picture, step, target, role } from './base.js';
+import { V, LIVE, hash, rnd, clamp, toScreen, picture, step, target, role } from './base.js';
 import { stateOf, isFresh } from './things.js';
 import { Story } from './story.js';
 import { fit, pad, light } from './map.js';
@@ -104,19 +104,21 @@ export const Simple = {
     } else if (o.kind === 'idea') { const open = o.n.open; shade(0.7); body(open ? C.paper : C.old, C.edge); g.save(); g.scale(f, f); g.fillStyle = open ? C.fold : C.foldOld; g.fill(o.fold); g.restore(); this.write(g, o, s, o.key, C.hand, open ? C.paperInk : C.oldInk, W - 0.8, H - 0.5); if (isFresh(o)) this.tick(g, C, hw - 3, -hh + 1, 0.62); }
     else if (o.kind === 'rule') { body(C.sign, C.signEdge, o.t ? 1.3 : 1.7); this.write(g, o, s, o.key, C.hand, C.chalk, W - 1.6, H - 0.5, 0, -0.04, 1); }
     else if (o.kind === 'said') { body(C.bubble, null); this.write(g, o, s, `“${o.key}”`, C.hand, C.bubbleInk, W - 0.9, H - 0.7, 0, -0.17); }
-    else if (o.kind === 'task') { shade(0.6); body(C.tag, hot || C.line, hot ? 2.2 : 1.3); if (hot) this.window(g, (-W / 2 + 1.25) * f, 0, f * 1.25, hot); else { g.fillStyle = C.board; g.strokeStyle = C.line; g.lineWidth = 1.2; g.beginPath(); g.arc((-W / 2 + 0.95) * f, 0, 0.3 * f, 0, 6.2832); g.fill(); g.stroke(); } this.write(g, o, s, o.key, C.sans, C.chalk, W - 2.5, H - 0.4, 0.8, 0); if (isFresh(o)) this.tick(g, C, hw - 3, -hh + 1, 0.62); }
+    else if (o.kind === 'task') { shade(0.6); body(C.tag, hot || C.line, hot ? 2.2 : 1.3); if (hot) this.window(g, (-W / 2 + 1.25) * f, 0, f * 1.25, hot); else if (st === 'quiet') this.window(g, (-W / 2 + 1.25) * f, 0, f * 1.25, C.chalk2, true); else{ g.fillStyle = C.board; g.strokeStyle = C.line; g.lineWidth = 1.2; g.beginPath(); g.arc((-W / 2 + 0.95) * f, 0, 0.3 * f, 0, 6.2832); g.fill(); g.stroke(); } this.write(g, o, s, o.key, C.sans, C.chalk, W - 2.5, H - 0.4, 0.8, 0); if (isFresh(o)) this.tick(g, C, hw - 3, -hh + 1, 0.62); }
     else if (o.kind === 'doc') { shade(0.6); body(C.sheet, C.line); g.save(); g.scale(f, f); g.strokeStyle = C.line; g.lineWidth = 1.3 / f; g.stroke(o.fold); g.restore(); this.write(g, o, s, o.key, C.sans, C.sheetInk, W - 1, H - 1.3, 0, 0.35); }
     if (o === V.sel) { g.globalAlpha = o.v; g.strokeStyle = C.chalk; g.lineWidth = 2; g.beginPath(); g.roundRect(-hw - 8, -hh - 8, hw * 2 + 16, hh * 2 + (o.kind === 'said' ? 22 : 16), 10); g.stroke(); }
     g.restore();
   },
-  window(g, x, y, h, c) { const w = h * 0.8; g.save(); g.translate(x, y); const p = new Path2D(); p.moveTo(-w / 2, h / 2); p.lineTo(-w / 2, 0); p.arc(0, -h / 2 + w / 2, w / 2, Math.PI, 0); p.lineTo(w / 2, h / 2); p.closePath(); g.fillStyle = c; g.globalAlpha *= 0.6; g.fill(p); g.globalAlpha /= 0.6; g.strokeStyle = c; g.lineWidth = Math.max(1.1, h * 0.085); g.stroke(p); g.beginPath(); g.moveTo(0, -h / 2); g.lineTo(0, h / 2); g.moveTo(-w / 2, h * 0.08); g.lineTo(w / 2, h * 0.08); g.stroke(); g.restore(); },
+  window(g, x, y, h, c, dark) { // dark: nobody is known to be behind it (gone quiet), so only its frame is drawn
+const w = h * 0.8; g.save(); g.translate(x, y); const p = new Path2D(); p.moveTo(-w / 2, h / 2); p.lineTo(-w / 2, 0); p.arc(0, -h / 2 + w / 2, w / 2, Math.PI, 0); p.lineTo(w / 2, h / 2); p.closePath(); g.fillStyle = c; if (!dark) { g.globalAlpha *= 0.6; g.fill(p); g.globalAlpha /= 0.6; } g.strokeStyle = c; g.lineWidth = Math.max(1.1, h * 0.085); g.stroke(p); g.beginPath(); g.moveTo(0, -h / 2); g.lineTo(0, h / 2); g.moveTo(-w / 2, h * 0.08); g.lineTo(w / 2, h * 0.08); g.stroke(); g.restore(); },
   tick(g, C, x, y, s = 1) { g.save(); g.translate(x, y); g.scale(s, s); g.strokeStyle = C.done; g.lineWidth = 4; g.beginPath(); g.moveTo(-9, 1); g.quadraticCurveTo(-5, 4, -3, 8); g.quadraticCurveTo(3, -4, 11, -9); g.stroke(); g.restore(); },
 
   /* The quiet line under a subject: who is at work, what finished in the last day, and how much is held back. In words
      where there is room, in signs where there isn't. */
   note(s, small) {
-    const live = s.mine.filter((o) => ['working', 'review'].includes(o.state)), stuck = s.mine.filter((o) => o.state === 'stuck'), done = s.mine.filter((o) => o.state && isFresh(o)).length, more = s.mine.filter((o) => !o.out).length, out = [];
+    const live = s.mine.filter((o) => ['working', 'review'].includes(o.state)), stuck = s.mine.filter((o) => o.state === 'stuck'), hush = s.mine.filter((o) => o.state === 'quiet').length, done = s.mine.filter((o) => o.state && isFresh(o)).length, more = s.mine.filter((o) => !o.out).length, out = [];
     if (stuck.length) out.push(['stuck', small ? '' : stuck.length > 1 ? `${stuck.length} stuck` : 'Stuck']); if (live.length) out.push(['work', small ? (live.length > 1 ? `${live.length}` : '') : live.length > 1 ? `${live.length} working` : role(live[0])]);
+    if (hush) out.push(['hush', small ? (hush > 1 ? `${hush}` : '') : hush > 1 ? `${hush} gone quiet` : 'Gone quiet']);
     if (done) out.push(['done', `${done}${small ? '' : ' today'}`]); if (more) out.push(['more', `${more} more`]); return out;
   },
   wide(g, notes, sub) { g.font = `500 ${sub}px ${V.col.sans}`; return notes.reduce((q, [kind, text]) => q + (text ? g.measureText(text).width : 0) + (kind === 'more' ? 0 : 15) + 9, -9); },
@@ -130,7 +132,7 @@ export const Simple = {
     const lh = px * 1.08, sub = V.phone ? 12 : 13, note = this.fits(g, s, k * s.w + 2), h = rows.length * lh + sub + 5, W = this.wide(g, note, sub), fade = (0.35 + 0.65 * s.a) * s.g; let y0 = y - h / 2 + lh / 2;
     g.globalAlpha = fade; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `500 ${px}px ${C.serif}`; g.fillStyle = C.chalk; const w = Math.max(...rows.map((r) => g.measureText(r).width)); for (const r of rows) { g.fillText(r, x, y0); y0 += lh; }
     g.font = `500 ${sub}px ${C.sans}`; let x0 = x - W / 2; const yy = y0 - lh / 2 + sub / 2 + 5; g.textAlign = 'left';
-    for (const [kind, text] of note) { if (kind === 'more') g.fillStyle = C.chalk2; else if (kind === 'done') { this.tick(g, C, x0 + 5, yy, 0.5); g.fillStyle = C.chalk2; } else { const c = kind === 'stuck' ? C.needs : C.active; this.window(g, x0 + 5, yy, 13, c); g.fillStyle = c; } const lead = kind === 'more' ? 0 : 15; if (text) g.fillText(text, x0 + lead, yy + 0.5); x0 += (text ? g.measureText(text).width : 0) + lead + 9; }
+    for (const [kind, text] of note) { if (kind === 'more') g.fillStyle = C.chalk2; else if (kind === 'done') { this.tick(g, C, x0 + 5, yy, 0.5); g.fillStyle = C.chalk2; } else { const c = kind === 'stuck' ? C.needs : kind === 'hush' ? C.chalk2 : C.active; this.window(g, x0 + 5, yy, 13, c, kind === 'hush'); g.fillStyle = c; } const lead = kind === 'more' ? 0 : 15; if (text) g.fillText(text, x0 + lead, yy + 0.5); x0 += (text ? g.measureText(text).width : 0) + lead + 9; }
     /* What stands beside a name keeps clear of it. Measured anew only when the size changes: a thing that finishes changes
        the line under the name, and that must not nudge what stands there. */
     if (s.halfK !== k || !s.half) { s.half = [Math.max((w * plain) / px, W) / 2, (rows.length * plain * 1.08 + sub + 5) / 2]; s.halfK = k; }
@@ -178,7 +180,7 @@ export const Room = {
       this.half = Simple.nameHalf(g, s, k); this.name = [s.x * k, s.y * k, ...this.half];
       /* The part of the screen the subject was brought to, less the bars and the story. */
       const f = fit([s], 9), [t, r, e, l] = pad(), mx = (x) => ((x - V.w / 2) / f.k + f.x) * k, my = (y) => ((y - V.h / 2) / f.k + f.y) * k; this.area = [mx(l + 6), my(t + 6), mx(V.w - r - 6), my(V.h - e - 6)];
-      const out = [], live = (o) => (['working', 'review', 'stuck'].includes(o.state) ? 1 : 0); this.seats = new Map();
+      const out = [], live = (o) => (LIVE.includes(o.state) ? 1 : 0); this.seats = new Map();
       for (const o of s.mine) if (!o.t && Simple.shows(o, k)) { const b = this.at(o, 0); this.seats.set(o, [b, 0, 0]); out.push(b); }
       for (const o of s.mine.filter((o) => o.t === 1 && Simple.shows(o, k)).sort((a, b) => live(b) - live(a) || b.w8 - a.w8 || (a.id < b.id ? -1 : 1))) this.sit(o, this.rest(o, k), out);
     } else this.seats = seats; // only what is asked for changed: what came out stays exactly where it is
