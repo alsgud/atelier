@@ -1087,7 +1087,8 @@ const Inbox = (() => {
       }
       case 'owner-criterion': {
         const pr = q.proof;
-        const files = (pr?.files || []).map(f => ({ ...f, url: viewUrl(pr.viewPort, f.url) })).filter(f => f.url);
+        // A file swapped under the same name gets a new address, so the picture on screen is the one judged.
+        const files = (pr?.files || []).map(f => ({ ...f, url: viewUrl(pr.viewPort, f.url) && `${viewUrl(pr.viewPort, f.url)}${f.stamp ? `?v=${f.stamp}` : ''}` })).filter(f => f.url);
         const pics = files.filter(f => !f.audio), heard = files.filter(f => f.audio);
         return { ...base, glyph: 'proof', kind: 'Your judgement', short: 'your judgement',
           // the proof's first plain sentence leads; the agent's own notes (commands, ports, paths) wait under Details (F-18)
@@ -1131,7 +1132,7 @@ const Inbox = (() => {
           body: () => `<p class="lede">The lead drafted ${A}’s charter from your brief. Until you approve it, the team has no charter in your words to work from. Approve it as written, or edit it first.</p>
             ${q.text ? `<div class="doc">${md(q.text.replace(/^# .*\n/, ''))}</div>` : ''}`,
           dock: { note: 'Approve in your own words', required: 'Say in a few words what you approve. It goes to the lead.', primary: 'Approve as written', ghost: 'Edit first', ghostHref: `${P}/docs/charter`,
-            send: (w, note) => [{ action: 'charter-save', project: a, text: q.draft }, { action: 'charter-approve', project: a, quote: note }],
+            send: (w, note) => [{ action: 'charter-save', project: a, text: q.draft, base: q.base }, { action: 'charter-approve', project: a, quote: note }],
             done: 'Approved. The lead plans the next step.', toast: 'Approved the charter as written.', log: `Approved the charter for ${a}` } };
         return { ...base, glyph: 'log', kind: 'Charter to approve', short: 'charter', title: `${a}’s charter is ready for you to approve`,
           body: () => `<p class="lede">The lead drafted it from your brief. Read it here; approve it in your own words, or open it to change anything that isn’t in your words.</p>

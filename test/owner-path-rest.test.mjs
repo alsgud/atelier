@@ -540,7 +540,8 @@ test('what the owner saves is written beside the file and swapped in, never half
   const tokenWas = fs.readFileSync(path.join(HOME, 'dashboard-token'));
   try {
     assert.equal((await act({ action: 'pace', sevenDay: 65 })).status, 200);
-    assert.equal((await act({ action: 'charter-save', project: ALIAS, text: '# Charter\r\nSaved.\r\n' })).status, 200);
+    const base = owner.versions.charter(fs.readFileSync(path.join(repo, 'atelier', 'CHARTER.md'), 'utf8'));
+    assert.equal((await act({ action: 'charter-save', project: ALIAS, text: '# Charter\r\nSaved.\r\n', base })).status, 200);
     owner.asOwner(() => owner.setHoldout(ALIAS, path.join(root, 'drafts'), 'node --test again'));
     assert.equal((await act({ action: 'lead-stop', project: ALIAS })).status, 200);
     fs.rmSync(path.join(HOME, 'dashboard-token'));
