@@ -107,6 +107,18 @@ test('two at work who both finish leave the message in the first place, and the 
   M.update(withAreas(structuredClone(m))); await frames(); assert.deepEqual(seen(), room().work);
 });
 
+test('a paused task is never called next: a queued one is named first, else it is said to be paused', async () => {
+  const m = project(2), like = m.nodes.find((n) => n.kind === 'task' && n.sub === SUB); m.nodes = m.nodes.filter((n) => n.kind !== 'task' || n.sub !== SUB); m.links = m.links.filter((l) => m.nodes.some((n) => n.id === l.a) && m.nodes.some((n) => n.id === l.b));
+  const task = (id, words, state, age) => ({ ...like, id, name: words, words, plain: undefined, state, t: Date.now() - age, life: [[Date.now() - age, state]] });
+  const says = async (...tasks) => { const n = structuredClone(m); n.nodes.push(...tasks); for (const f of [n.places.pc, n.places.phone, n.simple.places.pc.at, n.simple.places.phone.at]) for (const t of tasks) f[t.id] = Object.values(f)[0]; M.update(withAreas(n)); await frames(); return $$('p', room().idle)[2].textContent; };
+  await open(withAreas(m)); await enter();
+  // The paused one is the newer, so it stands first among the open tasks.
+  assert.equal(await says(task('pa1', 'A softer cardigan', 'paused', 1), task('qu1', 'A warmer lamp', 'next', 9e5)), 'Next: A warmer lamp');
+  assert.equal(await says(task('pa1', 'A softer cardigan', 'paused', 1), task('qu1', 'A warmer lamp', 'next', 9e5), task('qu2', 'A wider window', 'next', 18e5)), 'Next: A warmer lamp, and 1 more');
+  assert.equal(await says(task('pa1', 'A softer cardigan', 'paused', 1)), 'Paused: A softer cardigan');
+  assert.equal(await says(task('pa1', 'A softer cardigan', 'paused', 1), task('pa2', 'A quieter door', 'paused', 9e5)), 'Paused: A softer cardigan, and 1 more');
+});
+
 test('a decision, the work and what waits are told in whole sentences, not by a name of four words', async () => {
   const four = (t) => t.split(' ').slice(0, 4).join(' '), rule = 'A red number that needs you has no circle around it: the digits themselves glow until you have dealt with it', long = `${rule}, and ${'so on and '.repeat(20)}on`, title = 'A calmer front page with one swap in the basket';
   const m = project(2), like = m.nodes.find((n) => n.kind === 'rule' && n.sub === SUB), work = m.nodes.find((n) => n.kind === 'task' && n.sub === SUB); m.nodes = m.nodes.filter((n) => n.main || n.sub !== SUB || n === work);

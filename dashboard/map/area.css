@@ -58,6 +58,9 @@
 .pm-room .pm-ar-task .pm-frame .pm-win { display: none; } .pm-room .pm-ar-task .pm-ar-dark .pm-win { display: block; top: 50%; left: 50%; width: 42px; height: 50px; transform: translate(-50%, -50%); }
 .pm-ar-task .pm-ar-dark { background: radial-gradient(70% 90% at 50% 100%, var(--surface-selected), var(--surface-sunken)); } .pm-ar-task.pm-ar-lit .pm-ar-dark { background: radial-gradient(70% 90% at 50% 100%, var(--active-track), var(--active-soft)); }
 .pm-ar-idle { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-5); border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--text-2); overflow: hidden; } .pm-ar-idle .pm-win { width: 24px; height: 28px; color: var(--text-3); flex: none; } .pm-ar-idle p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; } .pm-ar-idle p:empty { display: none; }
+/* The box has a fixed height (the tile's), so a paragraph is never squeezed to fit it: that cut lines in half. With two
+   places the box is short and, on a phone, half as wide: two lines each and no window, then "…". */
+.pm-ar-idle p { flex: none; } [data-places="2"] .pm-ar-idle { padding: var(--space-3); } [data-places="2"] .pm-ar-idle .pm-win { display: none; } [data-places="2"] .pm-ar-idle p { -webkit-line-clamp: 2; }
 
 /* ── What the owner decided: their own words handwritten, as on the map ── */
 .pm-area .pm-ar-word { display: block; width: 100%; min-height: 44px; padding: var(--space-2) 0; text-align: left; } .pm-ar-word span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; height: 66px; overflow-wrap: anywhere; } .pm-ar-word .pm-hand { line-height: 22px; } .pm-ar-print { font-size: 15px; line-height: 22px; } .pm-ar-word small { display: block; color: var(--text-3); font-size: var(--text-sm); line-height: var(--leading-sm); }

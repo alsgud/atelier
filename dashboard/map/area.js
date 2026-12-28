@@ -45,6 +45,12 @@ export function seats(was, now, most = FRAMES) {
 export function ago(t, now = Date.now()) {
   if (!t) return ''; const m = Math.max(0, now - t) / 6e4; if (m < 2) return 'just now'; if (m < 60) return `${Math.floor(m)} min ago`; if (m < 720) return `${Math.floor(m / 60)} h ago`; return day(t, now);
 }
+/* The open tasks nobody is at: queued or paused. A paused one won't start by itself, so it is never called next; only when
+   nothing is queued is it named, and as paused. */
+function upNext(open) {
+  const queued = open.filter((n) => n.state !== 'paused'), l = queued.length ? queued : open;
+  return l.length ? `${queued.length ? 'Next' : 'Paused'}: ${clip(whole(l[0]), 160)}${l.length > 1 ? `, and ${l.length - 1} more` : ''}` : '';
+}
 const framed = () => { try { return JSON.parse(localStorage.getItem(FRAMED)) || {}; } catch { return {}; } };
 function remember(id, l) { const all = framed(), p = (all[V.m.name] ||= {}); if (String(p[id]) === String(l)) return; p[id] = l; try { localStorage.setItem(FRAMED, JSON.stringify(all)); } catch { /* full or private: the frames hold until the tab is left */ } }
 
@@ -150,7 +156,7 @@ export const Area = {
       const n = r.workers[i] && f.work.find((x) => x.id === r.workers[i]), o = n && V.P.by[n.id], p = o && look(o).find((x) => x.n.sub === r.id); s.hidden = !n && !f.work.length && i === 0; s.classList.toggle('pm-ar-free', !n); s.disabled = !n; s.task = n?.id || null; if (!n) return;
       const stuck = n.state === 'stuck', from = (n.life || []).find(([, k]) => k === 'working')?.[0]; s.classList.toggle('pm-ar-lit', !stuck); picture(s.frame, p ? by.get(p.id) || p.n : null, { first }); s.frame.classList.toggle('pm-ar-dark', !p); put(s.b, clip(whole(n), 160)); put(s.small, `${role({ n })}. ${stuck ? 'Stuck' : n.state === 'review' ? 'Being checked' : from ? `Started ${ago(from)}` : 'Working on it'}`); s.setAttribute('aria-label', `${whole(n)}. ${s.small.textContent}`);
     });
-    const [a, b, c] = $$('p', r.idle); put(a, 'Nobody is here right now.'); put(b, f.done ? `Last finished ${ago(f.done.t)}: ${clip(whole(f.done), 160)}` : ''); put(c, f.next[0] ? `Next: ${clip(whole(f.next[0]), 160)}${f.next.length > 1 ? `, and ${f.next.length - 1} more` : ''}` : '');
+    const [a, b, c] = $$('p', r.idle); put(a, 'Nobody is here right now.'); put(b, f.done ? `Last finished ${ago(f.done.t)}: ${clip(whole(f.done), 160)}` : ''); put(c, upNext(f.next));
     r.words = seats(r.words, f.said.slice(0, r.said.length).map((n) => n.id), r.said.length);
     r.said.forEach((e, i) => { const n = f.said.find((x) => x.id === r.words[i]), [q, t] = e.children; e.word = n?.id; e.classList.toggle('pm-ar-free', !n); if (!n) return; const own = n.said || n.kind === 'said'; q.className = own ? 'pm-hand' : 'pm-ar-print'; put(q, own ? `“${clip(n.words, 220)}”` : clip(whole(n), 220)); put(t, upper(n.t ? day(n.t, Date.now()) : 'day not known')); });
     r.seat = seats(r.seat, f.pics); remember(r.id, r.seat); const last = r.seat.findLastIndex(Boolean); r.around.hidden = last < 0 && !f.older.length; r.frames.forEach((s, i) => { const p = by.get(r.seat[i]) || null; s.hidden = i > last; s.classList.toggle('pm-ar-free', !p); set(s, p, p ? ago(p.t) : ''); });
