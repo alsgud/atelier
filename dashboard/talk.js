@@ -10,9 +10,6 @@
 //   - a place is { k, x, y }: shown pixels per real pixel, and how far the picture's middle is from the window's.
 //     The picture always covers the area it had when it fitted, so it can't be lost, and zooming in around a point
 //     never has to give way to that rule.
-// What lies over the picture (a spot marked on it, C-66) is map/notes.js. It gets a layer: { place(rect), busy, mark, key(e),
-// step(i), end() }. The hands stay here: while it has a mark, one finger draws and two still zoom. Anything in it that is
-// pressed or typed in carries data-own, and is left alone.
 // Talk (below) opens and closes it: the browser's Back, what lies behind, and where the focus returns are its part.
 const Zoom = (() => {
   const REST_MS = 2500, MAX = 4, PULL = 90;
@@ -39,7 +36,6 @@ const Zoom = (() => {
   // Called by Talk when it goes: a video taken off the page would go on being heard.
   function end() {
     if (!z) return;
-    z.lay?.end();
     clearTimeout(z.timer); clearTimeout(z.slow); cancelAnimationFrame(z.raf);
     for (const el of [z.el, z.next]) if (el?.tagName === 'VIDEO') el.pause();
     z.box.classList.remove('is-zoom');
@@ -50,11 +46,11 @@ const Zoom = (() => {
 
   // ---------- what is on it ----------
   // The one before stays until the new one can be drawn, so a before and an after swap without a blank between them.
-  function show(i, at = 0, done = null) {
+  function show(i, at = 0) {
     const x = z.list[i], el = document.createElement(x.video ? 'video' : 'img');
     if (z.next && z.next !== z.el) { if (z.next.tagName === 'VIDEO') z.next.pause(); z.next.remove(); }
     if (z.el?.tagName === 'VIDEO') z.el.pause();
-    z.i = i; z.next = el; z.done = done;
+    z.i = i; z.next = el;
     el.classList.add('zm-it');
     el.setAttribute('data-stage', '');
     el.setAttribute('draggable', 'false');
@@ -69,7 +65,7 @@ const Zoom = (() => {
       if (z?.next !== el) return;
       const src = await z.onFail?.(i);
       if (z?.next !== el) return;
-      if (src && src !== x.src) { x.src = src; return show(i, el.currentTime || at, done); }
+      if (src && src !== x.src) { x.src = src; return show(i, el.currentTime || at); }
       clearTimeout(z.slow); // or it would write "Loading…" over the words below
       z.el?.remove(); el.remove(); z.el = z.n = null;
       note('This can’t be shown right now. Close it and open it again.');
@@ -91,18 +87,6 @@ const Zoom = (() => {
     else if (el.complete && el.naturalWidth) ready(el);
     face();
     z.onStep?.(i);
-    z.lay?.step(i);
-  }
-  // The same place in the list, from another address: a newer version of the picture. false: it can't be shown.
-  function put(src) {
-    const mine = z, i = z?.i, t = document.createElement('img');
-    if (!z) return Promise.resolve(false);
-    if (z.el?.src === src) return Promise.resolve(true);
-    return new Promise(ok => {
-      t.onerror = () => ok(false);
-      t.onload = () => { if (z !== mine || z.i !== i) return ok(false); z.list[i].src = src; show(i, 0, () => ok(true)); };
-      t.src = src;
-    });
   }
   function ready(el) {
     if (!z || z.next !== el || z.el === el) return;
@@ -119,9 +103,8 @@ const Zoom = (() => {
     el.style.visibility = '';
     const f = z.from; z.from = null;
     // It grows out of where it was on the page. Taking hold of it on the way works: it is the picture itself that moves.
-    if (f?.width && !calm()) { z.v = { k: Math.max(f.width / z.n.w, 0.01), x: f.left + f.width / 2 - z.W / 2, y: f.top + f.height / 2 - z.T - z.H / 2, p: 0 }; paint(); move(z.to, 260); } else paint();
+    if (f?.width && !calm()) { z.v = { k: Math.max(f.width / z.n.w, 0.01), x: f.left + f.width / 2 - z.W / 2, y: f.top + f.height / 2 - z.H / 2, p: 0 }; paint(); move(z.to, 260); } else paint();
     face(); time();
-    const done = z.done; z.done = null; done?.();
     for (const j of [z.i + 1, z.i - 1]) { const n = z.list[j]; if (n && !n.video && !n.warm) { n.warm = document.createElement('img'); n.warm.src = n.src; } }
   }
   const note = words => { const n = $('.zm-note'); n.textContent = words; n.hidden = !words; };
@@ -130,9 +113,7 @@ const Zoom = (() => {
   // ---------- where it is ----------
   function measure() {
     const r = z.box.getBoundingClientRect();
-    // Less what lies over its edges: the box a note is written in, and the phone's keyboard under it.
-    const { top = 0, right = 0, bottom = 0 } = z.room || {};
-    z.T = top; z.W = Math.max(80, (r.width || innerWidth) - right); z.H = Math.max(80, (r.height || innerHeight) - top - bottom);
+    z.W = r.width || innerWidth; z.H = r.height || innerHeight;
     // The whole window, but a small picture isn't blown up into a blur: from there on, zooming is up to you.
     z.fit = Math.min(z.W / z.n.w, z.H / z.n.h, 2);
     z.max = Math.max(MAX, z.fit * MAX);
@@ -145,8 +126,7 @@ const Zoom = (() => {
   }
   function paint() {
     const { k, x, y, p } = z.v;
-    z.el.style.transform = `translate(${z.W / 2 + x - z.n.w * k / 2}px, ${z.T + z.H / 2 + y + p - z.n.h * k / 2}px) scale(${k / z.fit})`;
-    z.lay?.place({ x: z.W / 2 + x - z.n.w * k / 2, y: z.T + z.H / 2 + y + p - z.n.h * k / 2, w: z.n.w * k, h: z.n.h * k });
+    z.el.style.transform = `translate(${z.W / 2 + x - z.n.w * k / 2}px, ${z.H / 2 + y + p - z.n.h * k / 2}px) scale(${k / z.fit})`;
     $('.zm-bg').style.opacity = String(1 - Math.min(p, 400) / 500);
   }
   function move(to, ms = 0) {
@@ -205,7 +185,7 @@ const Zoom = (() => {
     z.timer = setTimeout(function rest() {
       if (!z) return;
       // Not from under the pointer, nor while the keyboard is on them.
-      if (z.tabbed || z.lay?.busy || (matchMedia('(hover: hover)').matches && $('.zm-row:hover, .zm-x:hover'))) z.timer = setTimeout(rest, REST_MS);
+      if (z.tabbed || (matchMedia('(hover: hover)').matches && $('.zm-row:hover, .zm-x:hover'))) z.timer = setTimeout(rest, REST_MS);
       else z.box.setAttribute('data-rest', '');
     }, REST_MS);
   }
@@ -219,10 +199,7 @@ const Zoom = (() => {
   };
 
   // ---------- hands ----------
-  const spot = e => ({ x: e.clientX - z.W / 2, y: e.clientY - z.T - z.H / 2 });
-  const OWN = '.zm-row, .zm-x, [data-own]';
-  // Where that is on the picture itself, as fractions of it.
-  const part = p => ({ x: (p.x - z.v.x) / (z.n.w * z.v.k) + 0.5, y: (p.y - z.v.y) / (z.n.h * z.v.k) + 0.5 });
+  const spot = e => ({ x: e.clientX - z.W / 2, y: e.clientY - z.H / 2 });
   const on = e => { const p = spot(e), { k, x, y } = z.v; return !!z.n && Math.abs(p.x - x) <= z.n.w * k / 2 && Math.abs(p.y - y) <= z.n.h * k / 2; };
   // Where the fingers and the picture are now: what follows is measured from here, also when a finger comes or goes.
   function grip() {
@@ -235,14 +212,13 @@ const Zoom = (() => {
     z.unseen = e.pointerType !== 'mouse' && z.box.hasAttribute('data-rest');
     z.tabbed = false;
     wake();
-    if (!z.n || e.button || e.target.closest(OWN)) return;
+    if (!z.n || e.button || e.target.closest('.zm-row, .zm-x')) return;
     if (!z.pts.size) z.moved = false;
     if (z.pts.size > 1) return;
     try { z.box.setPointerCapture(e.pointerId); } catch { /* already gone */ }
     if (z.v.k >= z.fit) { cancelAnimationFrame(z.raf); z.to = z.v; } // still growing out of the page: let it arrive
     z.pts.set(e.pointerId, spot(e));
-    if (z.pts.size > 1 || z.lay?.mark) z.moved = true;
-    if (z.lay?.mark) { if (z.pts.size > 1) z.lay.mark.cancel(); else z.lay.mark.start(part(spot(e))); }
+    if (z.pts.size > 1) z.moved = true;
     grip();
   }
   function drag(e) {
@@ -252,7 +228,6 @@ const Zoom = (() => {
     z.pts.set(e.pointerId, spot(e));
     const h = z.hold, was = h.v, [a, b] = [...z.pts.values()];
     wake();
-    if (z.lay?.mark && !b) return z.lay.mark.move(part(a));
     if (b) {
       const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, k = between(was.k * Math.hypot(a.x - b.x, a.y - b.y) / h.d, z.fit, Math.max(z.max, was.k)), r = k / was.k;
       return move(hold({ k, x: x - (h.x - was.x) * r, y: y - (h.y - was.y) * r, p: 0 }));
@@ -269,7 +244,6 @@ const Zoom = (() => {
   function up(e) {
     if (!z?.pts.delete(e.pointerId)) return;
     if (z.pts.size) return grip();
-    if (z.lay?.mark) return z.lay.mark.end(e.type === 'pointerup');
     const pulled = z.pull; z.pull = false;
     if (!pulled) { if (z.to.p) move({ ...z.to, p: 0 }, 200); return; }
     if (z.v.p > PULL && e.type === 'pointerup') z.onClose(); else move({ ...z.to, p: 0 }, 200);
@@ -279,14 +253,13 @@ const Zoom = (() => {
     if (!z) return;
     const b = e.target.closest('[data-zm]');
     if (b) { if (z.unseen) z.unseen = false; else if (b.getAttribute('aria-disabled') !== 'true') DO[b.dataset.zm](); return; }
-    // A button that its own press replaced is out of the page by now, so it has nothing round it that says whose it is.
-    if (z.moved || e.target.isConnected === false || e.target.closest(OWN)) return;
+    if (z.moved || e.target.closest('.zm-row, .zm-x')) return;
     if (!on(e)) return z.onClose();
     const p = spot(e), t = z.tap;
     if (t && e.timeStamp - t.at < 350 && Math.hypot(p.x - t.x, p.y - t.y) < 30) { z.tap = null; if (fits()) zoom(near(), p.x, p.y, 240); else zoom(z.fit, 0, 0, 240); } else z.tap = { ...p, at: e.timeStamp };
   }
   function wheel(e) {
-    if (!z || (!e.ctrlKey && e.target.closest('[data-own]'))) return;
+    if (!z) return;
     e.preventDefault(); // also Ctrl and wheel, which is a trackpad's pinch: the page never zooms
     wake();
     const d = between(e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1), -300, 300), notch = Math.abs(d) >= 50, p = spot(e);
@@ -295,13 +268,12 @@ const Zoom = (() => {
   function key(e) {
     const range = e.target?.tagName === 'INPUT', video = z.el?.tagName === 'VIDEO', act = { '+': 'in', '=': 'in', '-': 'out', _: 'out', 0: 'fit' }[e.key];
     wake();
-    if (z.lay?.key(e)) return;
     if (act) DO[act](); // with Ctrl too, or the page would zoom
     else if (e.ctrlKey || e.metaKey || e.altKey) return;
     else if (e.key === 'Escape') z.onClose();
     else if (e.key === 'Tab') {
       z.tabbed = true;
-      const all = [...z.box.querySelectorAll('button, input, textarea')].filter(n => !n.closest('[hidden]') && !n.disabled), i = all.indexOf(document.activeElement);
+      const all = [...z.box.querySelectorAll('button, input')].filter(n => !n.closest('[hidden]')), i = all.indexOf(document.activeElement);
       all[i < 0 ? (e.shiftKey ? all.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
     } else if (/^Arrow(Left|Right)$/.test(e.key) && !range) step(e.key === 'ArrowLeft' ? -1 : 1);
     else if (e.key === ' ' && video && e.target?.tagName !== 'BUTTON') DO.play();
@@ -312,7 +284,7 @@ const Zoom = (() => {
     if (!z?.n) return;
     const fit = fits();
     measure();
-    z.pts.clear(); z.lay?.mark?.cancel();
+    z.pts.clear();
     move(fit ? { k: z.fit, x: 0, y: 0, p: 0 } : hold({ ...z.to, k: Math.max(z.fit, z.to.k), p: 0 }));
   }
   // Once, on the element it is drawn in.
@@ -322,17 +294,10 @@ const Zoom = (() => {
     box.addEventListener('click', click);
     box.addEventListener('wheel', wheel, { passive: false });
     // Safari can still scroll or zoom a page that says touch-action: none; a move refused here goes nowhere.
-    box.addEventListener('touchmove', e => { if (z && !e.target.closest('input, [data-own]')) e.preventDefault(); }, { passive: false });
+    box.addEventListener('touchmove', e => { if (z && !e.target.closest('input')) e.preventDefault(); }, { passive: false });
     addEventListener('resize', resize);
   }
-  function lay(l) { if (!z) return; z.lay = l; if (z.n) paint(); wake(); }
-  // room: { top, right, bottom } in px that something lies over. The picture fits, and zooms, in what is left.
-  function room(r) {
-    if (!z || JSON.stringify(z.room || { top: 0, right: 0, bottom: 0 }) === JSON.stringify(r)) return;
-    z.room = r;
-    if (z.n) resize();
-  }
-  return { open, end, wire, key, lay, room, put, wake, close: () => z?.onClose(), at: () => (z ? z.i : -1) };
+  return { open, end, wire, key, at: () => (z ? z.i : -1) };
 })();
 
 // Talking with a project's lead (C-49; atelier/briefs/r8-talk.md, design in atelier/design/talk).
@@ -955,9 +920,7 @@ const Talk = (() => {
   const fullSize = (t, id) => seen(id) ? `<button type="button" class="link" data-tk="zoom">Full size ${I('wide')}</button>` : `<a class="link" href="${esc(t.src)}" target="_blank" rel="noopener">Full size ${I('external')}</a>`;
   // Pictures and videos over the whole window. list: [{ a, id, src, title, on }], on = where it is shown (SPOTS);
   // without a project there is no lead to talk about it with.
-  // note: the owner's own note on it to open at once (N-3). pic: the picture's id on the project's map, which a note names.
-  const onMap = x => x.pic || (x.a && kindOf(x.id) === 'picture' && /^\w+\/[^/]+$/.test(x.id) ? `p:${x.id.replace('/', ':')}` : '');
-  function cover(list, i, from, at = 0, note = '') {
+  function cover(list, i, from, at = 0) {
     if (viewer) return;
     for (const x of list) if (x.a) things.set(`${x.a}/${x.id}`, { src: x.src, title: x.title });
     const over = el('tkOver'), set = n => { viewer = { a: list[n].a, id: list[n].id, t: list[n], first: list[i] }; };
@@ -981,9 +944,6 @@ const Talk = (() => {
       onFail: async n => { const x = list[n], at = await newLink(x.a, x.id); if (at) x.src = at; return at; },
     });
     over.focus({ preventScroll: true });
-    const opened = behind, on = m => { if (behind === opened) m.over({ box: over, zoom: Zoom, list: list.map(x => ({ a: x.a, pic: onMap(x), title: x.title })), i: Zoom.at(), note }); };
-    if (typeof PicNotes === 'undefined') return;
-    if (PicNotes.now) on(PicNotes.now); else PicNotes.code().then(on, () => { /* the picture is there; only marking it isn't */ });
   }
   // The page may have drawn itself again meanwhile: the same picture's place on it.
   const SPOTS = {
@@ -1394,8 +1354,6 @@ const Talk = (() => {
     grip.addEventListener('keydown', e => { const d = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (d) { e.preventDefault(); w = width(w + d); } });
 
     Zoom.wire(el('tkOver'));
-    // A reload under an open picture: the browser still says one lies over the page, and an area would wait for it to go.
-    if (history.state?.tk === 'see') history.replaceState(null, '', location.href);
     // While a picture is open every key is its own: the page behind has J, K, T, arrows and more of the same.
     document.addEventListener('keydown', e => { if (Zoom.at() >= 0) { e.stopPropagation(); Zoom.key(e); } }, true);
 
