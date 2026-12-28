@@ -3,6 +3,7 @@
 import { V, $, $$, el, svg, ICON, KIND, calm, clip, photo } from './base.js';
 import { look, about, reason, replaced } from './things.js';
 import { Story } from './story.js';
+import { Area } from './area.js';
 import { gather, leave, light, settle, unpeek, show, pressed } from './map.js';
 
 const button = (cls, f, ...kids) => { const b = el('button', cls, ...kids); b.type = 'button'; b.onclick = f; return b; };
@@ -48,7 +49,7 @@ export function open(o, back) {
 }
 export function close() {
   if (!V.opened) return; const o = V.opened, { sheet, box } = V.ui; V.opened = null; V.path = []; V.root.classList.remove('pm-deep'); sheet.classList.remove('pm-in'); setTimeout(() => { if (!V.opened) sheet.hidden = true; }, calm() ? 0 : 200);
-  light(); settle(); ($$('.pm-step', V.ui.story).find((b) => Story.now && b.dataset.id === o.id) || box).focus({ preventScroll: true });
+  light(); settle(); if (!Area.refocus()) ($$('.pm-step', V.ui.story).find((b) => Story.now && b.dataset.id === o.id) || box).focus({ preventScroll: true });
 }
 
 /* ── The plain list: everything, in words ── */

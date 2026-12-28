@@ -1,0 +1,100 @@
+/* An area, stood in (area.js; a port of version A of atelier/design/board/a.css). Every size, colour and time is a token.
+   Shape follows the room there is (container queries), not the window: the conversation may stand beside it, and the
+   dashboard's own bars take their part. One thing scrolls: the room. Everything that can change has a fixed height, so
+   nothing that comes in moves anything else. */
+.pm-area { position: absolute; z-index: 12; inset: var(--pm-top) var(--pm-right) var(--pm-bottom) var(--pm-left); display: flex; flex-direction: column; background: var(--bg); overflow: hidden; overscroll-behavior: none; }
+.pm-area.pm-ar-gone { pointer-events: none; }
+/* What lies under it is out of reach at once, and stops being drawn when the way in has been walked. */
+.pm-inside > :not(.pm-area, .pm-open, .pm-sr) { visibility: hidden; transition: visibility 0s var(--dur-slow); }
+
+/* ── The bar: the way out, where you are, and the areas beside it ── */
+.pm-ar-bar { flex: none; display: flex; align-items: center; gap: var(--space-1); min-height: var(--size-topbar); padding: 0 var(--space-3); }
+.pm-map .pm-ar-bar h2 { font: var(--weight-regular) var(--text-lg)/var(--leading-lg) var(--font-display); letter-spacing: var(--tracking-display); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--space-2); }
+.pm-map .pm-ar-bar h2:focus-visible { outline: 0; box-shadow: none; } /* it takes the keyboard on the way in, but it is not a control */
+.pm-ar-bar .pm-btn { flex: none; } .pm-ar-bar .pm-btn span { overflow: hidden; text-overflow: ellipsis; max-width: 180px; } .pm-ar-bar .pm-btn:disabled { visibility: hidden; }
+.pm-map .pm-ar-back { color: var(--text); }
+
+.pm-ar-stage { position: relative; flex: 1; min-height: 0; container: area / size; touch-action: pan-y; }
+.pm-room { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; background: var(--bg); touch-action: pan-y; }
+.pm-ar-in { max-width: 1520px; margin: 0 auto; padding: 0 var(--space-6) var(--space-16); }
+.pm-room > .pm-ar-in { --now: clamp(240px, calc(100cqh - 240px), 640px); display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 2.4fr) minmax(200px, 1fr); grid-template-areas: "head head head" "work main said" "pics pics pics"; gap: var(--space-4) var(--space-6); align-items: start; }
+.pm-map .pm-ar-in h3 { font-size: var(--text-base); line-height: var(--leading-base); font-weight: var(--weight-medium); color: var(--text-2); margin-bottom: var(--space-2); }
+.pm-ar-main { grid-area: main; min-width: 0; } .pm-ar-work { grid-area: work; min-width: 0; } .pm-ar-said { grid-area: said; min-width: 0; } .pm-ar-pics { grid-area: pics; min-width: 0; }
+
+/* Each has its own share of the row, so the headline doesn't wrap anew when something starts to wait. The headline changes by
+   itself when work finishes, so it keeps the height of its longest: two lines hold seven long words, one does in a wide room.
+   More than that ends in "…". What waits stands level with its first line. */
+.pm-ar-head { grid-area: head; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: var(--space-4); min-width: 0; }
+.pm-map .pm-ar-line { font: var(--weight-regular) 26px/32px var(--font-display); letter-spacing: var(--tracking-display); min-width: 0; height: 64px; margin-top: 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+@container area (min-width: 1160px) { .pm-map .pm-ar-line { height: 32px; -webkit-line-clamp: 1; } }
+.pm-ar-wait { position: relative; min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: flex-end; color: var(--text-3); }
+.pm-area .pm-ar-ask { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; max-width: 100%; padding: 0 var(--space-2); margin: 0 calc(-1 * var(--space-2)); border-radius: var(--radius-sm); text-align: left; }
+.pm-ar-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+/* Red words that wait for the owner keep glowing, gently and moving, until dealt with (R-32, R-33). The words stay still. */
+.pm-ar-red { position: relative; flex: none; color: var(--needs); font-weight: var(--weight-semibold); }
+.pm-ar-red::before { content: attr(data-n) / ""; position: absolute; inset: 0; color: transparent; text-shadow: 0 0 6px var(--needs), 0 0 12px var(--needs); opacity: .5; pointer-events: none; }
+.pm-area .pm-ar-more { position: absolute; z-index: 3; top: 100%; right: 0; width: max-content; max-width: min(340px, 80cqw); padding: var(--space-1) var(--space-3); box-shadow: var(--shadow-2); color: var(--text); }
+
+/* ── A picture in its frame ── */
+.pm-area .pm-slot { display: block; width: 100%; min-width: 0; text-align: left; }
+.pm-area .pm-slot:not(:disabled) { cursor: zoom-in; } .pm-area .pm-ar-task:not(:disabled) { cursor: pointer; } .pm-area button:disabled { cursor: default; }
+.pm-room .pm-frame { position: relative; display: block; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-sunken); }
+.pm-room .pm-frame img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; } .pm-frame img.pm-ar-coming { opacity: 0; }
+.pm-frame.pm-ar-lost::after { content: "This picture can’t be shown now"; position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-2); text-align: center; color: var(--text-3); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.pm-ar-cap { display: block; padding-top: var(--space-2); } .pm-ar-cap b { display: block; font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: var(--leading-base); } .pm-ar-cap small { display: block; color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); min-height: var(--leading-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-ar-free { visibility: hidden; }
+@media (hover: hover) { .pm-area .pm-slot:not(:disabled, .pm-ar-lit):hover .pm-frame { box-shadow: 0 0 0 2px var(--text-3); } .pm-area .pm-ar-ask:hover { background: var(--surface-hover); } }
+
+.pm-ar-now .pm-frame { height: var(--now); border-radius: var(--radius-md); } .pm-room .pm-ar-now .pm-frame img { object-fit: contain; object-position: 50% 50%; } .pm-ar-now .pm-ar-cap b { font-size: var(--text-md); line-height: var(--leading-md); }
+.pm-ar-empty { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--space-6); text-align: center; text-wrap: balance; color: var(--text-2); }
+
+/* ── Being worked on: a lit window, lilac only while somebody is there ── */
+.pm-ar-tasks { --tile: 200px; --words: 70px; display: grid; gap: var(--space-4); grid-auto-rows: calc(var(--tile) + var(--words)); } [data-places="2"] .pm-ar-tasks { --tile: max(96px, calc((var(--now) - 2 * var(--words) - var(--space-5)) / 2)); }
+/* A browser centres what is in a button from top to bottom, so a longer name would lift the picture: the tile is a column,
+   filled from the top, and the name keeps its two lines whether it needs them or not. */
+.pm-area .pm-ar-task { display: flex; flex-direction: column; justify-content: flex-start; } .pm-ar-task .pm-frame { flex: none; height: var(--tile); } .pm-ar-task .pm-ar-cap { position: relative; padding: var(--space-3) 0 0 var(--space-6); } .pm-ar-task .pm-ar-cap b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; min-height: calc(2 * var(--leading-base)); } .pm-ar-task .pm-win { position: absolute; left: 0; top: var(--space-3); color: var(--text-3); }
+.pm-ar-task.pm-ar-lit .pm-frame { box-shadow: 0 0 0 2px var(--active); } .pm-ar-task.pm-ar-lit .pm-win { color: var(--active); }
+/* Work with nothing to show yet: a window of its own, lit while somebody is at it. */
+.pm-room .pm-ar-task .pm-frame .pm-win { display: none; } .pm-room .pm-ar-task .pm-ar-dark .pm-win { display: block; top: 50%; left: 50%; width: 42px; height: 50px; transform: translate(-50%, -50%); }
+.pm-ar-task .pm-ar-dark { background: radial-gradient(70% 90% at 50% 100%, var(--surface-selected), var(--surface-sunken)); } .pm-ar-task.pm-ar-lit .pm-ar-dark { background: radial-gradient(70% 90% at 50% 100%, var(--active-track), var(--active-soft)); }
+.pm-ar-idle { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-5); border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--text-2); overflow: hidden; } .pm-ar-idle .pm-win { width: 24px; height: 28px; color: var(--text-3); flex: none; } .pm-ar-idle p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; } .pm-ar-idle p:empty { display: none; }
+/* The box has a fixed height (the tile's), so a paragraph is never squeezed to fit it: that cut lines in half. With two
+   places the box is short and, on a phone, half as wide: two lines each and no window, then "…". */
+.pm-ar-idle p { flex: none; } [data-places="2"] .pm-ar-idle { padding: var(--space-3); } [data-places="2"] .pm-ar-idle .pm-win { display: none; } [data-places="2"] .pm-ar-idle p { -webkit-line-clamp: 2; }
+
+/* ── What the owner decided: their own words handwritten, as on the map ── */
+.pm-area .pm-ar-word { display: block; width: 100%; min-height: 44px; padding: var(--space-2) 0; text-align: left; } .pm-ar-word span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; height: 66px; overflow-wrap: anywhere; } .pm-ar-word .pm-hand { line-height: 22px; } .pm-ar-print { font-size: 15px; line-height: 22px; } .pm-ar-word small { display: block; color: var(--text-3); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.pm-map .pm-area .pm-ar-about { color: var(--text); margin-left: calc(-1 * var(--space-3)); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-3); }
+
+/* ── The other pictures: eight frames and a stack of the older ones ── */
+.pm-ar-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-4) var(--space-3); --pic: 150px; } .pm-ar-pic .pm-frame { height: var(--pic); }
+.pm-area .pm-ar-fold { grid-column: span 2; align-self: start; display: block; text-align: left; color: var(--text-2); } .pm-ar-fold > :last-child { display: block; padding-top: var(--space-2); }
+.pm-ar-stack { position: relative; display: block; height: var(--pic); } .pm-room .pm-ar-stack .pm-frame { position: absolute; top: 0; left: 0; width: 60%; height: 100%; z-index: 2; box-shadow: 2px 0 0 var(--bg); } .pm-room .pm-ar-stack .pm-frame:nth-child(2) { left: 20%; z-index: 1; } .pm-room .pm-ar-stack .pm-frame:nth-child(3) { left: 40%; z-index: 0; }
+.pm-room.pm-ar-olds { z-index: 2; } .pm-room.pm-ar-olds > .pm-ar-in { display: block; } .pm-ar-all { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); } .pm-map .pm-ar-hint { color: var(--text-2); margin-bottom: var(--space-4); } .pm-ar-end { height: 1px; }
+
+.pm-ar-none { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-6); text-align: center; color: var(--text-2); } .pm-ar-none b { font: var(--weight-regular) 26px/32px var(--font-display); color: var(--text); } .pm-ar-none p { max-width: 44ch; text-wrap: balance; }
+.pm-area .pm-ar-note { position: absolute; z-index: 3; left: 50%; bottom: var(--space-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); min-height: 0; padding: var(--space-2-5) var(--space-4); color: var(--text-2); box-shadow: var(--shadow-2); }
+/* The new way in, on the story of a picked subject (story.js). */
+.pm-map .pm-btn.pm-go { background: var(--surface-selected); color: var(--text); font-weight: var(--weight-medium); }
+
+/* An upright tablet, or a phone on its side: the design now, with the rest beside it. */
+@container area (max-width: 999px) {
+  .pm-room > .pm-ar-in { --now: clamp(200px, calc(100cqh - 150px), 460px); grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "head head" "main work" "said said" "pics pics"; }
+  .pm-ar-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pm-area .pm-ar-fold { grid-column: auto; } .pm-ar-all { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .pm-ar-said { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--space-5); } .pm-ar-said :is(h3, .pm-ar-about) { grid-column: 1 / -1; justify-self: start; }
+}
+/* An upright phone: one below the other. */
+@container area (max-width: 639px) {
+  .pm-room > .pm-ar-in { --now: clamp(220px, calc(100cqh - 200px), 420px); display: flex; flex-direction: column; align-items: stretch; gap: var(--space-6); padding: 0 var(--space-4) var(--space-16); } .pm-room.pm-ar-olds > .pm-ar-in { display: block; }
+  .pm-ar-head { display: block; margin-bottom: calc(-1 * var(--space-3)); } .pm-map .pm-ar-line { font-size: 22px; line-height: 28px; height: 56px; margin-top: 0; } .pm-ar-wait { justify-content: flex-start; } .pm-area .pm-ar-more { left: 0; right: auto; }
+  .pm-ar-bare .pm-ar-now .pm-frame { height: 220px; }
+  .pm-ar-tasks { --tile: 180px; } [data-places="2"] .pm-ar-tasks { --tile: 120px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pm-ar-said { display: block; } .pm-ar-word span { -webkit-line-clamp: 2; height: 44px; }
+  .pm-ar-grid { --pic: 112px; gap: var(--space-4) var(--space-2); } .pm-ar-all { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pm-ar-pic .pm-ar-cap b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: var(--leading-sm); min-height: calc(2 * var(--leading-sm)); }
+}
+.pm-phone .pm-ar-bar { padding: 0 var(--space-1); } .pm-phone .pm-ar-bar .pm-btn:not(.pm-ar-back) span { display: none; } .pm-phone .pm-ar-bar .pm-btn:not(.pm-ar-back) { padding: 0; } .pm-phone .pm-ar-back span { max-width: 110px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) .pm-ar-red::before { animation: pm-ar-swell var(--dur-pulse) ease-in-out infinite; } @keyframes pm-ar-swell { 0%, 100% { opacity: .15; transform: scale(1); } 50% { opacity: .85; transform: scale(1.03, 1.12); } }
+  html:not([data-motion="reduce"]) .pm-ar-task.pm-ar-lit .pm-glass { animation: pm-breathe var(--dur-pulse) ease-in-out infinite; }
+}

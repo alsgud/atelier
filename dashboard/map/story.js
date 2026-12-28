@@ -9,6 +9,7 @@ import { V, $, $$, el, svg, ICON, KIND, HOUR, calm, clip, day, say, upper, windo
 import { stateOf, isFresh, look, about, reason, replaced, what } from './things.js';
 import { enlarge, open } from './sheet.js';
 import { keep, leave, light, replay } from './map.js';
+import { Area } from './area.js';
 
 const longDay = (t) => { const d = day(t, V.P.now); return d === 'today' || d === 'yesterday' ? upper(d) : new Date(t).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); };
 const kinds = (k, n) => (k === 'said' ? 'your words' : `${n} ${k === 'task' ? (n > 1 ? 'tasks' : 'task') : KIND[k][n > 1 ? 1 : 0].toLowerCase()}`);
@@ -65,7 +66,9 @@ export const Story = {
     const st = this.now, e = V.ui.story, hd = $('header', e), ol = $('ol', e), main = st.steps.filter((s) => s.main).length, more = st.steps.length - main; hd.textContent = ''; ol.textContent = '';
     const btn = (icon, label, f, text) => { const b = el('button', 'btn', svg(ICON[icon]), text && el('span', '', text)); b.type = 'button'; b.setAttribute('aria-label', label); b.onclick = f; return b; };
     const top = el('div', 'acts', st.back ? btn('back', `Back to ${st.back.title}`, () => this.back(), st.back.title) : V.pick ? btn('whole', 'Back to the whole map', () => leave(), 'Whole map') : el('span'), el('span', 'grow'));
-    if (st.of) { const b = el('button', 'btn', 'Open'); b.type = 'button'; b.setAttribute('aria-label', `Open ${st.title}: everything about it`); b.onclick = () => open(st.of); top.append(b); }
+    const into = st.of?.main && Area.has(st.of.id); // a subject opens as a place to stand in; its words and links stay one press away
+    if (st.of) { const b = el('button', 'btn', into ? 'Details' : 'Open'); b.type = 'button'; b.setAttribute('aria-label', `${into ? 'Details of' : 'Open'} ${st.title}: everything about it`); b.onclick = () => open(st.of); top.append(b); }
+    if (into) { const b = el('button', 'btn go', 'Open'); b.type = 'button'; b.setAttribute('aria-label', `Open ${st.title}: the design now, the work and its pictures`); b.onclick = () => Area.enter(st.of.id); top.append(b); }
     if (st.whole && V.view === 'full' && V.phone) top.append(btn('play', 'Replay the last day', () => { leave(); replay(true); }, 'Replay'));
     if (V.phone) {
       const c = V.root.classList, tall = () => c.contains('pm-tall'), b = btn('up', 'Taller story', () => { if (this.low()) this.raise(); else if (V.view === 'full' && tall()) { c.remove('pm-tall'); c.add('pm-peek'); } else c.toggle('pm-tall'); b.setAttribute('aria-label', tall() ? 'Shorter story' : 'Taller story'); }); b.classList.add('pm-taller'); b.setAttribute('aria-label', tall() ? 'Shorter story' : 'Taller story'); top.append(b);
