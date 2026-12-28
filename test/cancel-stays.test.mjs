@@ -127,6 +127,31 @@ const holdTick = fn => async () => {
   try { await fn(); } finally { fs.rmSync(paths.tickLock, { force: true }); }
 };
 
+test('closing a request never brings back the cancelled or stopped task that asked for it', async () => {
+  for (const [id, status, reason] of [['par1', 'failed', WHY], ['par2', 'paused', 'stopped by the lead']]) {
+    card(`${id}r`, 'requested', { requested_by: id });
+    card(id, status, { reason, waits_on: `${id}r` });
+    await holdTick(() => { const r = cli('close', `${id}r`, 'done by the lead'); assert.equal(r.status, 0, r.stderr); })();
+    assert.equal(meta(`${id}r`).status, 'done');
+    run();
+    run();
+    assert.deepEqual([meta(id).status, meta(id).reason], [status, reason], id);
+  }
+  assert.deepEqual(started, []);
+});
+
+test('a closed request does not start a task that also comes after a paused one', () => {
+  card('req3', 'done', { requested_by: 'par3' });
+  card('dep3', 'paused', { reason: 'for the lead: blocked' });
+  card('par3', 'paused', { waits_on: 'req3,dep3', reason: 'waiting on request req3' });
+  run();
+  assert.equal(meta('par3').status, 'paused');
+  assert.deepEqual(started, []);
+  cards.update('dep3', { status: 'done', reason: '' });
+  run();
+  assert.deepEqual(started, ['par3']);
+});
+
 test('resume, answer, extend and stop refuse a cancelled task in plain words; retry brings it back', holdTick(() => {
   card('back', 'failed', { reason: WHY });
   for (const args of [['resume', 'back'], ['answer', 'back', 'go on'], ['extend', 'back'], ['stop', 'back']]) {

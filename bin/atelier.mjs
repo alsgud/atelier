@@ -1764,6 +1764,10 @@ async function watchCmd() {
   const lock = path.join(leadState(alias), 'watch.lock');
   fs.writeFileSync(lock, String(process.pid));
   const lockHolder = () => { try { return Number(fs.readFileSync(lock, 'utf8').trim()) || 0; } catch { return 0; } };
+  // An older copy's exit handler can delete the lock just after we wrote our number, and then no copy had it: this one
+  // printed nothing the owner said. Only a lock that isn't there is taken ('wx' fails if another copy wrote first), so
+  // one that merely can't be read this moment stays its holder's.
+  const takeMissing = () => { try { fs.statSync(lock); } catch (e) { if (e.code === 'ENOENT') try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); } catch { /* another copy has it */ } } };
   process.on('exit', () => { if (lockHolder() === process.pid) fs.rmSync(lock, { force: true }); });
   process.stdout.on('error', () => process.exit(0));
   const swept = endOlderWatches(alias);
@@ -1825,6 +1829,7 @@ async function watchCmd() {
     // wins. Yielding to a dead one left no watch at all, and the lead stopped hearing the owner. Our own sweep must
     // have finished first: it takes about 3 s, longer than the first wait, so a newer copy yielded to the older
     // holder while its sweep was still ending that holder, and when the two landed together none was left.
+    takeMissing();
     const holder = lockHolder();
     if (holder && holder !== process.pid) {
       if (alive(holder)) { if (once) console.log('a newer watch took over; nothing to do, and don\'t start another'); process.exit(0); }

@@ -131,6 +131,35 @@ test('a lock left by a dead copy does not stop a new one', async () => {
   await until('the copy to exit', () => w.done);
 });
 
+// An older copy's exit handler reads the lock, the newer one writes its number, and the handler then deletes it: the
+// newer copy ran on with no lock, so it no longer passed on what the owner wrote.
+test('a running copy takes back a lock that was deleted, and a newer copy still replaces it', async () => {
+  const w = await watch();
+  await sleep(4500); // past its own sweep
+  fs.rmSync(lockFile());
+  await until('the lock to come back', () => w.done || (fs.existsSync(lockFile()) && fs.readFileSync(lockFile(), 'utf8') === String(w.pid)));
+  assert.equal(w.done, false);
+  const newer = await watch();
+  await until('the older copy to exit', () => w.done);
+  await sleep(4500);
+  assert.equal(newer.done, false);
+  assert.equal(fs.readFileSync(lockFile(), 'utf8'), String(newer.pid));
+  newer.kill();
+  await until('the last copy to exit', () => newer.done);
+});
+
+test('two copies whose lock is deleted under them still settle on one', async () => {
+  const copies = await Promise.all([watch(), watch()]);
+  for (const end = Date.now() + 6000; Date.now() < end; await sleep(150)) { try { fs.rmSync(lockFile(), { force: true }); } catch { /* being written */ } }
+  await until('one of the two to exit', () => copies.some(c => c.done));
+  await sleep(4500);
+  const live = copies.filter(c => !c.done);
+  assert.equal(live.length, 1);
+  assert.equal(fs.readFileSync(lockFile(), 'utf8'), String(live[0].pid));
+  live[0].kill();
+  await until('the survivor to exit', () => live[0].done);
+});
+
 test('a copy whose reader has gone exits at its next line', async () => {
   const w = await watch();
   w.stdout.destroy();
