@@ -97,10 +97,12 @@ const READY = 'typeof state !== "undefined" && !!state';
 const GONE = /Already decided/, LOOKING = /Looking for this/;
 const OPEN = title => `document.querySelector('.focus #ttl')?.textContent === ${JSON.stringify(title)} && !!document.querySelector('.dock [data-act="primary"]')`;
 
+// Without the page's own news every 15 s: what opens then was found by looking for it.
+const NO_NEWS = `{ const real = window.setInterval; window.setInterval = (f, ms, ...a) => (ms === 15000 ? 0 : real(f, ms, ...a)); }`;
 test('a link opened before its item is there says it is looking, and opens the item as soon as it comes', { skip: SKIP, timeout: 120_000 }, async t => {
   ask('Something else waiting');
   const b = await browser(); t.after(() => b.close());
-  const pages = await Promise.all(SIZES.map(([w, h, theme], i) => b.page(w, h, theme, `#/inbox/${enc(nextKey(i + 1))}`)));
+  const pages = await Promise.all(SIZES.map(([w, h, theme], i) => b.page(w, h, theme, `#/inbox/${enc(nextKey(i + 1))}`, NO_NEWS)));
   await Promise.all(pages.map(async p => {
     await p.see(`${READY} && !!document.querySelector('.focus #ttl')`, 'the Inbox');
     const said = await p.text('.focus'); await p.shot('link-early');
@@ -108,7 +110,7 @@ test('a link opened before its item is there says it is looking, and opens the i
   }));
   const titles = SIZES.map((_, i) => `When should summary ${i + 1} go out?`); titles.forEach(x => ask(x));
   await Promise.all(pages.map(async (p, i) => {
-    await p.see(OPEN(titles[i]), 'the item to open by itself', 14_000); // sooner than the page's own 15 s news
+    await p.see(OPEN(titles[i]), 'the item to open by itself', 45_000); // as long as a busy PC takes to read
     assert.equal(await p.run('scrollY'), 0); assert.doesNotMatch(await p.text('.focus'), GONE); await p.shot('link-opened');
   }));
   assert.deepEqual(b.errors, []);
@@ -118,15 +120,30 @@ test('an item that really is gone says so, and one that comes back later still o
   const b = await browser(); t.after(() => b.close());
   const pages = await Promise.all(SIZES.map(([w, h, theme]) => b.page(w, h, theme, `#/inbox/${enc(`ask:${G}:A-900`)}`)));
   await Promise.all(pages.map(async p => {
-    await p.see(`/Already decided/.test(document.querySelector('.focus')?.innerText || '')`, 'word that it is gone', 25_000);
+    await p.see(`/Already decided/.test(document.querySelector('.focus')?.innerText || '')`, 'word that it is gone', 45_000);
     assert.doesNotMatch(await p.text('.focus'), LOOKING); await p.shot('link-gone');
     await sleep(2500); assert.match(await p.text('.focus'), GONE, 'and it stays');
   }));
   // The very item turns up after all (made with that number).
   const file = path.join(HOME, 'projects', G, 'asks.json'), list = JSON.parse(fs.readFileSync(file, 'utf8')), one = { ...list[0], id: 'A-900', title: 'Back again', thread: [], status: 'open' };
   fs.writeFileSync(file, JSON.stringify([...list, one]));
-  await Promise.all(pages.map(p => p.see(OPEN('Back again'), 'it to open', 22_000)));
+  await Promise.all(pages.map(p => p.see(OPEN('Back again'), 'it to open', 40_000)));
   fs.writeFileSync(file, JSON.stringify(list));
+  assert.deepEqual(b.errors, []);
+});
+
+// The server's own way of answering (cachedRead in lib/dashboard.mjs) on a PC so busy that a read takes 7 s: it waits 4 s
+// for a new one, then gives the old one marked stale. The page asked again only 5 s later, when the read it had been
+// waiting for was already too old, so it got a stale one every time and never stopped looking.
+const SLOW = `{ const real = window.fetch, wait = ms => new Promise(r => setTimeout(r, ms)); let at = -Infinity, copy = null, building = null;
+  const build = () => building ||= (async () => { const from = performance.now(), j = await (await real('/api/overview')).json(); if (copy) await wait(7000); delete j.stale; copy = j; at = from; building = null; })();
+  window.fetch = async (u, o) => { if (!String(u).startsWith('/api/overview')) return real(u, o); if (!copy) await build(); let stale = false;
+    if (performance.now() - at > 5000) { const b = build(); if (String(u).includes('wait')) stale = !(await Promise.race([b.then(() => true), wait(4000)])); }
+    return new Response(JSON.stringify(stale ? { stale, ...copy } : copy), { status: 200, headers: { 'Content-Type': 'application/json' } }); }; }`;
+test('on a PC so busy that every read is slow, it still ends by saying the item is gone', { skip: SKIP, timeout: 90_000 }, async t => {
+  const b = await browser(); t.after(() => b.close());
+  const pages = await Promise.all([SIZES[0], SIZES[3]].map(([w, h, theme]) => b.page(w, h, theme, `#/inbox/${enc(`ask:${G}:A-901`)}`, SLOW)));
+  await Promise.all(pages.map(p => p.see(`/Already decided/.test(document.querySelector('.focus')?.innerText || '')`, 'word that it is gone', 45_000)));
   assert.deepEqual(b.errors, []);
 });
 

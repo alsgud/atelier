@@ -1559,8 +1559,10 @@ const Inbox = (() => {
   const cssId = id => String(id).replace(/[^\w-]/g, '_');
   // The link's item isn't listed: read again, now and once more when any copy the server had from before the link was
   // opened is too old for it to answer with (READ_FRESH_MS in lib/dashboard.mjs). Only then is it gone. Without an
-  // answer it goes on looking.
-  const SEEK_AGAIN = 5200;
+  // answer it goes on looking. An answer marked stale means the server is still reading, as it is for long on a busy PC:
+  // ask again at once and it answers with that very read. Asked again only later, that read was too old in its turn, and
+  // so was every one after it: the page looked for ever.
+  const SEEK_AGAIN = 5200, SEEK_SOON = 250;
   function seek(key) {
     if (S.seek?.key === key) return;
     const mine = S.seek = { key, done: S.seen.has(key) };
@@ -1568,11 +1570,17 @@ const Inbox = (() => {
     const on = () => S.active && S.seek === mine && S.stale === key && S.open === key;
     (async () => {
       await wait(0); // not from inside the drawing that found it missing
-      if (on()) await refresh(true).catch(() => {});
-      do {
-        await wait(SEEK_AGAIN);
-        if (on()) await refresh(true).catch(() => {});
-      } while (on() && (failedAt || !state || state.stale));
+      const none = () => failedAt || !state;
+      const read = async () => {
+        while (on()) {
+          await refresh(true).catch(() => {});
+          if (!none() && !state.stale) return;
+          await wait(none() ? SEEK_AGAIN : SEEK_SOON);
+        }
+      };
+      await read();
+      await wait(SEEK_AGAIN);
+      await read();
       if (!on()) return;
       mine.done = true;
       keepPlace(render);
