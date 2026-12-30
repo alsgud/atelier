@@ -183,7 +183,8 @@ const COVERED = `(() => { const letOff = e => { if (innerWidth >= 1024 && !docum
   box.style.visibility = ''; return [...out]; })()`;
 // Where everything on the page stands: the message must not move any of it.
 const PLACES = `JSON.stringify([scrollX, scrollY, document.documentElement.scrollHeight, ...[...document.querySelectorAll('.hf-side, .hf-rail, #view, #view > *, .dock, .t-dock, #view h1, #view h2, .qitem, .p-tabs')].map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); })])`;
-const SCREENS = [['overview', `#/p/${G}/overview`], ['work', `#/p/${G}/work`], ['outcomes', `#/p/${G}/outcomes`], ['docs', `#/p/${G}/docs`], ['map', `#/p/${G}/map`], ['project-settings', `#/settings?p=${G}`], ['task-plan', '#/t/aa11'], ['task-question', '#/t/bb22'], ['task-done', '#/t/cc33'], ['settings', '#/settings'], ['projects', '#/projects'], ['activity', '#/activity']];
+const SCREENS = [['overview', `#/p/${G}/overview`], ['work', `#/p/${G}/work`], ['outcomes', `#/p/${G}/outcomes`], ['docs', `#/p/${G}/docs`], ['map', `#/p/${G}/map`], ['project-settings', `#/settings?p=${G}`], ['task-plan', '#/t/aa11'], ['task-question', '#/t/bb22'], ['task-done', '#/t/cc33'], ['settings', '#/settings'], ['projects', '#/projects'], ['activity', '#/activity'],
+  ['office', '#/office'], ['effectiveness', '#/effectiveness'], ['overview-talk', `#/p/${G}/overview`, true], ['inbox-talk', `#/inbox/${enc(`finding:${G}:1`)}`, true]]; // true: with a conversation open. Last, because it stays open.
 
 const PC = [[1440, 900, 'dark'], [1280, 800, 'light'], [820, 1100, 'dark']];
 // Each page does its own part of the list, all at once; a page's steps wait only on itself.
@@ -199,8 +200,10 @@ async function survey(t, sizes, parts, each) {
   assert.deepEqual(wrong.sort(), []); assert.deepEqual(b.errors, []);
 }
 const SHOW = `(async () => { document.querySelector('.toast-close')?.click(); toast(${JSON.stringify(SAY)}, { error: true }); await new Promise(r => setTimeout(r, 300)); return true; })()`;
-async function look(p, name, bad, end) {
-  const was = await p.run(PLACES); await p.run(SHOW); await p.shot(`pop-${name}`);
+// At rest: a move starts at the next frame, and on a busy PC it can still be under way after any fixed wait.
+const REST = `(async () => { const frame = () => new Promise(r => requestAnimationFrame(r)); await frame(); await frame(); await frame(); await Promise.all(document.querySelector('#toasts').getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))); return true; })()`;
+async function look(p, name, bad) {
+  const was = await p.run(PLACES); await p.run(SHOW); await p.run(REST); await p.shot(`pop-${name}`);
   const over = await p.run(COVERED), now = await p.run(PLACES);
   if (over.length) bad(name, [].concat(over).join(' | '));
   if (was !== now) bad(name, 'something moved');
@@ -216,13 +219,14 @@ test('the message covers no button on any kind of Inbox item, and moves nothing'
   if (q === QUEUE[0] && await p.run(BOTTOM)) { await sleep(150); await look(p, `${name}-end`, bad); await p.run('scrollTo({ top: 0, behavior: "instant" }); true'); }
 }));
 
-test('nor on a project’s pages, a task’s page, Settings and the lists, at either end or on the way', { skip: SKIP, timeout: 170_000 }, t => survey(t, [...PC, [390, 844, 'light']], split(SCREENS, 2), async (p, [name, hash], bad) => {
+test('nor on a project’s pages, a task’s page, Settings and the lists, at either end or on the way', { skip: SKIP, timeout: 170_000 }, t => survey(t, [...PC, [390, 844, 'light']], split(SCREENS, 2), async (p, [name, hash, talk], bad) => {
   await p.go(hash); await sleep(400);
   await p.see(`!document.querySelector('[aria-busy="true"]') && !document.documentElement.dataset.vt`, name); await sleep(500);
+  if (talk) { await p.press(await p.run('innerWidth < 768') ? '#tabs button[data-talk]' : '#view button[data-talk]'); await p.see(`!!document.querySelector('#tkSay')?.offsetWidth`, 'the conversation'); await sleep(500); }
   await look(p, name, bad);
   // Scrolled along under the message as it stands: it steps aside when a button comes.
   for (let y = 60; y <= 300 && await p.run(`scrollTo({ top: ${y}, behavior: 'instant' }), scrollY === ${y}`); y += 80) {
-    await p.run(SHOW.replace(/toast\(.*?\); await/, 'if (!document.querySelector(".toast")) toast("Saved."); await')); await p.run(`scrollTo({ top: ${y + 35}, behavior: 'instant' }); true`); await sleep(350);
+    await p.run(SHOW.replace(/toast\(.*?\); await/, 'if (!document.querySelector(".toast")) toast("Saved."); await')); await p.run(`scrollTo({ top: ${y + 35}, behavior: 'instant' }); true`); await sleep(100); await p.run(REST);
     const over = await p.run(COVERED); if (over.length) bad(`${name}, scrolled`, [].concat(over).join(' | '));
   }
   if (await p.run(BOTTOM)) { await sleep(150); await look(p, `${name}-end`, bad); }

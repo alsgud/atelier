@@ -5451,17 +5451,18 @@ const TOAST_AT = 'atelier.toastAt';
 function toastAt() { try { const v = JSON.parse(localStorage.getItem(TOAST_AT)); return v && Number.isFinite(v.x) && Number.isFinite(v.y) ? v : null; } catch { return null; } }
 const PRESS = 'a[href], button, input, textarea, select, summary, label, [role="button"], .dock, .t-dock';
 const onTop = (a, b, gap = 0) => a.left < b.right + gap && a.right > b.left - gap && a.top < b.bottom + gap && a.bottom > b.top - gap;
-// What a message must keep clear of, as it shows now: what has scrolled under a bar that sticks isn't there to press.
+// What a message must keep clear of, as it shows now: what has scrolled under a bar that sticks isn't there to press
+// (an open conversation lies beside or over those bars, never under them).
 function pressable() {
   const bars = [...document.querySelectorAll('.hf-top, .page-head, .hf-head, .legacy > .top, .p-tabs')].filter(e => getComputedStyle(e).position === 'sticky').map(e => ({ e, r: e.getBoundingClientRect() })).filter(b => b.r.height);
   const out = [];
   for (const e of document.querySelectorAll(PRESS)) {
     if (e.closest('#toasts, .skip')) continue;
-    // A link that fills its row (its ::after) is as big as the row.
-    const wide = e.tagName === 'A' && getComputedStyle(e, '::after').position === 'absolute' && e.offsetParent, r = (wide || e).getBoundingClientRect();
+    // A link that fills its row (its ::after) is as big as the row. A desk's ::after is only the line under the desk itself.
+    const wide = e.tagName === 'A' && getComputedStyle(e, '::after').position === 'absolute' && getComputedStyle(e).position === 'static' && e.offsetParent, r = (wide || e).getBoundingClientRect();
     if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth || e.checkVisibility?.({ visibilityProperty: true }) === false) continue;
     let top = r.top;
-    if (!bars.some(b => b.e.contains(e))) for (const b of bars) if (r.left < b.r.right && r.right > b.r.left && b.r.top <= top && b.r.bottom > top) top = b.r.bottom;
+    if (!e.closest('.tk') && !bars.some(b => b.e.contains(e))) for (const b of bars) if (r.left < b.r.right && r.right > b.r.left && b.r.top <= top && b.r.bottom > top) top = b.r.bottom;
     if (top < r.bottom) out.push({ left: r.left, right: r.right, top, bottom: r.bottom, row: r.width > 300 && e.matches(':is(a, button):not(.btn), summary') && !e.closest('.hf-side, .hf-rail, .hf-top, .hf-tabs, .p-tabs, .page-head, .hf-head, .dock, .t-dock') });
   }
   return out;
@@ -5482,10 +5483,11 @@ function readable() {
 // A screen that is all rows of a list, with no room between them, gives up as few of those as it can, never a button.
 function clearSpot(from, w, h) {
   const all = pressable(), words = readable(), edge = 8, wordy = 320;
+  const right = Math.max($('view').getBoundingClientRect().right, $('tk')?.getBoundingClientRect().right || 0); // an open conversation has room too
   for (const [no, rows] of [[all, []], [all.filter(r => !r.row), all.filter(r => r.row)]]) {
     let best = null, cost = Infinity;
     const xs = [from.x], ys = [from.y];
-    if (w < innerWidth - 3 * edge) for (let x = edge; x <= $('view').getBoundingClientRect().right - w - edge; x += edge) xs.push(x);
+    if (w < innerWidth - 3 * edge) for (let x = edge; x <= right - w - edge; x += edge) xs.push(x);
     for (let y = edge; y <= innerHeight - h - edge; y += edge / 2) ys.push(y);
     for (const y of ys) for (const x of xs) {
       const far = Math.hypot(x - from.x, y - from.y);
