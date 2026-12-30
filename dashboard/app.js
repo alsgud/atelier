@@ -1713,7 +1713,7 @@ const Inbox = (() => {
     const x = asking && S.asked?.id === S.open ? S.asked : S.shown;
     if (!x || x.id !== S.open || deciding || failedAt || !x.dock.send || (S.ghost && x.id === S.ghost.id)) return;
     if (S.changed?.id === x.id && Date.now() - S.changed.at < CHANGED_HOLD) return;
-    if (Date.now() - S.came < CHANGED_HOLD) return; // it has just opened by itself: that press was meant for the notice
+    if (S.came && Date.now() - S.came < CHANGED_HOLD) return; // it has just opened by itself: that press was meant for the notice
     // Its buttons land where Approve was: the second tap of a double tap is not an answer.
     if (asking && Date.now() - S.askedAt < 600) return;
     const note = asking ? S.note : $('note')?.value.trim() || '';
