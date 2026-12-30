@@ -951,18 +951,28 @@ function staleNotice() {
     + `<div class="links"><a href="#/inbox">${I('inbox')}Open your Inbox</a></div></div></div>`;
 }
 
+// A link can also be opened before this page has heard of its item: it says so until a fresh read has looked (C-79).
+function lookingNotice() {
+  return `<div class="zero"><div class="empty" role="status"><span class="empty-mark is-looking">${I('refresh')}Looking</span>`
+    + '<h2 class="empty-title" id="ttl" tabindex="-1">Looking for this item.</h2>'
+    + '<p>It can take a few seconds to arrive. It opens here by itself as soon as it does.</p></div></div>';
+}
+
 const Inbox = (() => {
   const vt = (name, cls = '') => RM ? '' : ` style="view-transition-name:${name}${cls ? `;view-transition-class:${cls}` : ''}"`;
   const wide = () => matchMedia('(min-width: 1024px)').matches;
   const rowsMove = () => wide();
   const tok = v => parseFloat(getComputedStyle(ROOT).getPropertyValue(v)) || 0;
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  const S = { open: null, dock: 'ready', which: '', note: '', choice: '', items: [], hidden: new Map(), decided: [], ghost: null, active: false, each: new Set(), stale: null, shown: null, gone: false, changed: null, kept: new Map(), wrong: '' };
+  const S = { open: null, dock: 'ready', which: '', note: '', choice: '', items: [], hidden: new Map(), decided: [], ghost: null, active: false, each: new Set(), stale: null, shown: null, gone: false, changed: null, kept: new Map(), wrong: '', seek: null, seen: new Set(), came: 0 };
   // shown: the item exactly as it is drawn, and the only one a press may decide: S.items moves on with every refresh
   // gone: it was drawn as decided elsewhere; changed: { id, at } of the open item once it has been redrawn with new words
   // wrong: why the note being written stops the button that was pressed, when it isn't the dock's usual reason
   // kept: key → the note of a decision that came back while the owner was busy with another item
-  // stale: the key whose "already decided" notice is on screen; it stays until the owner picks something
+  // stale: the key of a link whose item isn't listed, with its notice on screen, until the item comes or the owner picks something
+  // seek: { key, done } while that notice is up; done once a read made after the link was opened hasn't got it either
+  // seen: every key this page has had in its list; one of those that isn't there now has gone, so there is no looking for it
+  // came: when an item opened by itself, on that notice
   // each: projects whose batch of outcomes the owner chose to decide one at a time (Decide each)
   // hidden: key → { x, i, body, r, committed } for decisions inside their Undo window or sent and not yet gone from the server's list
   let ownHash = false;
@@ -1382,6 +1392,7 @@ const Inbox = (() => {
   function sync() {
     const q = expand(state?.queue || []);
     const keys = new Set(q.map(x => x.key));
+    keys.forEach(k => S.seen.add(k));
     // A picture note sent back comes again under the same key, and maybe before this page saw it gone: one at another
     // version than was decided on is a new change to look at.
     for (const x of q) { const h = S.hidden.get(x.key); if (x.kind === 'picture-note' && h?.committed && h.x.q.version !== x.version) keys.delete(x.key); }
@@ -1507,8 +1518,8 @@ const Inbox = (() => {
   }
   function draw() {
     if (!state) { return `<header class="page-head"><h1>Inbox</h1>${liveLine()}</header><div class="hf-body">${loadError('The Inbox')}<aside class="faint" style="font-size:var(--text-sm)">The list comes back when the Inbox loads.</aside></div>`; }
-    if (S.stale !== S.open) S.stale = null; // the owner moved on from the notice
-    const L = list().filter(x => x.id !== S.stale); // even if that key is listed again, the notice stays up
+    if (S.stale !== S.open) S.stale = S.seek = null; // the owner moved on from the notice
+    const L = list();
     // The first-run page only while there is nothing to show: the sign-in and Claude app items belong to no project.
     if (!(state.projects || []).length && !L.length) {
       return head() + `<div class="hf-body"><div class="hf-empty"><h2 id="ttl" tabindex="-1">Nothing needs you yet.</h2><p>Start a project, and everything that needs your say lands here: designs to approve, questions, proof to judge.</p><a class="btn btn-primary" href="#/new">${I('plus')}New project</a></div></div>`;
@@ -1526,8 +1537,8 @@ const Inbox = (() => {
       if (i < 0) L.push(S.shown); else L[i] = S.shown;
     }
     const x = inboxPick(L, S.open);
-    if (!x) return (S.stale = S.open), head() + `<div class="inbox"><section class="focus" aria-labelledby="ttl">${staleNotice()}</section>${queue()}</div>`;
-    S.open = x.id;
+    if (!x) return (S.stale = S.open), seek(S.open), head() + `<div class="inbox"><section class="focus" aria-labelledby="ttl">${S.seek.done ? staleNotice() : lookingNotice()}</section>${queue()}</div>`;
+    S.open = x.id; S.stale = S.seek = null;
     pin(x);
     const t = tname(x.id);
     return head() + `<div class="inbox">
@@ -1546,6 +1557,35 @@ const Inbox = (() => {
     </div>`;
   }
   const cssId = id => String(id).replace(/[^\w-]/g, '_');
+  // The link's item isn't listed: read again, now and once more when any copy the server had from before the link was
+  // opened is too old for it to answer with (READ_FRESH_MS in lib/dashboard.mjs). Only then is it gone. Without an
+  // answer it goes on looking.
+  const SEEK_AGAIN = 5200;
+  function seek(key) {
+    if (S.seek?.key === key) return;
+    const mine = S.seek = { key, done: S.seen.has(key) };
+    if (mine.done) return;
+    const on = () => S.active && S.seek === mine && S.stale === key && S.open === key;
+    (async () => {
+      await wait(0); // not from inside the drawing that found it missing
+      if (on()) await refresh(true).catch(() => {});
+      do {
+        await wait(SEEK_AGAIN);
+        if (on()) await refresh(true).catch(() => {});
+      } while (on() && (failedAt || !state || state.stale));
+      if (!on()) return;
+      mine.done = true;
+      keepPlace(render);
+    })();
+  }
+  // It came: open it where the notice was. The owner asked for it by opening the link, and has opened nothing since (that
+  // clears S.stale). What they are typing beside the Inbox, to a lead, keeps the focus.
+  function arrived() {
+    const at = document.activeElement, free = !at || at === document.body || !!at.closest?.('.focus');
+    S.dock = 'ready'; S.note = S.kept.get(S.open) || ''; S.choice = ''; S.came = Date.now();
+    keepPlace(render);
+    if (free) focusTitle();
+  }
   // Only touch the DOM when the markup changed, so a live refresh never resets what didn't.
   function render(force) {
     // Room held for the last item (keepPlace) would sit blank under another one.
@@ -1673,6 +1713,7 @@ const Inbox = (() => {
     const x = asking && S.asked?.id === S.open ? S.asked : S.shown;
     if (!x || x.id !== S.open || deciding || failedAt || !x.dock.send || (S.ghost && x.id === S.ghost.id)) return;
     if (S.changed?.id === x.id && Date.now() - S.changed.at < CHANGED_HOLD) return;
+    if (Date.now() - S.came < CHANGED_HOLD) return; // it has just opened by itself: that press was meant for the notice
     // Its buttons land where Approve was: the second tap of a double tap is not an answer.
     if (asking && Date.now() - S.askedAt < 600) return;
     const note = asking ? S.note : $('note')?.value.trim() || '';
@@ -1848,8 +1889,8 @@ const Inbox = (() => {
     if (state) sync();
     if (key && key !== S.open && (fresh || !refreshing)) { S.open = key; S.dock = 'ready'; S.note = S.kept?.get(key) || ''; S.choice = ''; }
     if (fresh || !refreshing) { render(true); return; }
-    // The notice is up: leave it be, so it isn't redrawn or read out again every few seconds.
-    if (S.stale && S.stale === S.open) { patch(); return; }
+    // The notice is up: leave it be, so it isn't redrawn or read out again every few seconds, until its item is there.
+    if (S.stale && S.stale === S.open) { if (list().some(x => x.id === S.open)) arrived(); else patch(); return; }
     // A refresh while the owner reads: the open item, its folds and the note being typed stay as they are;
     // only the head and the queue (counts, rows, Working now) are redrawn, and only when they changed.
     const openStill = !!S.open && S.open === prevOpen && list().some(x => x.id === S.open);
@@ -1913,6 +1954,7 @@ const Inbox = (() => {
   function leave() {
     if (!S.active) return;
     S.active = false; S.ghost = null; S.last = '';
+    S.seek = null;
     if (S.stale) S.open = S.stale = null; // coming back to the Inbox is a fresh look, not the old link
     if ($('toasts').firstChild) closeToast(true); else commit();
   }
@@ -5401,28 +5443,112 @@ function toast(text, { error } = {}) {
 // ---------- every toast can be closed (×) or moved ----------
 // Drag it aside and it stays there, for this toast and the next ones (remembered on this device); flick it
 // sideways to dismiss it. Closing a toast with Undo ends its Undo window, as its timer running out does.
+// Wherever that is, it never lies over anything that can be pressed (C-79): it stood bottom left, over the Inbox's main
+// button on a PC. No corner is free on every screen, so it looks for room: on a PC from the right end of the bar at the
+// top, which nothing scrolls under; on a phone from its usual place under the top bar. It then stays there, and moves on
+// only if scrolling or a redraw brings a button under it. Nothing else on the page moves.
 const TOAST_AT = 'atelier.toastAt';
 function toastAt() { try { const v = JSON.parse(localStorage.getItem(TOAST_AT)); return v && Number.isFinite(v.x) && Number.isFinite(v.y) ? v : null; } catch { return null; } }
-function placeToasts() {
-  const box = $('toasts'), at = toastAt();
-  if (!box) return;
-  box.style.translate = at ? `${at.x}px ${at.y}px` : '';
-  if (!at || !box.firstChild) return;
-  // Keep it on screen after a rotation or a smaller window.
-  const r = box.getBoundingClientRect(), x = Math.min(Math.max(at.x, at.x - r.left + 4), at.x + innerWidth - r.right - 4), y = Math.min(Math.max(at.y, at.y - r.top + 4), at.y + innerHeight - r.bottom - 4);
-  if (x !== at.x || y !== at.y) box.style.translate = `${x}px ${y}px`;
+const PRESS = 'a[href], button, input, textarea, select, summary, label, [role="button"], .dock, .t-dock';
+const onTop = (a, b, gap = 0) => a.left < b.right + gap && a.right > b.left - gap && a.top < b.bottom + gap && a.bottom > b.top - gap;
+// What a message must keep clear of, as it shows now: what has scrolled under a bar that sticks isn't there to press.
+function pressable() {
+  const bars = [...document.querySelectorAll('.hf-top, .page-head, .hf-head, .legacy > .top, .p-tabs')].filter(e => getComputedStyle(e).position === 'sticky').map(e => ({ e, r: e.getBoundingClientRect() })).filter(b => b.r.height);
+  const out = [];
+  for (const e of document.querySelectorAll(PRESS)) {
+    if (e.closest('#toasts, .skip')) continue;
+    // A link that fills its row (its ::after) is as big as the row.
+    const wide = e.tagName === 'A' && getComputedStyle(e, '::after').position === 'absolute' && e.offsetParent, r = (wide || e).getBoundingClientRect();
+    if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth || e.checkVisibility?.({ visibilityProperty: true }) === false) continue;
+    let top = r.top;
+    if (!bars.some(b => b.e.contains(e))) for (const b of bars) if (r.left < b.r.right && r.right > b.r.left && b.r.top <= top && b.r.bottom > top) top = b.r.bottom;
+    if (top < r.bottom) out.push({ left: r.left, right: r.right, top, bottom: r.bottom, row: r.width > 300 && e.matches(':is(a, button):not(.btn), summary') && !e.closest('.hf-side, .hf-rail, .hf-top, .hf-tabs, .p-tabs, .page-head, .hf-head, .dock, .t-dock') });
+  }
+  return out;
 }
+// Words and pictures on screen: only better not covered.
+function readable() {
+  const out = [], walk = document.createTreeWalker(document.querySelector('.hf'), NodeFilter.SHOW_TEXT), range = document.createRange();
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.data.trim()) continue;
+    range.selectNodeContents(n);
+    const r = range.getBoundingClientRect();
+    if (r.width && r.bottom > 0 && r.top < innerHeight) out.push(r);
+  }
+  for (const e of document.querySelectorAll('.hf :is(img, video)')) { const r = e.getBoundingClientRect(); if (r.width && r.bottom > 0 && r.top < innerHeight) out.push(r); }
+  return out;
+}
+// The clear spot nearest to `from` for a box of this size. One over words has to be a good deal nearer to be taken.
+// A screen that is all rows of a list, with no room between them, gives up as few of those as it can, never a button.
+function clearSpot(from, w, h) {
+  const all = pressable(), words = readable(), edge = 8, wordy = 320;
+  for (const [no, rows] of [[all, []], [all.filter(r => !r.row), all.filter(r => r.row)]]) {
+    let best = null, cost = Infinity;
+    const xs = [from.x], ys = [from.y];
+    if (w < innerWidth - 3 * edge) for (let x = edge; x <= $('view').getBoundingClientRect().right - w - edge; x += edge) xs.push(x);
+    for (let y = edge; y <= innerHeight - h - edge; y += edge / 2) ys.push(y);
+    for (const y of ys) for (const x of xs) {
+      const far = Math.hypot(x - from.x, y - from.y);
+      if (far >= cost) continue;
+      const box = { left: x, top: y, right: x + w, bottom: y + h };
+      if (no.some(r => onTop(box, r, 4))) continue;
+      const c = far + (words.some(r => onTop(box, r)) ? wordy : 0) + rows.filter(r => onTop(box, r)).length * 2 * wordy;
+      if (c < cost) { cost = c; best = { x, y }; }
+    }
+    if (best) return best;
+  }
+  return from;
+}
+// Where it looks first: the owner's own place if they have dragged it to one, else as told above.
+function toastHome(r) {
+  const at = toastAt(), keep = (v, most) => Math.max(4, Math.min(v, most - 4));
+  if (at) return { x: keep(r.left + at.x, innerWidth - r.width), y: keep(r.top + at.y, innerHeight - r.height) };
+  if (innerWidth < 768) return { x: r.left, y: r.top };
+  const bar = [...document.querySelectorAll('.hf-main :is(.page-head, .hf-head, .top)')].find(e => e.getBoundingClientRect().height)?.getBoundingClientRect() || $('view').getBoundingClientRect();
+  return { x: Math.max(8, bar.right - r.width - 16), y: Math.max(8, bar.top + 4) };
+}
+let toastSpot = null; // { x, y }: the message's place on screen while there is one
+function placeToasts(again) {
+  const box = $('toasts');
+  if (!box) return;
+  if (!box.firstChild) { box.style.translate = box.style.transition = ''; toastSpot = null; return; }
+  const was = again && toastSpot, { width: w, height: h } = box.getBoundingClientRect();
+  // Already standing, and still clear: left alone, whatever would be best now.
+  if (was) {
+    const here = { left: was.x, top: was.y, right: was.x + w, bottom: was.y + h };
+    if (here.bottom <= innerHeight && !pressable().some(r => onTop(here, r))) return;
+  }
+  const from = box.style.translate;
+  box.style.transition = 'none'; box.style.translate = '';
+  const base = box.getBoundingClientRect();
+  toastSpot = clearSpot(was || toastHome(base), w, h);
+  if (was && !RM) { box.style.translate = from; box.getBoundingClientRect(); box.style.transition = 'translate var(--dur-base) var(--ease-out)'; }
+  box.style.translate = `${Math.round(toastSpot.x - base.left)}px ${Math.round(toastSpot.y - base.top)}px`;
+}
+// While it shows: scrolling, a redraw or another window size can bring a button under it. Not while the owner is on it.
+let toastWatch = 0;
+function watchToasts() {
+  if (toastWatch || !$('toasts')?.firstChild) return;
+  toastWatch = requestAnimationFrame(() => {
+    toastWatch = 0;
+    if (!$('toasts')?.querySelector('.toast:is(:hover, .is-dragging, .is-leaving, :focus-within)')) placeToasts(true);
+  });
+}
+for (const e of ['scroll', 'load', 'input']) addEventListener(e, watchToasts, { capture: true, passive: true }); // a picture that loads or a note that grows moves buttons too
 function toastKit(t, close) {
   if (!t || t.dataset.kit) return;
   t.dataset.kit = '1';
   t.insertAdjacentHTML('beforeend', `<button class="toast-close" type="button" aria-label="Close" title="Close">${I('x')}</button>`);
   t.querySelector('.toast-close').addEventListener('click', e => { e.stopPropagation(); close(); });
   placeToasts();
-  const box = $('toasts');
+  const box = $('toasts'), news = new MutationObserver(() => { if (t.isConnected) watchToasts(); else news.disconnect(); });
+  news.observe(document.querySelector('.hf'), { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open', 'data-talk'] });
+  t.addEventListener('pointerleave', () => { if (!d) watchToasts(); }); t.addEventListener('focusout', watchToasts);
   let d = null;
   t.addEventListener('pointerdown', e => {
     if (e.button !== 0 || e.target.closest('button, a')) return;
-    const at = toastAt() || { x: 0, y: 0 }, r = box.getBoundingClientRect();
+    const r = box.getBoundingClientRect(), [x = 0, y = 0] = box.style.translate.split(' ').map(parseFloat), at = { x: x || 0, y: y || 0 };
+    box.style.transition = '';
     d = { id: e.pointerId, sx: e.clientX, sy: e.clientY, at, r, moved: false, last: [{ x: e.clientX, t: performance.now() }] };
     try { t.setPointerCapture(e.pointerId); } catch { /* not a live pointer */ }
   });
@@ -5442,6 +5568,7 @@ function toastKit(t, close) {
     const was = d; d = null;
     t.classList.remove('is-dragging');
     if (!was.moved) return;
+    const now = box.getBoundingClientRect(); toastSpot = { x: now.left, y: now.top };
     const a = was.last[0], b = was.last[was.last.length - 1], v = (b.x - a.x) / Math.max(1, b.t - a.t);
     if (e.type === 'pointerup' && Math.abs(v) > 0.7) {
       // A flick: it flies off that way and closes; the next toast comes back where it was.

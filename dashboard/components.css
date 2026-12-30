@@ -315,12 +315,8 @@ p.dock-msg { margin: 0; }
 .dock-ask .dock-row .btn-secondary { flex: 1 1 0; }
 
 /* ── Toast ────────────────────────────────────────────────────────── */
-/* The toast never covers a dock button or a tab. With a decision dock on screen it anchors to the dock:
-   centred on it, as wide as it (max 440), --space-2 above its top edge, or below it when there is no room above
-   (the screen sets --toast-x, --toast-w and --toast-top from the dock's live position). With no dock (inbox zero),
-   it sits --space-6 above the bottom, and on the phone above the tab bar. Escape or acting on the next item closes it. */
-/* The toast stays out of the content: bottom-left over the sidebar on a computer, under the top bar on a phone.
-   It used to sit right above the dock, over the next item's text. */
+/* Never over anything that can be pressed (C-79): placeToasts() in app.js finds it room and moves it there from this
+   corner, which is only what its place is measured from. On a phone the place under the top bar is the one it tries first. */
 .toasts { position: fixed; z-index: 50; left: var(--space-4); bottom: var(--space-4); display: grid; gap: var(--space-2); width: min(360px, calc(100% - var(--space-8))); }
 .toast { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-md); background: var(--surface-inverse); color: var(--text-inverse); box-shadow: var(--shadow-3); font-size: var(--text-base); animation: toast-in var(--dur-base) var(--ease-out); }
 .toast .icon { color: inherit; }
@@ -341,6 +337,7 @@ p.dock-msg { margin: 0; }
 .empty { display: grid; gap: var(--space-3); max-width: 520px; }
 .empty-title { font-family: var(--font-display); font-weight: var(--weight-regular); font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: var(--tracking-display); }
 .empty p { font-size: var(--text-md); line-height: var(--leading-md); color: var(--text-2); }
+.empty-mark.is-looking { color: var(--text-2); } /* green is for done */
 .empty-mark { color: var(--done); display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 
 /* Decided today: a quiet ledger on inbox zero. */

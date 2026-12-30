@@ -1,4 +1,5 @@
-// An old Inbox link stays on its "Already decided" notice through the dashboard's own refreshes, and adding or
+// An old Inbox link stays on its "Already decided" notice through the dashboard's own refreshes, until its item is
+// listed after all (C-79; the browser's side of that is test/ui-early-link.test.mjs), and adding or
 // removing a passkey asks for Face ID when the server says to. The fault: the refresh every 15 s forgot the unknown
 // key and opened the first waiting item, live buttons and all, where the owner was still reading the notice. Runs the
 // Inbox and pkSigned() from dashboard/app.js with a stand-in page; the real browser run is in the task's evidence.
@@ -19,6 +20,7 @@ const piece = (head, close) => {
 
 // The Inbox as the page runs it. #view holds the last markup written to it; nothing else on the page exists.
 function inbox(...ids) {
+  const reads = []; // one for each time the page asks the server afresh; call it to answer
   const view = { innerHTML: '', writes: 0, style: { removeProperty() {} }, querySelector: s => s === '.page-head' && view.innerHTML.includes('page-head') ? {} : null };
   const node = new Proxy(view, { set: (o, k, v) => { if (k === 'innerHTML') o.writes++; o[k] = v; return true; } });
   const ctx = {
@@ -29,7 +31,8 @@ function inbox(...ids) {
     liveLine: () => '', talkBtn: () => '', talkAbout: () => '', loadError: () => '', faceRisky: () => false, faceOn: () => false,
     matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ getPropertyValue: () => '' }),
     keepPlace: draw => draw(), renderChrome: () => {}, scrollTo: () => {}, history: { replaceState: (a, b, h) => { ctx.location.hash = h; } },
-    addEventListener: () => {}, setTimeout, clearTimeout, ownHash: false, CSS: { escape: s => s }, vtSeq: 0,
+    addEventListener: () => {}, setTimeout: (f, ms) => setTimeout(f, ms > 1000 ? 5 : ms), clearTimeout, // the wait before looking again
+    refresh: () => new Promise(r => reads.push(r)), ownHash: false, CSS: { escape: s => s }, vtSeq: 0,
     document: { hidden: false, activeElement: null, addEventListener: () => {}, querySelector: () => null, querySelectorAll: () => [] },
     $: id => id === 'view' ? node : { firstChild: null, focus() {} },
     // item(q) builds the words for each kind of decision; only the parts the screen needs are stood in here.
@@ -37,7 +40,7 @@ function inbox(...ids) {
   };
   vm.createContext(ctx);
   const whole = piece('const Inbox = (() => {', '\n})();\n').replace(/\n  function item\(q\) \{[\s\S]*?\n  \}\n(?=\n|  \/\/)/, '\n');
-  vm.runInContext(`${piece('function inboxPick(', '\n}\n')}${piece('function staleNotice(', '\n}\n')}${whole}this.Inbox = Inbox;`, ctx);
+  vm.runInContext(`${piece('function inboxPick(', '\n}\n')}${piece('function staleNotice(', '\n}\n')}${piece('function lookingNotice(', '\n}\n')}${whole}this.Inbox = Inbox;`, ctx);
   const q = id => ({ key: id, kind: 'plan', id, project: 'shop', title: `Title of ${id}` });
   ctx.state.queue = ids.map(q);
   const settle = () => new Promise(r => setImmediate(r));
@@ -49,16 +52,23 @@ function inbox(...ids) {
     refresh: key => ctx.Inbox.show(key, { refreshing: true }),
     follow: async hash => { ctx.location.hash = hash; ctx.Inbox.ownsHash(); await settle(); },
     leave: () => ctx.Inbox.leave(),
+    // The server answers the page's own two looks for the item (`with`: what it then lists).
+    looked: async (key, stale) => { for (let i = 0; i < 2 && LOOKING.test(view.innerHTML); i++) { while (!reads.length) await new Promise(r => setTimeout(r, 2)); ctx.state = { ...ctx.state, stale }; ctx.Inbox.show(key, { refreshing: true }); reads.shift()(); await settle(); } },
+    asked: () => reads.length,
   };
 }
 const NOTICE = /Already decided, or changed since this link was sent/;
+const LOOKING = /Looking for this item/;
+const looking = p => { assert.match(p.html(), LOOKING); assert.doesNotMatch(p.html(), NOTICE); assert.doesNotMatch(p.html(), /data-act=/, 'no decision buttons'); };
 const noticed = p => { assert.match(p.html(), NOTICE); assert.doesNotMatch(p.html(), /data-act=/, 'no decision buttons'); };
 const showing = (p, id) => { assert.doesNotMatch(p.html(), NOTICE); assert.match(p.html(), new RegExp(`id="ttl"[^>]*>Title of ${id}<`)); assert.match(p.html(), /data-act="primary"/); };
 
-test('an old link keeps its notice through three refreshes, when the tap or the first load draws it', () => {
+test('an old link keeps its notice through three refreshes, when the tap or the first load draws it', async () => {
   for (const first of ['open', 'refresh']) {
     const p = inbox('a', 'b');
     p[first]('gone');
+    looking(p);
+    await p.looked('gone');
     noticed(p);
     const writes = p.writes();
     for (let i = 0; i < 3; i++) { p.refresh('gone'); noticed(p); }
@@ -66,10 +76,45 @@ test('an old link keeps its notice through three refreshes, when the tap or the 
   }
 });
 
-test('it stays when the queue changes, empties, or lists that key again', () => {
+test('it stays when the queue changes or empties, and opens the item once that is listed', async () => {
   const p = inbox('a');
   p.open('gone');
-  for (const now of [['a', 'b'], [], ['gone', 'a'], ['gone']]) { p.queue(...now); p.refresh('gone'); noticed(p); }
+  await p.looked('gone');
+  for (const now of [['a', 'b'], []]) { p.queue(...now); p.refresh('gone'); noticed(p); }
+  p.queue('a', 'gone');
+  p.refresh('gone');
+  showing(p, 'gone');
+});
+
+test('it looks before it says so: an item the page had not heard of opens as soon as it is listed', () => {
+  const p = inbox('a');
+  p.open('early');
+  looking(p);
+  p.refresh('early');
+  looking(p); // the page's own refresh is no proof: the server may have answered from before the link was opened
+  p.queue('a', 'early');
+  p.refresh('early');
+  showing(p, 'early');
+});
+
+test('answers from an old build don’t count as having looked', async () => {
+  const p = inbox('a');
+  p.open('early');
+  await p.looked('early', true);
+  looking(p);
+  await p.looked('early', false);
+  noticed(p);
+});
+
+test('one this page has had and that has left is gone at once', async () => {
+  const p = inbox('a', 'b');
+  p.open('a');
+  p.queue('b');
+  p.refresh('a');
+  await p.follow('#/inbox/b');
+  showing(p, 'b');
+  await p.follow('#/inbox/a');
+  noticed(p);
 });
 
 test('the notice gives way to what the owner picks, and to a fresh visit', async () => {
@@ -85,12 +130,13 @@ test('the notice gives way to what the owner picks, and to a fresh visit', async
   await q.follow('#/inbox');
   showing(q, 'a');
 
-  const listed = inbox('a');
-  listed.open('gone');
-  listed.queue('a', 'gone');
-  listed.refresh('gone');
-  await listed.follow('#/inbox/gone'); // its row in the list
-  showing(listed, 'gone');
+  // What the owner opened since stays, when the first link's item comes.
+  const listed = inbox('a', 'b');
+  listed.open('early');
+  await listed.follow('#/inbox/b');
+  listed.queue('a', 'b', 'early');
+  listed.refresh('b');
+  showing(listed, 'b');
 
   const back = inbox('a', 'b');
   back.open('gone');

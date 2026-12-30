@@ -143,6 +143,7 @@ function makeDom() {
     getElementById: id => html.querySelector(`#${id}`), createElement: t => new El(t), createElementNS: (_, t) => new El(t),
     querySelector: s => html.querySelector(s), querySelectorAll: s => html.querySelectorAll(s),
     addEventListener: (t, f) => doc.listeners.push([t, f]), removeEventListener() {},
+    createTreeWalker: () => ({ nextNode: () => null }), createRange: () => ({}), // nothing has a size here, so no words to keep clear of
   });
   return doc;
 }
@@ -161,7 +162,7 @@ function open(hash, server) {
     matchMedia: q => ({ matches: /reduced-motion/.test(q), addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '', position: 'static' }),
     localStorage: { getItem: () => null, setItem() {} }, addEventListener() {}, removeEventListener() {}, URLSearchParams, URL, Intl, atob, btoa, console,
     CSS: { escape: s => String(s).replace(/[^\w-]/g, c => `\\${c}`) }, Date: Clock, performance, queueMicrotask,
-    MutationObserver: class { observe() {} }, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    NodeFilter: { SHOW_TEXT: 4 }, MutationObserver: class { observe() {} disconnect() {} }, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
     requestAnimationFrame: f => page.setTimeout(f, 16), cancelAnimationFrame: id => page.clearTimeout(id),
     setTimeout: (f, ms = 0) => { timers.push({ id: ++n, at: clock + ms, f }); return n; },
     clearTimeout: id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); },
