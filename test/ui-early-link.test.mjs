@@ -49,6 +49,7 @@ before(async () => {
   put(path.join(HOME, 'runs', 'bb22', 'QUESTIONS.md'), '# Questions\n\n## Which colour should the form be?\nContext: made up.\nOptions: A) Red B) Blue\n');
   const port = await freePair(), log = console.log;
   console.log = () => {}; const server = dashboard.serve({ port, tailscale: false }); await started(server); console.log = log;
+  server.prependListener('request', (req, res) => { if (!req.url.startsWith('/api/overview')) return; const r = { at: Date.now(), took: 0 }; served.push(r); res.once('close', () => { r.took = Math.max(1, Date.now() - r.at); }); });
   server.keepAliveTimeout = 120_000; // or a test that waits a while finds its connection just closed
   const base = `http://127.0.0.1:${port}`, r = await fetch(`${base}/login`, { method: 'POST', body: new URLSearchParams({ token: dashboard.token() }), redirect: 'manual' });
   S = { base, server, cookie: r.headers.get('set-cookie').split(';')[0] };
@@ -65,6 +66,14 @@ const BROWSER = [process.env.ATELIER_TEST_BROWSER,
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p => p && fs.existsSync(p));
 const SKIP = !BROWSER ? 'no Edge or Chrome on this machine' : typeof WebSocket !== 'function' ? 'needs Node 22 or newer' : false;
 let profiles = 0;
+// What each page asked the server for, and what came back: kept so that a wait that runs out can say what happened. It
+// goes round the page's fetch last, so it sees what the page sees, made-up answers too.
+const WATCHED = `{ const real = window.fetch, reads = window.readsMade = []; window.fetch = async (u, o) => { if (!String(u).startsWith('/api/overview')) return real(u, o);
+  const from = performance.now(), r = { at: Math.round(from), wait: String(u).includes('wait'), took: null, said: 'no answer' }, end = said => { r.took = Math.round(performance.now() - from); r.said = said; }; reads.push(r);
+  try { const a = await real(u, o); r.said = 'answer begun, not ended'; a.clone().json().then(j => end(!a.ok ? 'HTTP ' + a.status : j.stale ? 'stale' : 'fresh'), e => end(String(e))); return a; } catch (e) { end(String(e)); throw e; } }; }`;
+// The same from the server's side, to tell a read the server never answered from one the page never got.
+const served = [];
+const serverSaid = () => { const open = served.filter(r => !r.took), took = served.filter(r => r.took).map(r => r.took); return `the server had ${served.length} overview reads from all pages, the slowest ${Math.max(0, ...took)} ms, ${open.length} still open${open.length ? ` (for ${open.map(r => Date.now() - r.at).join(', ')} ms)` : ''}`; };
 async function browser() {
   const child = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${path.join(root, `profile-${++profiles}`)}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((ok, no) => { let said = ''; const late = setTimeout(() => no(new Error('the headless browser didn’t start')), 30_000); child.stderr.on('data', d => { said += d; const m = /DevTools listening on (ws:\S+)/.exec(said); if (m) { clearTimeout(late); ok(m[1]); } }); child.once('error', no); });
@@ -79,16 +88,30 @@ async function browser() {
       const { browserContextId } = await send('Target.createBrowserContext'), { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId }), { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }), to = (m, p) => send(m, p, sessionId), [name, value] = S.cookie.split('='), phone = w < 768;
       await to('Runtime.enable'); await to('Page.enable'); await to('Emulation.setFocusEmulationEnabled', { enabled: true }); // several pages at once, each as if it were in front
       await to('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: phone }); if (phone) await to('Emulation.setTouchEmulationEnabled', { enabled: true });
-      await to('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('atelier-theme', '${theme}'); } catch { /* about:blank */ }\n${first}` });
+      await to('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('atelier-theme', '${theme}'); } catch { /* about:blank */ }\n${first}\n${WATCHED}` });
       await to('Network.setCookie', { name, value, url: S.base }); await to('Page.navigate', { url: `${S.base}/${hash}` });
       const run = async expression => { const r = await to('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
-      const see = (x, what, ms = 20_000) => until(() => run(x).catch(() => false), `${what} (${w} px, ${theme})`, ms);
+      // The Inbox keeps what it is looking for to itself (S in app.js), so it is read from the scope of one of its functions.
+      const seeking = async () => {
+        const props = async o => to('Runtime.getProperties', { objectId: o.objectId, ownProperties: true }), value = (r, name) => r.result.find(x => x.name === name)?.value;
+        const scopes = (await props((await to('Runtime.evaluate', { expression: 'Inbox.show' })).result)).internalProperties.find(x => x.name === '[[Scopes]]').value;
+        const own = value(await props(value(await props(scopes), '0')), 'S');
+        return (await to('Runtime.callFunctionOn', { objectId: own.objectId, returnByValue: true, functionDeclaration: 'function () { const { seek, stale, open, active } = this; return { seek, stale, open, active }; }' })).result.value;
+      };
+      const story = async () => {
+        const or = (p, no) => p.then(JSON.stringify, e => `${no}: ${e.message}`);
+        const [page, inbox, reads] = await Promise.all([or(run(`({ says: document.querySelector('#ttl')?.textContent || null, state: !!state, stale: !!state?.stale, failedAt: failedAt && Math.round(failedAt - performance.timeOrigin), refreshing: !!refreshing, hidden: document.hidden, openFor: Math.round(performance.now()), sinceLoad: new Date(performance.timeOrigin).toISOString() })`), 'the page didn’t say'), or(seeking(), 'the Inbox didn’t say'), run('readsMade').catch(e => e.message)]);
+        // The first reads and the last ones: a page that asks for 90 s makes hundreds.
+        const some = Array.isArray(reads) ? reads.length > 24 ? [...reads.slice(0, 8), null, ...reads.slice(-15)] : reads : [];
+        return [`page: ${page}`, `Inbox: ${inbox}`, `overview reads by this page: ${Array.isArray(reads) ? `${reads.length}${some.map(r => !r ? '\n    …' : `\n    at ${r.at} ms${r.wait ? ', wait' : ''}: ${r.said}${r.took === null ? '' : ` after ${r.took} ms`}`).join('')}` : reads}`, serverSaid(), `errors in the browser: ${errors.join(' | ') || 'none'}`].join('\n  ');
+      };
+      const see = async (x, what, ms = 20_000) => { let threw = ''; try { return await until(() => run(x).then(v => { threw = ''; return v; }, e => { threw = e.message; return false; }), `${what} (${w} px, ${theme})`, ms); } catch (e) { throw new Error(`${e.message}\n  ${threw ? `the last look failed: ${threw}\n  ` : ''}${await story()}`); } };
       const mouse = (type, x, y) => to('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 }), touch = (type, ...p) => to('Input.dispatchTouchEvent', { type, touchPoints: p });
       const tap = async (x, y) => { if (phone) { await touch('touchStart', { x, y }); await touch('touchEnd'); } else { await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); } };
       // A real press in the middle of what q names, once it stands still and is what lies there.
       const press = async q => { await see(`(() => { const e = document.querySelector('${q}'); e?.scrollIntoView({ block: 'nearest', behavior: 'instant' }); return !!e; })()`, q); await tap(...await see(`(async () => { const e = document.querySelector('${q}'), at = () => { const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }, a = at(); await new Promise(r => setTimeout(r, 120)); const c = at(), top = document.elementFromPoint(...c); return a.join() === c.join() && (e === top || e.contains(top)) && c; })()`, `${q} to press`)); };
       const shot = async file => { if (!SHOTS) return; const { data } = await to('Page.captureScreenshot', { format: 'png' }); fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `${file}-${w}-${theme}.png`), Buffer.from(data, 'base64')); };
-      return { run, see, press, tap, mouse, shot, to, phone, go: hash => run(`location.hash = ${JSON.stringify(hash)}; true`), type: text => to('Input.insertText', { text }), text: q => run(`document.querySelector('${q}')?.innerText || ''`), close: () => send('Target.disposeBrowserContext', { browserContextId }) };
+      return { run, see, story, press, tap, mouse, shot, to, phone, go: hash => run(`location.hash = ${JSON.stringify(hash)}; true`), type: text => to('Input.insertText', { text }), text: q => run(`document.querySelector('${q}')?.innerText || ''`), close: () => send('Target.disposeBrowserContext', { browserContextId }) };
     } };
 }
 
@@ -155,6 +178,28 @@ test('on a PC so busy that every read is slow, it still ends by saying the item 
   const b = await browser(); t.after(() => b.close());
   const pages = await Promise.all([SIZES[0], SIZES[3]].map(([w, h, theme]) => b.page(w, h, theme, `#/inbox/${enc(`ask:${G}:A-901`)}`, SLOW)));
   await Promise.all(pages.map(async p => { await p.see(DRAWN, 'the Inbox', 90_000); await p.see(SAYS_GONE, 'word that it is gone', 90_000); }));
+  assert.deepEqual(b.errors, []);
+});
+
+// What kept the page looking for ever, made up at its edge (e554): a read that never comes back (its own first one, or the
+// one it looks with, while its other reads go on), and reads that always end just after a stale answer went out: 8.35 s,
+// where the page asks again 0.25 s after an answer that took 4 s. And the other way round: with nothing but old copies, or
+// nothing but errors, it must go on looking, because the server has not really said that the item is gone.
+const EDGE = answer => `{ const real = window.fetch; let n = 0; window.fetch = async (u, o) => { if (!String(u).startsWith('/api/overview')) return real(u, o); n++; ${answer} return real(u, o); }; }`;
+const LOST = n => EDGE(`if (n === ${n}) return new Promise((_, no) => o?.signal?.addEventListener('abort', () => no(o.signal.reason)));`);
+const OLD_COPIES = EDGE(`if (n > 1) return new Response(JSON.stringify({ ...await (await real(u, o)).json(), stale: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });`);
+const ERRORS = EDGE(`if (n > 1) return new Response('{}', { status: 500 });`);
+test('a read that never comes back, or always ends too late, does not keep it looking; old copies and errors do', { skip: SKIP, timeout: 300_000 }, async t => {
+  const b = await browser(); t.after(() => b.close());
+  const open = (i, first) => { const [w, h, theme] = SIZES[i]; return b.page(w, h, theme, `#/inbox/${enc(`ask:${G}:A-902`)}`, first); };
+  const gone = (p, why) => p.see(SAYS_GONE, `word that it is gone, with ${why}`, 90_000);
+  const two = await Promise.all([open(0, LOST(2)), open(3, SLOW.replace('wait(7000)', 'wait(8350)'))]);
+  await Promise.all([gone(two[0], 'a read lost while it looks'), gone(two[1], 'reads that end too late')]);
+  await Promise.all(two.map(p => p.close()));
+  const [first, old, errors] = await Promise.all([open(0, LOST(1)), open(1, OLD_COPIES), open(3, ERRORS)]);
+  await Promise.all([old, errors].map(p => p.see(DRAWN, 'the Inbox', 90_000)));
+  await gone(first, 'the first read lost'); // over half a minute, for the other two to go wrong in
+  for (const p of [old, errors]) { const said = await p.text('.focus'); assert.match(said, LOOKING, await p.story()); assert.doesNotMatch(said, GONE); }
   assert.deepEqual(b.errors, []);
 });
 
@@ -227,7 +272,8 @@ async function survey(t, sizes, parts, each) {
   })));
   assert.deepEqual(wrong.sort(), []); assert.deepEqual(b.errors, []);
 }
-const SHOW = `(async () => { document.querySelector('.toast-close')?.click(); toast(${JSON.stringify(SAY)}, { error: true }); await new Promise(r => setTimeout(r, 300)); return true; })()`;
+// It stays up until it is closed: on a busy PC it had gone by itself, after 3 s, before it was measured.
+const SHOW = `(async () => { document.querySelector('.toast-close')?.click(); toast(${JSON.stringify(SAY)}, { error: true }); clearTimeout(toast.timer); await new Promise(r => setTimeout(r, 300)); return true; })()`;
 // At rest: a move starts at the next frame, and on a busy PC it can still be under way after any fixed wait.
 const REST = `(async () => { const frame = () => new Promise(r => requestAnimationFrame(r)); await frame(); await frame(); await frame(); await Promise.all(document.querySelector('#toasts').getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))); return true; })()`;
 async function look(p, name, bad) {
@@ -254,7 +300,7 @@ test('nor on a project’s pages, a task’s page, Settings and the lists, at ei
   await look(p, name, bad);
   // Scrolled along under the message as it stands: it steps aside when a button comes.
   for (let y = 60; y <= 300 && await p.run(`scrollTo({ top: ${y}, behavior: 'instant' }), scrollY === ${y}`); y += 80) {
-    await p.run(SHOW.replace(/toast\(.*?\); await/, 'if (!document.querySelector(".toast")) toast("Saved."); await')); await p.run(`scrollTo({ top: ${y + 35}, behavior: 'instant' }); true`); await sleep(100); await p.run(REST);
+    await p.run(SHOW.replace(/toast\(.*?\); clearTimeout.*?; await/, 'if (!document.querySelector(".toast")) toast("Saved."); clearTimeout(toast.timer); await')); await p.run(`scrollTo({ top: ${y + 35}, behavior: 'instant' }); true`); await sleep(100); await p.run(REST);
     const over = await p.run(COVERED); if (over.length) bad(`${name}, scrolled`, [].concat(over).join(' | '));
   }
   if (await p.run(BOTTOM)) { await sleep(150); await look(p, `${name}-end`, bad); }
