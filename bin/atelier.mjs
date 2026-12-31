@@ -27,6 +27,7 @@ import { areaList } from '../lib/view.mjs';
 import { pictureFile } from '../lib/project-map.mjs';
 import * as checklist from '../lib/checklist.mjs';
 import * as passcache from '../lib/passcache.mjs';
+import { failedLine, failedOr } from '../lib/failed-tests.mjs';
 import * as journal from '../lib/journal.mjs';
 import * as tidy from '../lib/tidy.mjs';
 import * as ledger from '../lib/ledger.mjs';
@@ -962,7 +963,7 @@ function landNow(id, started) {
   if (cards.cancelled(cards.load(id).meta)) throw calledOff();
   if (!check.ok) {
     cards.update(id, { reason: `for the lead: bringing it in failed, the full tests fail on the latest build${was ? ` (before: ${was.replace(/^for the lead: /, '')})` : ''}` });
-    throw new Error(`the check fails on ${m.branch} merged with the latest base (${cmd}):\n${String(check.tail || '').split('\n').slice(-12).join('\n')}`);
+    throw new Error(`the check fails on ${m.branch} merged with the latest base (${cmd}):\n${failedLine(check.failed, 20) || failedOr(check.tail)}`);
   }
   const base = m.base || 'main';
   const tip = gitx.head(worktree);
