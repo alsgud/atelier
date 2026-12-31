@@ -116,18 +116,29 @@ test('a link opened before its item is there says it is looking, and opens the i
   assert.deepEqual(b.errors, []);
 });
 
-test('an item that really is gone says so, and one that comes back later still opens', { skip: SKIP, timeout: 120_000 }, async t => {
+// A full suite on a busy PC once ran out of the wait with four pages loading at once. So the pages are made two at a
+// time, and each is drawn before the wait for its word starts. The waits are long because nothing here measures speed:
+// a page that looks for ever still fails them. Most of the test's usual 35 s is the last step: what comes back is found
+// by the page's own news every 15 s, and the first of those is answered from the copy the server had, so it takes two.
+const DRAWN = `${READY} && !!document.querySelector('.focus #ttl')`;
+const SAYS_GONE = `/Already decided/.test(document.querySelector('.focus')?.innerText || '')`;
+test('an item that really is gone says so, and one that comes back later still opens', { skip: SKIP, timeout: 480_000 }, async t => {
   const b = await browser(); t.after(() => b.close());
-  const pages = await Promise.all(SIZES.map(([w, h, theme]) => b.page(w, h, theme, `#/inbox/${enc(`ask:${G}:A-900`)}`)));
-  await Promise.all(pages.map(async p => {
-    await p.see(`/Already decided/.test(document.querySelector('.focus')?.innerText || '')`, 'word that it is gone', 45_000);
-    assert.doesNotMatch(await p.text('.focus'), LOOKING); await p.shot('link-gone');
-    await sleep(2500); assert.match(await p.text('.focus'), GONE, 'and it stays');
-  }));
+  const pages = [];
+  for (let i = 0; i < SIZES.length; i += 2) {
+    const two = await Promise.all(SIZES.slice(i, i + 2).map(([w, h, theme]) => b.page(w, h, theme, `#/inbox/${enc(`ask:${G}:A-900`)}`)));
+    await Promise.all(two.map(async p => {
+      await p.see(DRAWN, 'the Inbox', 90_000);
+      await p.see(SAYS_GONE, 'word that it is gone', 90_000);
+      assert.doesNotMatch(await p.text('.focus'), LOOKING); await p.shot('link-gone');
+      await sleep(2500); assert.match(await p.text('.focus'), GONE, 'and it stays');
+    }));
+    pages.push(...two);
+  }
   // The very item turns up after all (made with that number).
   const file = path.join(HOME, 'projects', G, 'asks.json'), list = JSON.parse(fs.readFileSync(file, 'utf8')), one = { ...list[0], id: 'A-900', title: 'Back again', thread: [], status: 'open' };
   fs.writeFileSync(file, JSON.stringify([...list, one]));
-  await Promise.all(pages.map(p => p.see(OPEN('Back again'), 'it to open', 40_000)));
+  await Promise.all(pages.map(p => p.see(OPEN('Back again'), 'it to open', 90_000)));
   fs.writeFileSync(file, JSON.stringify(list));
   assert.deepEqual(b.errors, []);
 });
@@ -140,10 +151,10 @@ const SLOW = `{ const real = window.fetch, wait = ms => new Promise(r => setTime
   window.fetch = async (u, o) => { if (!String(u).startsWith('/api/overview')) return real(u, o); if (!copy) await build(); let stale = false;
     if (performance.now() - at > 5000) { const b = build(); if (String(u).includes('wait')) stale = !(await Promise.race([b.then(() => true), wait(4000)])); }
     return new Response(JSON.stringify(stale ? { stale, ...copy } : copy), { status: 200, headers: { 'Content-Type': 'application/json' } }); }; }`;
-test('on a PC so busy that every read is slow, it still ends by saying the item is gone', { skip: SKIP, timeout: 90_000 }, async t => {
+test('on a PC so busy that every read is slow, it still ends by saying the item is gone', { skip: SKIP, timeout: 240_000 }, async t => {
   const b = await browser(); t.after(() => b.close());
   const pages = await Promise.all([SIZES[0], SIZES[3]].map(([w, h, theme]) => b.page(w, h, theme, `#/inbox/${enc(`ask:${G}:A-901`)}`, SLOW)));
-  await Promise.all(pages.map(p => p.see(`/Already decided/.test(document.querySelector('.focus')?.innerText || '')`, 'word that it is gone', 45_000)));
+  await Promise.all(pages.map(async p => { await p.see(DRAWN, 'the Inbox', 90_000); await p.see(SAYS_GONE, 'word that it is gone', 90_000); }));
   assert.deepEqual(b.errors, []);
 });
 
