@@ -54,6 +54,8 @@ test('both forms of node --test name each failed test with its file, without to-
   }
   assert.equal(failedLine(nodeTest('a.test.mjs', 'b.test.mjs')), 'a.test.mjs: breaks # here; a.test.mjs: inner breaks; a.test.mjs: child breaks; and 1 more');
   assert.equal(failedLine(nodeTest('b.test.mjs')), 'b.test.mjs', 'a file that failed to load is named once');
+  const several = [nodeTest('--test-reporter=tap', 'b.test.mjs'), nodeTest('--test-reporter=spec', 'a.test.mjs'), 'no names here', nodeTest('b.test.mjs')];
+  assert.equal(failedLine(several), 'b.test.mjs; a.test.mjs: breaks # here; a.test.mjs: inner breaks; and 1 more', 'several commands: each is read by itself');
 });
 
 test('output cut off before the closing list still names what had failed', () => {

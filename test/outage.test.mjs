@@ -254,15 +254,19 @@ test('a failed full suite or outcome is kept for the next round and named; hidde
   plan(p2);
   fs.mkdirSync(path.join(project.PROJECTS, p2), { recursive: true });
   const c = decisions.loadCriteria(p2);
-  c.criteria.push({ id: 'AC-1', statement: 's', kind: 'test', verify: suite, status: 'approved' });
+  fs.writeFileSync(path.join(repo, 'y.test.mjs'), "import { test } from 'node:test';\ntest('opens the inbox', () => { throw new Error('no'); });\n");
+  git('add', '.'); git('commit', '-qm', 'another test');
+  c.criteria.push({ id: 'AC-1', statement: 's', kind: 'test', verify: suite, status: 'approved' }, { id: 'AC-2', statement: 's', kind: 'test', verify: suite.replace('x.test', 'y.test'), status: 'approved' });
   writeJson(path.join(project.PROJECTS, p2, 'criteria.json'), c);
   const hold = decisions.holdoutDir(p2);
   fs.mkdirSync(hold, { recursive: true });
   fs.writeFileSync(path.join(hold, 'holdout.json'), JSON.stringify({ command: `"${process.execPath}" -e "console.log('SECRET');process.exit(1)"` }));
-  card('cri1', { project: p2, evidence: 'none', criteria: 'AC-1' });
-  claude(DONE);
+  card('cri1', { project: p2, evidence: 'none', criteria: 'AC-1,AC-2', iterations: 2 });
+  const told = claude(DONE);
   await runner.run('cri1');
-  assert.match(eventsOf('cri1', 'criteria')[0], /^0\/1 criteria pass, holdout FAIL: x\.test\.mjs: keeps the passkey$/);
-  assert.match(lastCheck('cri1'), /^FAIL \(exit criteria\)\nAC-1 FAILED:[\s\S]*keeps the passkey[\s\S]*Hidden holdout tests failed\./);
-  assert.doesNotMatch(lastCheck('cri1'), /SECRET/);
+  assert.equal(eventsOf('cri1', 'criteria')[0], '0/2 criteria pass, holdout FAIL: x.test.mjs: keeps the passkey; y.test.mjs: opens the inbox');
+  assert.match(lastCheck('cri1'), /^FAIL \(exit criteria\)\nFailed tests: x\.test\.mjs: keeps the passkey; y\.test\.mjs: opens the inbox\n\nAC-1 FAILED:[\s\S]*AC-2 FAILED:[\s\S]*Hidden holdout tests failed\./);
+  // The next round of the same run is told the names too, not only one that reads the file.
+  assert.match(told[1], /Failed tests: x\.test\.mjs: keeps the passkey; y\.test\.mjs: opens the inbox\n/);
+  assert.doesNotMatch(lastCheck('cri1') + told[1] + events.read().filter(e => e.id === 'cri1').map(e => e.msg).join('\n'), /SECRET/);
 });
