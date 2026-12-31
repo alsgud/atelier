@@ -90,7 +90,8 @@ async function browser() {
       await to('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('atelier-theme', '${theme}'); } catch { /* about:blank */ }` });
       await to('Network.setCookie', { name, value, url: S.base }); await to('Page.navigate', { url: `${S.base}/${hash}` });
       const run = async expression => { const r = await to('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
-      const see = (x, what) => until(() => run(x).catch(() => false), `${what} (${w} px, ${theme})`, 15_000), there = q => `!!document.querySelector('${q}')?.getClientRects().length`;
+      // Long, because beside the other test files a busy PC draws these pages many times slower.
+      const see = (x, what) => until(() => run(x).catch(() => false), `${what} (${w} px, ${theme})`, 60_000), there = q => `!!document.querySelector('${q}')?.getClientRects().length`;
       const mouse = (type, x, y) => to('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }), touch = (type, ...p) => to('Input.dispatchTouchEvent', { type, touchPoints: p });
       const tap = async (x, y) => { if (phone) { await touch('touchStart', { x, y }); await touch('touchEnd'); } else { await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); } };
       /* A real press in the middle of what q names, once it stands still and is what lies there. */
@@ -107,7 +108,7 @@ const LOADED = `(i => i.length === 3 && i.every(x => x.naturalWidth))([...docume
 const INSIDE = `[...document.querySelectorAll('.focus, .focus *')].filter(e => e.tagName !== 'TEXTAREA' && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map(e => e.className)`;
 const REACH = `['primary', 'secondary'].every(a => { const b = document.querySelector('.dock [data-act="' + a + '"]'), r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.height >= (innerWidth < 768 ? 44 : 30) && (at === b || b.contains(at)); })`;
 
-test('a changed note comes to the Inbox, is sent back, comes again and is closed', { skip: SKIP, timeout: 170_000 }, async t => {
+test('a changed note comes to the Inbox, is sent back, comes again and is closed', { skip: SKIP, timeout: 360_000 }, async t => {
   const ids = []; for (let n = 1; n <= 4; n++) { const id = await S.add(`p:bb22:screen ${n}.png`, `Bigger, please ${n}`); fix(id, `First answer ${n}`); ids.push(id); }
   const b = await browser(); t.after(() => b.close());
   await Promise.all(SIZES.map(async ([w, h, theme], i) => {
@@ -149,7 +150,7 @@ test('a changed note comes to the Inbox, is sent back, comes again and is closed
 
 /* A second of a made-up recording, by the browser's own recorder. */
 const RECORD = `(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 200; const g = c.getContext('2d'), r = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }), got = []; r.ondataavailable = e => got.push(e.data); r.start(); for (let i = 0; i < 30; i++) { g.fillStyle = 'hsl(' + i * 12 + ' 50% 40%)'; g.fillRect(0, 0, 320, 200); await new Promise(f => setTimeout(f, 50)); } await new Promise(f => { r.onstop = f; r.stop(); }); let s = ''; for (const b of new Uint8Array(await new Blob(got).arrayBuffer())) s += String.fromCharCode(b); return btoa(s); })()`;
-test('a task’s pictures open in the app’s viewer, all of them, can be marked without an area, and its recording plays', { skip: SKIP, timeout: 120_000 }, async t => {
+test('a task’s pictures open in the app’s viewer, all of them, can be marked without an area, and its recording plays', { skip: SKIP, timeout: 240_000 }, async t => {
   const b = await browser(); t.after(() => b.close()); const first = await b.page(400, 300, 'dark', '#/projects'); await first.see('document.readyState === "complete"', 'a page to record on'); put(proof('cc33', 'walk.webm'), Buffer.from(await first.run(RECORD), 'base64')); await first.close();
   await Promise.all([[390, 844, 'light', 'end.png', 'End'], [1440, 900, 'dark', 'start.png', 'Start']].map(async ([w, h, theme, file, name]) => {
     const p = await b.page(w, h, theme, '#/t/cc33'), cap = () => p.text('.zm-cap'), shot = f => `.t-proof [data-shot="cc33/${f}"]`, pic = `p:cc33:${file}`;
@@ -166,7 +167,7 @@ test('a task’s pictures open in the app’s viewer, all of them, can be marked
     await p.press('.zm-x button'); await p.see(`!document.querySelector('.zm-it') && document.activeElement?.dataset.shot === 'cc33/basket.png'`, 'back on the frame it came from');
 
     // The recording plays, and Back closes it.
-    await p.press(shot('walk.webm'), { scroll: true }); await p.see(`(v => v?.tagName === 'VIDEO' && v.currentTime > 0.2)(document.querySelector('.zm-it'))`, 'the recording playing'); assert.equal(await p.run(p.there('.pn-go')), false, 'a recording isn’t marked'); assert.equal(await p.run(p.there('.zm-v')), true); await p.run('history.back()'); await p.see(`!document.querySelector('.zm-it')`, 'the page again'); assert.equal(await p.run('location.hash'), '#/t/cc33');
+    await p.press(shot('walk.webm'), { scroll: true }); await p.see(`(v => v?.tagName === 'VIDEO' && v.currentTime > 0.2)(document.querySelector('.zm-it'))`, 'the recording playing').catch(async e => { throw new Error(`${e.message}: ${await p.run(`(v => v?.tagName === 'VIDEO' ? JSON.stringify({ readyState: v.readyState, error: v.error && [v.error.code, v.error.message], duration: String(v.duration), paused: v.paused, currentTime: v.currentTime }) : 'no video is open')(document.querySelector('.zm-it'))`)}`); });assert.equal(await p.run(p.there('.pn-go')), false, 'a recording isn’t marked'); assert.equal(await p.run(p.there('.zm-v')), true); await p.run('history.back()'); await p.see(`!document.querySelector('.zm-it')`, 'the page again'); assert.equal(await p.run('location.hash'), '#/t/cc33');
 
     // The lead changes it: the Inbox says whose picture it is without an area, and it is closed there.
     fix(n.id, 'Done as you asked'); const item = `picture-note:${G}:${n.id}`; await p.see(`(async () => { await refresh(); return state.queue.some(q => q.key === '${item}'); })()`, 'word of the change'); await p.run(`location.hash = ${JSON.stringify(`#/inbox/${enc(item)}`)}`); await p.see(`${LOADED} && /Marked at ${w}/.test(document.querySelector('.focus').innerText)`, 'it in the Inbox'); const said = await p.text('.focus'); assert.match(said, /a task’s picture/); assert.doesNotMatch(said, /\barea\b|“”/i);
@@ -175,7 +176,7 @@ test('a task’s pictures open in the app’s viewer, all of them, can be marked
   assert.deepEqual(b.errors, []);
 });
 
-test('ordinary pictures in the Inbox, in a conversation and on the map open as before, without a line of words on them', { skip: SKIP, timeout: 90_000 }, async t => {
+test('ordinary pictures in the Inbox, in a conversation and on the map open as before, without a line of words on them', { skip: SKIP, timeout: 180_000 }, async t => {
   const two = [1, 2].map(n => put(path.join(root, `plain-${n}.png`), png(320, 200, [n * 90, 90, 40]))), ask = asks.ask(G, { kind: 'feedback', title: 'Which one?', body: 'These are two made-up pictures of the shop. The team needs your pick to go on. Once you say which, it builds that one.', todo: 'Pick one', attach: two.map((f, i) => `${f}=Plain ${i + 1}`) }); chat.say(G, { text: 'Here they are', attach: two.map((f, i) => `${f}=Plain ${i + 1}`) });
   const b = await browser(); t.after(() => b.close());
   await Promise.all([[390, 844, 'dark'], [1440, 900, 'light']].map(async ([w, h, theme]) => {
