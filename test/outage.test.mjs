@@ -223,6 +223,17 @@ test('a caller without a round of its own (the auditor, a review) gets the answe
   assert.equal(prompts[2].split('cut off').length, 2);
 });
 
+test('a real outage outlasts any number of tries, in each of claude’s own wordings', async () => {
+  // As claude 2.1.358 words them (31 Dec).
+  for (const words of ["Can't reach the API server — check your internet or DNS (ENOTFOUND)", 'Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)', 'No internet route — check your connection or VPN (x)']) {
+    let asked = 0;
+    api(() => ++asked % 2 === 0); // down when the try fails, back after the wait
+    const prompts = claude(...Array(8).fill(err(`API Error: ${words}`)), said('fine'));
+    assert.equal((await runner.callClaude('audit-x', () => {}, 'look', { args: [] })).text, 'fine', words);
+    assert.equal(prompts.length, 9, words);
+  }
+});
+
 test('a failed full suite or outcome is kept for the next round and named; hidden tests stay hidden', async () => {
   const alias = 'keep1';
   const suite = `"${process.execPath}" --test x.test.mjs`;
