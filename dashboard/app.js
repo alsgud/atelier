@@ -489,8 +489,13 @@ function reasonWords(t) {
 const STATUS_WORD = { 'needs-you': 'Needs you', running: 'Working', queued: 'Queued', planned: 'Waiting for your OK', requested: 'Request', review: 'In review', done: 'Done', stalled: 'Stalled', failed: 'Failed', cancelled: 'Cancelled', paused: 'Paused' };
 
 // ---------- data ----------
+// A read that never comes back is given up after this long, and counts as one that failed, so whoever waits for it asks
+// again. Without an end, one lost answer left a link on "Looking for this item" for good while the page's other reads
+// went on, and one lost while the page loaded left it on its skeleton (e554). Far longer than a real answer takes: the
+// server gives an old copy after 4 s, and asked again while it is still building, it answers with that same build.
+const READ_LONGEST = 30_000;
 async function get(path, opts) {
-  const r = await fetch(path, { credentials: 'same-origin', ...opts });
+  const r = await fetch(path, { credentials: 'same-origin', signal: globalThis.AbortSignal?.timeout?.(READ_LONGEST), ...opts });
   if (r.status === 401) { renderLogin(); throw new Error('signed out'); }
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const j = await r.json();
@@ -568,7 +573,7 @@ async function act(body, done = 'Done', refused, opts) {
   try {
     const r = await post(body, opts);
     toast(faceRisky(body) && !faceOn() ? `${done}. ${FACE_NUDGE}` : done);
-    await refresh();
+    await refresh().catch(() => {}); // it was sent: a read that fails after it is no reason to say it wasn't
     return r;
   } catch (e) {
     const offline = /fetch|network/i.test(e.message);
@@ -1562,8 +1567,10 @@ const Inbox = (() => {
   // opened is too old for it to answer with (READ_FRESH_MS in lib/dashboard.mjs). Only then is it gone. Without an
   // answer it goes on looking. An answer marked stale means the server is still reading, as it is for long on a busy PC:
   // ask again at once and it answers with that very read. Asked again only later, that read was too old in its turn, and
-  // so was every one after it: the page looked for ever.
-  const SEEK_AGAIN = 5200, SEEK_SOON = 250;
+  // so was every one after it: the page looked for ever. Two ask in turn, the second a little behind, because one alone
+  // still could (e554): the server's reads can keep ending in the moment between two asks, each too old by the next one,
+  // and an ask that never comes back would hold up the rest. While one waits to ask again, the other is listening.
+  const SEEK_AGAIN = 5200, SEEK_SOON = 250, SEEK_SECOND = 1000;
   function seek(key) {
     if (S.seek?.key === key) return;
     const mine = S.seek = { key, done: S.seen.has(key) };
@@ -1573,11 +1580,15 @@ const Inbox = (() => {
       await wait(0); // not from inside the drawing that found it missing
       const none = () => failedAt || !state;
       const read = async () => {
-        while (on()) {
-          await refresh(true).catch(() => {});
-          if (!none() && !state.stale) return;
-          await wait(none() ? SEEK_AGAIN : SEEK_SOON);
-        }
+        let got = false;
+        const ask = async () => {
+          while (on() && !got) {
+            const came = await refresh(true).then(() => true, () => false);
+            if (came && !none() && !state.stale) got = true;
+            else await wait(none() ? SEEK_AGAIN : SEEK_SOON);
+          }
+        };
+        await Promise.race([ask(), wait(SEEK_SECOND).then(ask)]);
       };
       await read();
       await wait(SEEK_AGAIN);

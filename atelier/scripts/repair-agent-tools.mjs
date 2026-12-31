@@ -122,7 +122,8 @@ function startsAndSays(shim, arg, expect) {
   try {
     const env = { ...process.env, ATELIER_HOME: scratch, CLAUDE_CONFIG_DIR: scratch, ATELIER_NO_TICK: '1', DISABLE_AUTOUPDATER: '1' };
     delete env.ATELIER_AGENT; delete env.ATELIER_VIEW;
-    const r = spawnSync(`"${shim}" ${arg}`, { shell: true, encoding: 'utf8', windowsHide: true, timeout: 30_000, env, cwd: scratch });
+    // Long, because a busy PC is slow to start a program just copied: beside the UI tests, one repair took 58 s.
+    const r = spawnSync(`"${shim}" ${arg}`, { shell: true, encoding: 'utf8', windowsHide: true, timeout: 120_000, env, cwd: scratch });
     const said = (r.stdout || '').trim().split(/\r?\n/)[0];
     if (r.status !== 0 || !expect.test(said)) throw new Error(`${path.basename(shim)} did not start properly (${(r.stderr || said || r.error?.message || `exit ${r.status}`).trim().split(/\r?\n/)[0].slice(0, 200)}), so no leftovers were removed.`);
     return said;
