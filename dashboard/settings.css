@@ -82,6 +82,20 @@
 .s-pk { display: grid; gap: var(--space-3); margin-top: var(--space-6); }
 .s-sub { margin: 0; font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--text); }
 .s-pk .f-actions + .field-help { margin-top: calc(-1 * var(--space-1)); }
+/* "I've lost this phone": the words open under the row they belong to, as wide as it. */
+.s-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.s-lost { grid-column: 1 / -1; display: grid; gap: var(--space-2); padding: var(--space-4); border-radius: var(--radius-sm); background: var(--surface-sunken); border: var(--border-width) solid var(--border); color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-sm); overflow-wrap: anywhere; }
+.s-dev .s-lost { margin-bottom: var(--space-2); }
+.s-dev .s-lost .btn { min-height: 0; } /* the row's taller buttons are for its own two */
+.s-lost p { margin: 0; max-width: var(--measure); }
+.s-lost b { color: var(--text); font-weight: var(--weight-medium); }
+.s-lost .s-lost-h { display: flex; gap: var(--space-2); color: var(--text); font-weight: var(--weight-medium); }
+.s-lost-h .icon { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--done); }
+.s-lost .f-actions { margin-top: var(--space-1); }
+@media (max-width: 767px) {
+  .s-dev:has([data-sa^="lost:"]) { grid-template-columns: minmax(0, 1fr); }
+  .s-dev:has([data-sa^="lost:"]) .s-acts { justify-content: flex-start; margin-left: calc(-1 * var(--space-3)); }
+}
 /* How long one Face ID lasts: the picker sized to its words on a wide screen (its chevron stays inside), full width on the phone. */
 .s-grace .act-select, .s-model .act-select { justify-self: start; }
 @media (max-width: 767px) { .s-grace .act-select, .s-model .act-select { justify-self: stretch; } }

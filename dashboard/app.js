@@ -880,6 +880,7 @@ async function route({ refreshing = false, wait = false } = {}) {
       toY(); ROOT.style.setProperty('--vt-dy', `${scrollY - y0}px`);
       const v = $('view'); if (v && !RM) v.style.viewTransitionName = 'page';
     });
+    t.ready.catch(() => {}); // another switch started before this one could slide: nothing went wrong
     // Only clear our own marks: a later transition (the Inbox's own, or the next switch) may have set its own.
     const mine = ++vtSeq;
     t.finished.catch(() => {}).finally(() => { if (vtSeq !== mine) return; delete ROOT.dataset.vt; delete ROOT.dataset.dir; ROOT.style.removeProperty('--vt-dy'); $('view')?.style.removeProperty('view-transition-name'); });
@@ -1652,6 +1653,7 @@ const Inbox = (() => {
       $('view').style.removeProperty('view-transition-name'); // a screen switch still finishing must not wrap the item
       FLY.clear(); fly().forEach(id => id && FLY.add(id)); nameFlying();
       const t = document.startViewTransition(() => { update(); if (S.active) render(); });
+      t.ready.catch(() => {}); // interrupted by a screen switch: nothing went wrong
       return t.finished.catch(() => {}).finally(() => {
         if (vtSeq === mine) { delete ROOT.dataset.vt; delete ROOT.dataset.dir; }
         FLY.clear(); document.querySelectorAll('#ttl, .qitem-title, .ledger-row .what').forEach(e => { e.style.removeProperty('view-transition-name'); e.style.removeProperty('view-transition-class'); });
@@ -2008,7 +2010,7 @@ async function pkPost(step, body) {
   try { r = await fetch(`/api/passkey/${step}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Atelier': '1' }, body: JSON.stringify(body || {}) }); }
   catch { throw new Error(PK_OFFLINE); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw Object.assign(new Error(j.error || `Atelier answered with an error (${r.status}). Try again.`), { status: r.status, code: j.code || '', signWith: j.signWith || null });
+  if (!r.ok || j.error) throw Object.assign(new Error(j.error || `Atelier answered with an error (${r.status}). Try again.`), { status: r.status, code: j.code || '', signWith: j.signWith || null, retryAt: j.retryAt || '' });
   return j;
 }
 // Adding or removing a passkey, which the server refuses for want of Face ID (nothing done, `signWith` names what to
@@ -2700,7 +2702,7 @@ const Projects = (() => {
 })();
 
 // ---------- activity ----------
-const EVENT_WORD = { added: 'Task added', started: 'Started', iteration: 'Iteration', criteria: 'Criteria', suite: 'Full suite', 'review-started': 'Review started', reviewed: 'Reviewed', done: 'Finished', review: 'Ready for review', 'needs-you': 'Needs you', stalled: 'Stalled', failed: 'Failed', approved: 'Approved', answered: 'Answered', gate: 'Gate', 'gate-request': 'Gate requested', audit: 'Audit', 'audit-started': 'Audit started', 'finding-confirmed': 'You asked for a fix', 'finding-dismissed': "You said it's fine", 'finding-to-lead': 'Auditor → lead', 'finding-fixed': 'Lead fixed', 'criterion-draft': 'Criterion drafted', 'criterion-approve': 'Criterion approved', 'criterion-accept': 'Criterion accepted', 'criterion-reject': 'Criterion rejected', ruling: 'Ruling', message: 'Message', requested: 'Request', 'test-touch': 'Tests changed', 'owner-review': 'Needs your judgement', trust: 'Gating', reporting: 'Reporting', autonomy: 'Shipping', lead: 'Lead', charter: 'Charter', demoted: 'Trust tightened', ownership: 'Out-of-bounds edit reverted', paced: 'Paused for plan limits', queued: 'Queued', project: 'Project', 'budget-warn': 'Heads up', 'budget-day': 'Today’s budget is used up', budget: 'Budget', pace: 'Plan limits', overrule: 'Your call', ownerGates: 'Your approvals', 'run-change': 'How tasks run', 'run-change-decided': 'Your answer' };
+const EVENT_WORD = { 'passkey-recover': 'Lost phone removed', added: 'Task added', started: 'Started', iteration: 'Iteration', criteria: 'Criteria', suite: 'Full suite', 'review-started': 'Review started', reviewed: 'Reviewed', done: 'Finished', review: 'Ready for review', 'needs-you': 'Needs you', stalled: 'Stalled', failed: 'Failed', approved: 'Approved', answered: 'Answered', gate: 'Gate', 'gate-request': 'Gate requested', audit: 'Audit', 'audit-started': 'Audit started', 'finding-confirmed': 'You asked for a fix', 'finding-dismissed': "You said it's fine", 'finding-to-lead': 'Auditor → lead', 'finding-fixed': 'Lead fixed', 'criterion-draft': 'Criterion drafted', 'criterion-approve': 'Criterion approved', 'criterion-accept': 'Criterion accepted', 'criterion-reject': 'Criterion rejected', ruling: 'Ruling', message: 'Message', requested: 'Request', 'test-touch': 'Tests changed', 'owner-review': 'Needs your judgement', trust: 'Gating', reporting: 'Reporting', autonomy: 'Shipping', lead: 'Lead', charter: 'Charter', demoted: 'Trust tightened', ownership: 'Out-of-bounds edit reverted', paced: 'Paused for plan limits', queued: 'Queued', project: 'Project', 'budget-warn': 'Heads up', 'budget-day': 'Today’s budget is used up', budget: 'Budget', pace: 'Plan limits', overrule: 'Your call', ownerGates: 'Your approvals', 'run-change': 'How tasks run', 'run-change-decided': 'Your answer' };
 
 // Every event as one plain sentence (F-15): `w` its short name, `text` the rest, `raw` the event's own words when they
 // held anything technical (command output, paths, hashes, CLI hints, codes), for a closed Details control. The event
@@ -2906,7 +2908,8 @@ function eventWords(e, alias) {
     case 'pushed': x = m.match(/^(\d+) commit/); return S(x ? `Sent ${x[1]} change${x[1] === '1' ? '' : 's'} to GitHub` : 'Sent to GitHub', '', m);
     case 'queued': return S('What it was waiting for is done, so it is queued', '', m);
     case 'review': return S('Ready for review', '', m);
-    case 'suite': return /pass/.test(m) ? S('The full test suite passes') : /fail/i.test(m) ? S('The full test suite failed', '', m) : S('The full test suite ran', '', m);
+    // A failure can name a file such as passkeys.test.mjs, so only the sentence itself counts as a pass.
+    case 'suite': return /^full suite passes/.test(m) ? S('The full test suite passes') : /fail/i.test(m) ? S('The full test suite failed', '', m) : S('The full test suite ran', '', m);
     case 'criteria': {
       x = m.match(/(\d+)\/(\d+)/);
       if (!x) return auto('Outcomes checked:');
@@ -3333,12 +3336,82 @@ const devsHtml = () => {
 // Face ID passkeys: each with when it was added and last used, and Remove. Adding works only at the https address
 // and within 10 minutes of a code sign-in (the server's rule against a stolen long-lived cookie), so the help says so.
 const pkHtml = () => `<div class="s-pk"><h3 class="s-sub" id="ss-pk-h">Face ID</h3>
-  ${pks.length ? `<ul class="s-devs" aria-labelledby="ss-pk-h">${pks.map(k => `<li class="s-dev"><span class="t"><b>${esc(k.label)}</b><span class="s">Added ${esc(longAgo(k.created))} · ${k.lastUsed ? `last used ${esc(longAgo(k.lastUsed))}` : 'not used yet'}</span></span><button class="btn btn-ghost" type="button" data-pk-remove="${esc(k.id)}" aria-label="Remove Face ID ${esc(k.label)}">Remove</button></li>`).join('')}</ul>`
+  ${pks.length ? `<ul class="s-devs" aria-labelledby="ss-pk-h">${pks.map(k => `<li class="s-dev"><span class="t"><b>${esc(k.label)}</b><span class="s">Added ${esc(longAgo(k.created))} · ${k.lastUsed ? `last used ${esc(longAgo(k.lastUsed))}` : 'not used yet'}</span></span><span class="s-acts">${lostBtn(k)}<button class="btn btn-ghost" type="button" data-pk-remove="${esc(k.id)}" aria-label="Remove Face ID ${esc(k.label)}">Remove</button></span>${lost?.id === k.id ? lostHtml() : ''}</li>`).join('')}</ul>`
     : `<p class="s-p">${pkHere ? 'No Face ID yet. Add it here and this device signs in with a glance.' : 'No Face ID yet.'}</p>`}
+  ${lost && !pks.some(k => k.id === lost.id) ? lostHtml() : ''}
   ${pks.length && pkHere ? graceHtml() : ''}
   ${pkHere ? `<p class="f-actions"><button class="btn btn-secondary" type="button" data-pk-add>Add Face ID on this device</button></p><p class="field-help">Works within 10 minutes of signing in with your code.</p>`
     : '<p class="field-help">To add Face ID, open the dashboard on your phone at its secure (https) address.</p>'}
 </div>`;
+// "I've lost this phone" (C-76): Remove needs that phone's own Face ID, so without the phone the owner proves it is them
+// with a Yes on Windows' administrator prompt instead (lib/passkey-recover.mjs). Only at the PC's own address: the
+// server refuses any other, and Windows asks there. The words come before the prompt, name the program it will show and
+// say when to answer No, so a prompt somebody else brought up doesn't get a Yes. Kept here, not in the page: the answer
+// can take two minutes, and the owner may look at another screen meanwhile.
+const atPc = ['localhost', '127.0.0.1'].includes(location.hostname);
+let lost = null; // { id, label, step: 'ask' | 'wait' | 'no' | 'done', why, until, signedOut }
+const PROMPT_NAME = '<b>Filter Manager Control Program</b>, by Microsoft Windows';
+const lostBtn = k => !atPc ? '' : `<button class="btn btn-ghost" type="button" data-sa="lost:open:${esc(k.id)}" aria-expanded="${lost?.id === k.id}"${lost?.id === k.id ? ' aria-controls="s-lost"' : ''} aria-label="I’ve lost this phone: ${esc(k.label)}"${lost?.step === 'wait' ? ' disabled' : ''}>I’ve lost this phone</button>`;
+function lostHtml() {
+  // "Try again in 5 minutes" is over: back to the start, rather than a time that has passed.
+  if (lost.until && Date.now() > lost.until) lost = { id: lost.id, label: lost.label, step: 'ask' };
+  const { step, label, why = '' } = lost;
+  const btn = (sa, text, kind) => `<button class="btn btn-${kind}" type="button" data-sa="lost:${sa}">${text}</button>`;
+  const box = (title, body, acts) => `<div class="s-lost" id="s-lost" data-sa="lost:panel" role="group" tabindex="-1" aria-labelledby="s-lost-h">${title}${body}<div class="f-actions">${acts}</div></div>`;
+  const h = text => `<p class="s-lost-h" id="s-lost-h">${text}</p>`;
+  if (step === 'wait') return box(h('Windows is asking you now'),
+    `<p>Say Yes to ${PROMPT_NAME}. If you don’t see it, look for a flashing button on the taskbar.</p><p>It waits up to 2 minutes, and nothing is removed until you say Yes.</p>`,
+    '<button class="btn btn-secondary" type="button" disabled aria-busy="true">Waiting for Windows…</button>');
+  if (step === 'no') {
+    const [, first, rest] = why.match(/^(.*?[.!?])\s+([\s\S]+)$/) || [0, why, ''];
+    return box(`<p class="field-error" id="s-lost-h" role="alert">${I('alert')}<span>${esc(first)}</span></p>`, rest ? `<p>${esc(rest)}</p>` : '',
+      `${lost.until ? '' : btn('go', 'Try again', 'secondary')}${btn('close', 'Close', 'ghost')}`);
+  }
+  if (step === 'done') {
+    const n = lost.signedOut, signs = pks.length === 1 ? `“${esc(pks[0].label)}”` : 'a device you still have';
+    return box(h(`${I('check')}<span>Face ID for “${esc(label)}” is removed</span>`),
+      `<p>${n ? `${n} other device${n === 1 ? ' was' : 's were'} signed out.` : 'No other device was signed in.'}${pks.length ? '' : ' Until you add Face ID again, approvals need only a signed-in device.'}</p>
+      <p>To add your new phone:</p><ol class="m-lines"><li>Get a code here, and sign in with it on the new phone.</li><li>Within 10 minutes, on that phone, open Settings, then Devices, and tap <b>Add Face ID on this device</b>.${pks.length ? ` It asks for Face ID from ${signs} first.` : ''}</li></ol>`,
+      `<button class="btn btn-secondary" type="button" data-pair>Get a code</button>${btn('close', 'Close', 'ghost')}`);
+  }
+  return box(h(`Remove Face ID for “${esc(label)}”?`),
+    `<p>Windows asks you to confirm. If you say Yes, this Face ID is removed and every other device is signed out.</p>
+    <p>The prompt names ${PROMPT_NAME}. Windows only asks right after you press the button here, so if it ever comes up when you didn’t, say No.</p>`,
+    `${btn('go', 'Remove this Face ID', 'danger')}${btn('close', 'Cancel', 'ghost')}`);
+}
+// Redraws the Devices section with the panel as it is now, if that is the screen being looked at. The keyboard goes to
+// `to`, or stays in the panel if it was there; an owner busy elsewhere on the page keeps their place.
+function drawLost(to) {
+  if (!/^#\/settings(\?|$)/.test(location.hash) || new URLSearchParams(location.hash.split('?')[1] || '').get('p')) return;
+  const had = $('s-lost')?.contains(document.activeElement);
+  Settings.show();
+  (to ? document.querySelector(`.s-pk [data-sa="${CSS.escape(to)}"]`) : had ? $('s-lost') : null)?.focus({ preventScroll: true });
+}
+async function lostGo() {
+  const { id, label } = lost;
+  lost = { id, label, step: 'wait' };
+  drawLost('lost:panel');
+  try {
+    const j = await pkPost('recover', { id });
+    pks = pks.filter(k => k.id !== id); devs = devs && devs.filter(d => d.current);
+    lost = { id, label, step: 'done', signedOut: j.signedOut };
+  } catch (x) {
+    if (x.status === 401) { lost = null; renderLogin(); return; }
+    // No answer at all may have come after the Yes; and a 404 without a code is a server from before this existed.
+    const why = !x.status ? 'Atelier stopped answering, so this Face ID may or may not have been removed. Check that the dashboard is running on this PC, then reload this page to see.'
+      : x.status === 404 && !x.code ? 'The dashboard running on this PC is older than this page, so nothing was removed. Restart the dashboard, then try again.' : x.message;
+    lost = { id, label, step: 'no', why, until: Date.parse(x.retryAt) || 0 };
+  }
+  drawLost();
+  loadDevs(true);
+  refresh().catch(() => { /* the live line says so */ });
+}
+document.addEventListener('click', e => {
+  const [, step, id] = e.target.closest('.s-pk button[data-sa^="lost:"]')?.dataset.sa.split(':') || [];
+  if (step === 'go') lostGo();
+  else if (step === 'open' && lost?.id !== id) { lost = { id, label: pks.find(k => k.id === id)?.label || 'this phone', step: 'ask' }; drawLost('lost:panel'); }
+  else if (step) { const was = lost.id; lost = null; drawLost(`lost:open:${was}`); }
+});
 // How long one Face ID covers this device (the grace window), and, while one is open, one quiet line saying until when.
 // Only where Face ID works (https, a passkey added): elsewhere there is no window to speak of. Changing it asks for
 // Face ID, always (the server never lets a window cover its own length).
