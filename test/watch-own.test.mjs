@@ -49,19 +49,25 @@ async function watched(act, { wakes = true, batchMs = '0', quietMs = 5000, alias
   w.stdout.on('data', d => { out += d; });
   w.stderr.on('data', d => { out += d; });
   const exited = new Promise(r => w.on('close', r));
-  for (let i = 0; i < 100 && !fs.existsSync(mark); i++) await sleep(100);
-  assert.ok(fs.existsSync(mark), `the watch did not start: ${out}`);
-  await act();
-  // A new watch reads nothing until it has ended older copies, which may take up to 30 s on a loaded PC
-  // (endOlderWatches), so both waits are longer than that. A quick run leaves them as soon as the news is read.
-  if (wakes) await Promise.race([exited, sleep(45_000)]);
-  else {
-    const end = fs.statSync(path.join(home, 'events.jsonl')).size;
-    for (let i = 0; i < 450 && Number(fs.readFileSync(mark, 'utf8')) < end; i++) await sleep(100);
-    assert.equal(Number(fs.readFileSync(mark, 'utf8')), end, `the watch read and passed over the news: ${out}`);
-    await Promise.race([exited, sleep(quietMs)]);
+  // The watch is ended however this goes: one left running after a failure takes over from the next test's
+  // watch, which then fails too ("a newer watch took over").
+  try {
+    // A busy PC has taken over 10 s just to start the program; the loop ends as soon as the watch writes its place.
+    for (let i = 0; i < 600 && w.exitCode === null && !fs.existsSync(mark); i++) await sleep(100);
+    assert.ok(fs.existsSync(mark), `the watch did not start: ${out}`);
+    await act();
+    // A new watch reads nothing until it has ended older copies, which may take up to 30 s on a loaded PC
+    // (endOlderWatches), so both waits are longer than that. A quick run leaves them as soon as the news is read.
+    if (wakes) await Promise.race([exited, sleep(45_000)]);
+    else {
+      const end = fs.statSync(path.join(home, 'events.jsonl')).size;
+      for (let i = 0; i < 450 && Number(fs.readFileSync(mark, 'utf8')) < end; i++) await sleep(100);
+      assert.equal(Number(fs.readFileSync(mark, 'utf8')), end, `the watch read and passed over the news: ${out}`);
+      await Promise.race([exited, sleep(quietMs)]);
+    }
+  } finally {
+    if (w.exitCode === null) { w.kill(); await exited; }
   }
-  if (w.exitCode === null) { w.kill(); await exited; }
   return out;
 }
 
