@@ -64,7 +64,7 @@ A task's spend is added up from its run logs (`lib/usage.mjs`, used by `taskSpen
 - Files: all of `dashboard/**`, and every `test/ui-*.test.mjs`; the new one is `test/ui-early-link.test.mjs`, which covers both.
 
 ## Piece 5: a lost phone, on screen (C-76, frontend, after piece 1)
-- In Settings, under Face ID, on the PC only: a quiet "I've lost this phone" beside a passkey. It says in one or two plain sentences what will happen: Windows asks you to confirm, that Face ID is removed, every other device is signed out. It also says that Windows only ever asks right after this press, so an unexpected prompt gets a No. Then it waits, saying that Windows is asking.
+- In Settings, under Face ID, on the PC only: a quiet "I've lost this phone" beside a passkey. It says in one or two plain sentences what will happen: Windows asks you to confirm, that Face ID is removed, every other device is signed out. It also says that Windows only ever asks right after this press, so an unexpected prompt gets a No, and names the program the prompt will show: Filter Manager Control Program, by Microsoft Windows (see "Not tried" in hdt5's PROGRESS.md). Then it waits, saying that Windows is asking.
 - Every refusal from piece 1's "Contract" shows in plain words with a next step. Afterwards it says how to add the new phone. On the phone it isn't shown.
 - Done means: a browser test against the real server with the Windows question replaced as in piece 1's tests: yes, no, no answer, a PC that wouldn't ask. **Never bring up the real Windows prompt.** Pictures at 1440, dark and light.
 - Files: `dashboard/app.js`, `dashboard/settings.css`, `test/ui-lost-phone.test.mjs` (new).
