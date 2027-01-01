@@ -26,7 +26,7 @@ export const LEFTOVER_COMMITS = ['a18bb69', '1a2fe38', '40b3166', 'cdf9232'];
 const LEFTOVER_DAY = '2026-12-23';
 // A real claude.exe or node is far bigger than this; the tests' stand-ins were 8 bytes.
 const REAL_BYTES = 1024 * 1024;
-const BIN_KNOWN = new Set(['atelier', 'atelier.cmd', 'claude.cmd', ...agentcli.TOOL_NAMES.map(n => `${n}.exe`)]);
+const BIN_KNOWN = new Set(['atelier.cmd', 'claude.cmd', ...agentcli.TOOL_NAMES.map(n => `${n}.exe`)]);
 
 const list = dir => { try { return fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 const text = file => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };

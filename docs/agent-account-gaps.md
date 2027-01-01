@@ -113,20 +113,6 @@ Sizes: S is one small change with a test; M touches several files or needs a rea
 - **Files:** `lib/owner.mjs` (`setAgentAccount`), its test.
 - **What it can't see:** gap 4, and anything under "Not proven". An empty answer means no known cause, not a promise.
 
-### 9. A lead waited on a question nobody could see (found and fixed 2 Jan 2027, 6zq7)
-
-- **Evidence:** a real lead started as the account sat at "Trust this repository?" in its hidden console, and made no transcript.
-- **Fix:** `atelier lead` records the trust in the account's `.claude.json` for that lead's checkout alone, as the account, and only when the owner trusts the project themselves (`lib/agentcli.mjs` `trustLead`). A session that hasn't opened in five minutes is told to the owner once and ended (`lib/lead-open.mjs`, `lib/tick.mjs`).
-
-### 10. Git Bash didn't find `atelier` (found and fixed 2 Jan 2027, 6zq7)
-
-- **Evidence:** in the same trial every hook said `atelier: command not found`. Claude runs hooks in Git Bash, which never looks for `atelier.cmd`. So under the account the guard did not run for any agent, and a lead got neither its orders nor its watch.
-- **Fix:** a plain `tools\bin\atelier` is published beside the `.cmd`.
-
-### 11. The account can read other programs' consoles (open)
-
-- **Evidence:** in the same trial, a program running as the account attached to the hidden consoles of the owner's own leads and read their screens. Whether it could also type into them was not tried.
-
 ## Only the owner can decide
 
 1. **Your Obsidian key.** voice-assistant's runs are given `OBSIDIAN_API_KEY`, and every agent on the account could read it. Suggested: run without it.
