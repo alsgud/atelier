@@ -3,7 +3,7 @@
 //   - a build whose git has finished, but whose output another program still holds open, ends and answers in seconds
 //     (on Windows a program started at the same moment can inherit it, and the build waited until that program closed);
 //   - a git that is only slow is not cut short: its words still arrive whole;
-//   - while a git never ends, every answer is marked stale and leaves nothing out, and the log names the program;
+//   - while a git never ends, every answer is marked stale and leaves nothing out, and the log names the build and the program;
 //   - two asks for the same address reach the server together (needs Edge or Chrome, else skipped).
 // The held and slow gits are real ones in a partial clone: git fetches the file it lacks through a small script of ours.
 //   node --test test/ui-fresh-reads.test.mjs
@@ -65,7 +65,7 @@ before(async () => {
   const dashboard = await import('../lib/dashboard.mjs'), project = await import('../lib/project.mjs'), { paths, writeJson } = await import('../lib/home.mjs');
   // Shorter than the real ones, so the tests needn't wait half a minute; the reads workers are given the same.
   limits = dashboard.PROGRAM_LIMITS;
-  if (limits) Object.assign(limits, { first: 3000, last: 10_000 });
+  if (limits) Object.assign(limits, { first: 3000, last: 10_000, build: 8000 });
   fs.mkdirSync(paths.board, { recursive: true }); fs.mkdirSync(path.join(HOME, 'projects'), { recursive: true });
   for (const a of KINDS) { makeRepo(a); write(a, 'The first words.'); }
   writeJson(paths.repos, Object.fromEntries(KINDS.map(a => [a, path.join(root, a)])));
@@ -116,7 +116,8 @@ test('a git that is only slow is waited for, and its words arrive whole', { time
   assert.ok(words(d).startsWith('# Design'), 'from the first word');
 });
 
-test('while a git never ends, every answer owns up to being old, and fresh ones come back after it', { timeout: 120_000 }, async () => {
+test('while a git never ends, every answer owns up to being old, and fresh ones come back after it', { timeout: 120_000 }, async t => {
+  const said = t.mock.method(console, 'error', () => {});
   assert.ok(limits, 'the server ends a program that never does');
   await fresh('endless', 'The first words.', 30_000);
   const waiting = o => o.queue.some(x => x.kind === 'gate' && x.project === 'endless');
@@ -133,6 +134,7 @@ test('while a git never ends, every answer owns up to being old, and fresh ones 
     old++;
   }
   assert.ok(old > 2);
+  assert.ok(said.mock.calls.some(c => /building (overview|project:endless) has taken 8 s so far/.test(c.arguments[0])), 'and the log says which build it is');
   fs.rmSync(holding, { force: true });
   await fresh('endless', 'The last words.', 45_000);
   await until(async () => { const o = await read('/api/overview?wait'); return !o.stale && waiting(o); }, 'a fresh overview', 30_000);
