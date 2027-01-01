@@ -64,7 +64,7 @@ charter forbids. So the account stays off until this is closed.
 - It must not break what works under the account: leads, task agents, the browser tool, git.
 - Done: a test, or a script where a test can't run as the account, in which the attach is refused; a run log showing it
   worked before and is refused after; and piece 1's gaps 9 to 11 in docs/agent-account-gaps.md (text in commit
-  9702ded, which was taken out only because the file wasn't on that task's list), with 11 brought up to date.
+  9702ded, which was taken out only because the file wasn't on that task's list; in gap 9 the code is now in lib/tick.mjs, not lib/lead-open.mjs), with 11 brought up to date.
 
 ## Rules for all
 Never touch the real `~/.atelier`. Plain English in every message. If the guard refuses something you need for the
