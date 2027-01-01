@@ -493,9 +493,11 @@ const STATUS_WORD = { 'needs-you': 'Needs you', running: 'Working', queued: 'Que
 // again. Without an end, one lost answer left a link on "Looking for this item" for good while the page's other reads
 // went on, and one lost while the page loaded left it on its skeleton (e554). Far longer than a real answer takes: the
 // server gives an old copy after 4 s, and asked again while it is still building, it answers with that same build.
+// no-store: the browser otherwise sends reads of one address one after another, each waiting for the last one's answer, so
+// two that were meant to listen at once queued instead, for up to 30 s (2jxz). Nothing is lost: the server allows no copy.
 const READ_LONGEST = 30_000;
 async function get(path, opts) {
-  const r = await fetch(path, { credentials: 'same-origin', signal: globalThis.AbortSignal?.timeout?.(READ_LONGEST), ...opts });
+  const r = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: globalThis.AbortSignal?.timeout?.(READ_LONGEST), ...opts });
   if (r.status === 401) { renderLogin(); throw new Error('signed out'); }
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const j = await r.json();
