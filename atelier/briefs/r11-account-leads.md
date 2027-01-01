@@ -47,6 +47,25 @@ switches it, in Settings.
 - Item 3 above: the named tests pass when the suite runs as the account, and tests clear the agents' variables. No
   assertion is loosened to get there.
 
-## Rules for both
+## Piece 3: an agent can't reach the owner's consoles (added 2 Jan, needs the owner's yes to its cost)
+Piece 1 found that a program running as the account can attach to the hidden consoles of the owner's own leads and
+read them (`AttachConsole`, then `CONOUT$`). If it can also type there, an agent could act as the owner, which the
+charter forbids. So the account stays off until this is closed.
+- **First, measure, on made-up consoles only.** Start a hidden console as the owner, the way `atelier lead` does, and
+  try from the account: attach, read, type. Attach by process number to that one process and nothing else: never list
+  or sweep processes, and never attach to a real lead. Write down which of the three work.
+- **Then find out why it is allowed, and close it at the cause.** Ideas, none tried: rights on the owner's process or
+  console that refuse the account; starting the account's programs on a desktop, window station or logon session of
+  their own; starting the owner's leads where the account can't attach. Look the Windows behaviour up in Microsoft's
+  documentation rather than trusting memory. Choose the one that protects every owner console (leads, runners, an
+  ordinary terminal), not leads alone, and say what it doesn't cover.
+- Also try the near relatives from the account, on a made-up window only: sending it keys or messages, and reading the
+  clipboard. Fix them if the same change does; otherwise report them, don't widen the task.
+- It must not break what works under the account: leads, task agents, the browser tool, git.
+- Done: a test, or a script where a test can't run as the account, in which the attach is refused; a run log showing it
+  worked before and is refused after; and piece 1's gaps 9 to 11 in docs/agent-account-gaps.md (text in commit
+  9702ded, which was taken out only because the file wasn't on that task's list), with 11 brought up to date.
+
+## Rules for all
 Never touch the real `~/.atelier`. Plain English in every message. If the guard refuses something you need for the
 proof, stop and ask; don't work around it.
