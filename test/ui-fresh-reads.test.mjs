@@ -27,6 +27,8 @@ const slash = f => f.replaceAll('\\', '/');
 // Each project's git behaves in its own way, so the tests don't wait on each other's settings.
 const KINDS = ['held', 'slow', 'endless'];
 const holding = path.join(root, 'holding'); // the made-up other program runs until this file is gone
+// Or for 100 s, longer than any wait below, so a test that is killed half-way leaves nothing running.
+const HOLD_ON = `n=0; while [ -e "${slash(holding)}" ] && [ $n -lt 100 ]; do sleep 1; n=$((n+1)); done`;
 let S, limits;
 
 function repoGit(alias, ...args) {
@@ -97,7 +99,7 @@ test('a build whose git has finished, but whose output another program holds ope
   await fresh('held', 'The first words.', 30_000);
   fs.writeFileSync(holding, '');
   // git ends at once; the program it leaves behind keeps its error output open, as an inherited one does.
-  write('held', 'The second words.', `(cd / && while [ -e "${slash(holding)}" ]; do sleep 1; done) >/dev/null </dev/null &`);
+  write('held', 'The second words.', `(cd / && ${HOLD_ON}) >/dev/null </dev/null &`);
   await sleep(5200); // past the copy the server may answer with as it is
   const d = await fresh('held', 'The second words.', 45_000);
   assert.ok(fs.existsSync(holding), 'while the other program was still running');
@@ -122,7 +124,7 @@ test('while a git never ends, every answer owns up to being old, and fresh ones 
   await fresh('endless', 'The first words.', 30_000);
   const waiting = o => o.queue.some(x => x.kind === 'gate' && x.project === 'endless');
   fs.writeFileSync(holding, '');
-  write('endless', 'The last words.', `while [ -e "${slash(holding)}" ]; do sleep 1; done`);
+  write('endless', 'The last words.', HOLD_ON);
   await sleep(5200);
   // Longer than both limits together, so a build fails in here: never an overview that left the project out.
   let old = 0;
