@@ -37,6 +37,11 @@ switches it, in Settings.
 - Done: tests for each point above; and as proof a run log of a real lead, as the account, on a made-up project, that
   starts and answers one message. Remove the made-up folders and their trust lines afterwards.
 
+- **After review 1 (2 Jan):** do the first "Must fix" in runs/6zq7/REVIEW.md (a lead that ends, or fails to start,
+  before it ever opened: one Inbox item, no restarts), and correct the note in PROGRESS.md its first follow-up names.
+  Ruling on the second "Must fix" (the setup script's `where.exe atelier` check): it moves to piece 3. Only the owner
+  runs that script, and the account stays off until piece 3 is in, so it doesn't hold this piece back.
+
 ## Piece 2: a locked account is never caused by us, and never costs rounds
 - Find what locks it: read every test and script that can start something as the account (bridge, agentgit,
   agent-relay, agentsignin, signin-claude, agent-account scripts) and say which can send a wrong password. Don't lock
@@ -44,6 +49,8 @@ switches it, in Settings.
 - When the bridge says the account is locked out, the runner waits and tries again, as it does for a dropped
   connection (C-77, lib/runner.mjs), without counting the round; the check command is treated the same. The owner hears
   once if it lasts over 30 minutes.
+- The same for a lead: piece 1 leaves a lead off after a start that failed. When the reason is the lockout, it starts
+  again by itself once the lockout has passed. Any other reason still waits for the owner's Start.
 - Item 3 above: the named tests pass when the suite runs as the account, and tests clear the agents' variables. No
   assertion is loosened to get there.
 
@@ -65,6 +72,11 @@ charter forbids. So the account stays off until this is closed.
 - Done: a test, or a script where a test can't run as the account, in which the attach is refused; a run log showing it
   worked before and is refused after; and piece 1's gaps 9 to 11 in docs/agent-account-gaps.md (text in commit
   9702ded, which was taken out only because the file wasn't on that task's list; in gap 9 the code is now in lib/tick.mjs, not lib/lead-open.mjs), with 11 brought up to date.
+
+- Also here, from piece 1's review: `atelier/scripts/agent-account-setup.ps1` (the "'atelier' is the agents' own copy"
+  check) expects `where.exe atelier` to list `atelier.cmd` first, but the plain `atelier` now comes first. It must pass
+  when both are in the agents' tools\bin, and still fail when the first one found is anywhere else. Say in
+  docs/agent-account-design.md that tools\bin holds both files.
 
 ## Rules for all
 Never touch the real `~/.atelier`. Plain English in every message. If the guard refuses something you need for the
