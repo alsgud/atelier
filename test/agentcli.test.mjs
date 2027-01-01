@@ -354,6 +354,32 @@ test('the tick copies programs and add-ons only once the account has its passwor
   assert.deepEqual(fs.readdirSync(path.join(root, 'tools', 'bin')).sort(), ['atelier.cmd', 'claude.cmd']);
 });
 
+test('a failed copy of the owner\'s models or artwork goes into the tick\'s notes in its own words; a real publishing error still throws', () => {
+  const owner = ownerProfile('ex7'), root = path.join(tmp, 'agent-ex7');
+  const cfg = { agentAccount: 'atelier-agent', agentRoot: root };
+  const cred = path.join(tmp, 'ex7-agent-account.xml'); // not HOME's: that is the read-only view when run as the agents' account
+  const opts = { home: owner.home, env: owner.env, credFile: cred };
+  write(cred, 'password file');
+  const state = path.join(root, 'tools', 'shares', 'state.json');
+  const said = 'could not copy the test models for the agents: disk full';
+  write(state, JSON.stringify({ checkedAt: new Date().toISOString(), errors: [said] }));
+  try {
+    const notes = [];
+    assert.doesNotThrow(() => agentcli.tickPublish(cfg, notes, opts));
+    assert.deepEqual(notes, [said]);
+
+    // A real publishing error (no claude.exe) still throws, and the copy error is still noted, not thrown with it.
+    const moved = fakeClaude + '.away';
+    fs.renameSync(fakeClaude, moved);
+    const more = [];
+    try { assert.throws(() => agentcli.tickPublish(cfg, more, opts), e => /claude\.exe wasn't found/.test(e.message) && !e.message.includes(said)); }
+    finally { fs.renameSync(moved, fakeClaude); }
+    assert.deepEqual(more, [said]);
+  } finally {
+    fs.rmSync(cred, { force: true });
+  }
+});
+
 test('ImageMagick\'s folder goes last on the account\'s Path when it is installed', { skip: process.platform !== 'win32' && 'a Windows Path' }, () => {
   const programs = path.join(tmp, 'pf');
   for (const v of ['ImageMagick-7.1.2-Q16', 'ImageMagick-7.1.10-Q16']) write(path.join(programs, v, 'magick.exe'), v);
