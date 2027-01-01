@@ -38,7 +38,8 @@ import * as inbox from '../lib/inbox.mjs';
 import * as agentgit from '../lib/agentgit.mjs';
 import * as agentcli from '../lib/agentcli.mjs';
 import * as leadChats from '../lib/lead-chats.mjs';
-import { spawnAgent } from '../lib/bridge.mjs';
+import { spawnAgent, agentSetup } from '../lib/bridge.mjs';
+import * as leadOpen from '../lib/lead-open.mjs';
 import { settled } from '../lib/lead-activity.mjs';
 
 const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for Claude Code
@@ -2160,29 +2161,19 @@ function listFiles(dir) {
 
 // Claude asks "Do you trust the files in this folder?" the first time it runs in a folder, and a lead in a minimised
 // window waits on that question unseen. Realmillion's first lead (4 Dec) sat on it for 20 minutes and looked like it
-// had vanished. Whether to trust a folder is the owner's call, so Atelier never answers it; it only reads the answer.
-function folderTrusted(dir) {
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(process.env.USERPROFILE || process.env.HOME || '', '.claude.json'), 'utf8'));
-    const want = path.resolve(dir).replace(/\\/g, '/').toLowerCase();
-    return Object.entries(j.projects || {}).some(([k, v]) => k.replace(/\\/g, '/').toLowerCase() === want && v?.hasTrustDialogAccepted);
-  } catch { return true; } // can't tell: don't raise a false alarm
-}
-
+// had vanished. Whether to trust a folder is the owner's call, so Atelier never answers it for them: their own lead
+// asks them, and one under the agents' account only starts where they have said yes already (lib/lead-open.mjs).
 function lead(alias) {
   const p0 = project.load(alias);
+  const repoPath = resolveRepo(alias);
+  // ATELIER_LEAD_CLAUDE: a test's stand-in .mjs for claude, run with node. It needs no terminal of its own, and asks
+  // nothing about trust unless the test wants that step too (ATELIER_LEAD_TRUST=1).
+  const stub = process.env.ATELIER_LEAD_CLAUDE;
+  const asksTrust = !stub || process.env.ATELIER_LEAD_TRUST === '1';
   // Under the agent account (or ATELIER_AGENT_CLONES in tests) claude runs as the agent in its own checkout,
   // started by the bridge with its own hidden console, so this wrapper needs no terminal (design section 5).
-  const asAgent = agentgit.enabled();
-  const trusted = asAgent || folderTrusted(resolveRepo(alias));
-  // Untrusted: the window opens normal-sized so the question can be seen, and the owner is told in the Inbox.
-  if (!trusted) {
-    const title = 'The lead is waiting for you to trust the project folder';
-    if (!asks.all(alias).some(a => a.title === title && a.status === 'unread')) {
-      asks.ask(alias, { kind: 'update', separate: true, title,
-        body: `The first time Claude works in a folder it asks whether you trust it, and the lead can't start until you answer. Find the window called "${alias} lead" on your taskbar and choose "Yes, proceed". You only do this once per project.` });
-    }
-  }
+  // Read at every launch: the owner may have switched the account on or off since this loop began.
+  let asAgent = agentgit.enabled();
   // One lead per project: a second start (the supervisor and the owner at once, or two quick passes) does nothing.
   const loopFile = path.join(project.dir(alias), 'lead.loop');
   const held = (fs.existsSync(loopFile) && fs.readFileSync(loopFile, 'utf8').trim()) || '';
@@ -2191,24 +2182,31 @@ function lead(alias) {
   if (starting && !opener && Date.now() - Number(starting[1]) < 30_000) return console.log(`the ${alias} lead is already starting`);
   // The number is only believed when that process still is this project's lead (tick.isLeadProcess).
   if (!starting && Number(held) && Number(held) !== process.pid && alive(Number(held)) && isLeadProcess(alias, Number(held))) return console.log(`the ${alias} lead is already running (pid ${held})`);
-  // ATELIER_LEAD_CLAUDE: a test's stand-in .mjs for claude, run with node. It needs no terminal of its own.
-  const stub = process.env.ATELIER_LEAD_CLAUDE;
-  if (!asAgent && !stub && needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
-    // The new console takes a few seconds to start its loop; hold the slot meanwhile so nothing else opens one.
-    fs.writeFileSync(loopFile, `starting ${Date.now()}`);
-    return;
-  }
+  // The owner's own lead. Untrusted: the window opens normal-sized so the question can be seen, and the owner is told
+  // in the Inbox. True when it goes on in a console of its own, which takes a few seconds to start its loop; the slot
+  // is held meanwhile so nothing else opens one.
+  const opensElsewhere = () => {
+    const trusted = leadOpen.folderTrusted(repoPath);
+    if (!trusted) {
+      leadOpen.tell(alias, leadOpen.WAITS_FOR_TRUST, `The first time Claude works in a folder it asks whether you trust it, and the lead can't start until you answer. Find the window called "${alias} lead" on your taskbar and choose "Yes, proceed". You only do this once per project.`);
+    }
+    if (!stub && needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
+      fs.writeFileSync(loopFile, `starting ${Date.now()}`);
+      return true;
+    }
+    if (!trusted) console.log(`\nClaude is about to ask whether you trust ${repoPath}. Choose "Yes, proceed" so the ${alias} lead can start.\n`);
+    return false;
+  };
+  if (!asAgent && opensElsewhere()) return;
   fs.writeFileSync(loopFile, String(process.pid));
-  const repoPath = resolveRepo(alias);
-  if (!trusted) console.log(`\nClaude is about to ask whether you trust ${repoPath}. Choose "Yes, proceed" so the ${alias} lead can start.\n`);
-  let promptFile = path.join(project.PROJECTS, `${alias}.lead.md`);
+  let promptFile, cwd, runFolder;
   const base = p0.base || gitx.git(repoPath, 'symbolic-ref', '--short', 'HEAD').out || 'main';
-  let cwd = repoPath, runFolder = '';
   // Rewritten at every (re)launch, so a restart always picks up the latest lead instructions. As the agent it goes
   // in the lead's run folder (the account can't read ~/.atelier), with the checkout refreshed and receipts\ sealed.
   const writePrompt = () => {
     const tpl = fs.readFileSync(path.join(PKG, 'roles', 'lead.md'), 'utf8').replace(/^---[\s\S]*?---\r?\n/, '');
     const text = tpl.replaceAll('{{alias}}', alias);
+    cwd = repoPath; runFolder = ''; promptFile = path.join(project.PROJECTS, `${alias}.lead.md`);
     if (!asAgent) return fs.writeFileSync(promptFile, text);
     ({ cwd, promptFile, run: runFolder } = agentcli.prepareLead(alias, repoPath, { base, prompt: text }));
   };
@@ -2222,26 +2220,45 @@ function lead(alias) {
   const advisor = () => { const a = config().leadAdvisor === 'off' ? '' : config().leadAdvisor || 'claude-fable-5-2'; return a && !models.blocked(a) && !models.outUntil(a) ? a : ''; };
   // The session before this one has ended: its chat must not stay in the Claude app twice (lib/lead-chats.mjs).
   const setAside = () => { try { leadChats.setAside(alias); } catch { /* the scheduler's next pass */ } };
+  const off = (title, body, why) => {
+    leadOpen.giveUp(alias, title, body);
+    console.error(`the ${alias} lead wasn't started: ${why}`);
+    process.exit(1);
+  };
   const launch = first => {
     fs.rmSync(restartFlag, { force: true });
     setAside();
-    writePrompt();
+    asAgent = agentgit.enabled();
+    if (!asAgent && !first && opensElsewhere()) process.exit(0);
+    if (asAgent && asksTrust && !leadOpen.folderTrusted(repoPath, false)) return off(leadOpen.NOT_TRUSTED, leadOpen.notTrusted(alias, repoPath), `you haven't told Claude you trust ${repoPath}`);
+    if (asAgent) {
+      try {
+        writePrompt();
+        if (asksTrust) agentcli.trustLead(alias);
+      } catch (e) { return off(leadOpen.NOT_OPENED, leadOpen.couldntStart(alias, e.message), e.message); }
+    } else writePrompt();
     const team = project.teamModel(alias);
     const claudeArgs = ['--remote-control', `${alias} lead`, '--permission-mode', 'dontAsk',
       '--model', project.leadModel(alias), ...(team?.effort ? ['--effort', team.effort] : []),
       '--append-system-prompt-file', promptFile, '--settings', JSON.stringify({ ...settings, ...(advisor() && { advisorModel: advisor() }) }),
       first ? 'Start your shift.' : 'Fresh restart: start your shift. Read atelier/PLAN.md and atelier/LEDGER.md first; nothing from before the restart is in your memory.'];
+    const since = leadOpen.began(alias, { agent: asAgent, cwd, root: asAgent ? agentSetup().root : '' });
     const child = asAgent
       ? spawnAgent(stub ? process.execPath : 'claude', [...(stub ? [stub] : []), ...agentcli.forAgent(claudeArgs)], { mode: 'console', cwd, vars: { ATELIER_ROLE: 'lead', ATELIER_PROJECT: alias, ATELIER_ROOT: cwd } })
       : spawn(stub ? process.execPath : 'claude', [...(stub ? [stub] : []), ...claudeArgs], { cwd: repoPath, stdio: 'inherit', env: atelierEnv({ role: 'lead', project: alias }, '', repoPath) });
     fs.writeFileSync(path.join(project.dir(alias), 'lead.pid'), String(child.pid));
     events.emit(alias, 'lead', first ? 'lead started' : 'lead restarted fresh');
-    const keeper = asAgent && leadKeeper(alias, repoPath, base, cwd, runFolder);
-    child.on('exit', code => {
+    const keeper = asAgent && leadKeeper(alias, repoPath, base, cwd, runFolder, since);
+    let said = ''; // the bridge's own words, when it can't start anything
+    child.stderr?.on('data', d => { said = (said + d).slice(-2000); });
+    child.stdout?.resume(); // unread, it would hold 'close' back
+    child.on('close', code => {
       if (keeper) keeper.stop();
       setAside();
       // The dashboard's "restart lead" ends the session with a restart flag; anything else ends the loop.
       if (fs.existsSync(restartFlag) && !fs.existsSync(stopFlag)) return launch(false);
+      const why = code === 70 && /^atelier bridge: (.+)/m.exec(said)?.[1];
+      if (why && !fs.existsSync(stopFlag)) return off(leadOpen.NOT_OPENED, leadOpen.couldntStart(alias, why), why);
       process.exit(code ?? 0);
     });
   };
@@ -2254,11 +2271,11 @@ function lead(alias) {
 // its spend) from the transcript in the account's home\claude. ATELIER_LEAD_KEEP_MS: tests' shorter interval.
 // Twice a second it also takes in what the lead's commands dropped in its out\ folder: until C-49 nothing in Atelier
 // called ingestRun, so as the agent a lead's answer (and every other drop) would have waited for ever.
-function leadKeeper(alias, repo, base, cwd, runFolder) {
+function leadKeeper(alias, repo, base, cwd, runFolder, since) {
   const told = new Set();
   const pass = () => {
     agentcli.landLeadPass(alias, repo, base, { told, emit: events.emit });
-    const t = agentcli.leadTranscript(cwd);
+    const t = agentcli.leadTranscript(cwd, undefined, since);
     if (t) {
       fs.writeFileSync(path.join(project.dir(alias), 'lead-transcript.txt'), t.file);
       try { budget.recordLead(alias, t.session, t.file); } catch { /* a transcript mid-write: the next pass */ }

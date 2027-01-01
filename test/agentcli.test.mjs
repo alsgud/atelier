@@ -351,7 +351,7 @@ test('the tick copies programs and add-ons only once the account has its passwor
   const root = path.join(tmp, 'agent-ex6');
   agentcli.tickPublish({ agentAccount: 'atelier-agent', agentRoot: root });
   assert.ok(!fs.existsSync(path.join(root, 'tools', 'plugins')));
-  assert.deepEqual(fs.readdirSync(path.join(root, 'tools', 'bin')).sort(), ['atelier.cmd', 'claude.cmd']);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'tools', 'bin')).sort(), ['atelier', 'atelier.cmd', 'claude.cmd']);
 });
 
 test('a failed copy of the owner\'s models or artwork goes into the tick\'s notes in its own words; a real publishing error still throws', () => {
