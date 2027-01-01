@@ -26,9 +26,8 @@ const setConfig = extra => fs.writeFileSync(path.join(home, 'config.json'), JSON
 setConfig({});
 const project = await import('../lib/project.mjs');
 const agentcli = await import('../lib/agentcli.mjs');
-const leadOpen = await import('../lib/lead-open.mjs');
 const asks = await import('../lib/asks.mjs');
-const { endUnopenedLeads, superviseLeads } = await import('../lib/tick.mjs');
+const { endUnopenedLeads, superviseLeads, LEAD_NOT_OPENED, LEAD_NOT_TRUSTED, leadBegan, leadOpened, leadSession } = await import('../lib/tick.mjs');
 
 const win = process.platform === 'win32';
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'atelier.mjs');
@@ -163,7 +162,7 @@ test('a project the owner hasn\'t trusted is refused and told once; trusted late
   }
   assert.deepEqual(starts(), []);
   assert.deepEqual(JSON.parse(fs.readFileSync(claudeJson, 'utf8')), { theirs: 1 });
-  assert.deepEqual(inbox().map(a => a.title), [leadOpen.NOT_TRUSTED], 'told once');
+  assert.deepEqual(inbox().map(a => a.title), [LEAD_NOT_TRUSTED], 'told once');
   assert.match(inbox()[0].body, /Next step: .*type claude.*Start the lead/s);
   assert.ok(inbox()[0].body.includes(repo));
   const started = [];
@@ -184,9 +183,9 @@ test('a project the owner hasn\'t trusted is refused and told once; trusted late
   assert.deepEqual(JSON.parse(fs.readFileSync(claudeJson, 'utf8')), { theirs: 1, projects: { [fwd(CHECKOUT)]: { hasTrustDialogAccepted: true } } }, 'that checkout, and nothing wider');
   await sleep(500); // a few of the wrapper's passes
   assert.equal(read('lead-transcript.txt'), '');
-  assert.equal(leadOpen.opened('demo'), false);
+  assert.equal(leadOpened('demo'), false);
   fs.writeFileSync(path.join(path.dirname(old), 'now.jsonl'), '{}\n');
-  assert.equal(leadOpen.opened('demo'), true);
+  assert.equal(leadOpened('demo'), true);
   await until('the wrapper to record it', () => read('lead-transcript.txt').endsWith('now.jsonl'));
   await stopLead(c);
 });
@@ -202,7 +201,7 @@ test('a restart uses the account if it was switched on since, and a start that f
   process.kill(Number(read('lead.pid')));
   assert.equal(await c.done, 1, c.said);
   assert.equal(starts().length, 1, 'never started as the owner again');
-  assert.deepEqual(inbox().map(a => a.title), [leadOpen.NOT_OPENED]);
+  assert.deepEqual(inbox().map(a => a.title), [LEAD_NOT_OPENED]);
   assert.match(inbox()[0].body, /password file is missing/);
   const started = [], pass = () => superviseLeads([], { start: a => started.push(a), list: () => [] });
   pass();
@@ -226,8 +225,8 @@ function stuck({ agent = true, min = 6, transcript } = {}) {
     fs.writeFileSync(f, '{}\n'); fs.utimesSync(f, t, t);
   }
   fs.writeFileSync(at('lead.wanted'), ''); fs.writeFileSync(at('lead.pid'), String(p.pid)); fs.writeFileSync(at('lead.loop'), String(p.pid));
-  leadOpen.began('demo', { agent, cwd, root });
-  fs.writeFileSync(at('lead-session.json'), JSON.stringify({ ...leadOpen.session('demo'), at: now - min * MIN }));
+  leadBegan('demo', { agent, cwd, root });
+  fs.writeFileSync(at('lead-session.json'), JSON.stringify({ ...leadSession('demo'), at: now - min * MIN }));
   return p;
 }
 const ended = p => until('the stuck lead to end', () => !alive(p.pid));
@@ -242,7 +241,7 @@ test('a lead whose session never opens is told once and ended, and not started a
   pass(); pass();
   assert.deepEqual(changes, ['demo: lead never opened, ended']);
   assert.ok(!fs.existsSync(at('lead.restart')), 'its loop must not start another');
-  assert.deepEqual(inbox().map(a => [a.kind, a.title]), [['update', leadOpen.NOT_OPENED]]);
+  assert.deepEqual(inbox().map(a => [a.kind, a.title]), [['update', LEAD_NOT_OPENED]]);
   assert.match(inbox()[0].body, /Your messages to it are kept.*Next step: .*Start the lead/s);
   assert.deepEqual(started, []);
   setConfig({});
@@ -269,10 +268,10 @@ test('the owner\'s own lead that hasn\'t opened is told once and left running', 
   endUnopenedLeads(); endUnopenedLeads();
   await sleep(200);
   assert.ok(alive(p.pid));
-  assert.deepEqual(inbox().map(a => a.title), [leadOpen.NOT_OPENED]);
+  assert.deepEqual(inbox().map(a => a.title), [LEAD_NOT_OPENED]);
   assert.match(inbox()[0].body, /Restart the lead/);
   fs.writeFileSync(at('lead-transcript.txt'), 'x');
-  assert.equal(leadOpen.opened('demo'), true);
+  assert.equal(leadOpened('demo'), true);
 });
 
 // ---------- the agents' `atelier` in Git Bash ----------

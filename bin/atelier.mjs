@@ -8,7 +8,7 @@ import * as cards from '../lib/card.mjs';
 import * as events from '../lib/events.mjs';
 import * as limits from '../lib/limits.mjs';
 import * as gitx from '../lib/git.mjs';
-import { tick, isLeadProcess } from '../lib/tick.mjs';
+import { tick, isLeadProcess, LEAD_NOT_OPENED, LEAD_NOT_TRUSTED, LEAD_WAITS_FOR_TRUST, folderTrusted, giveUpLead, leadBegan, leadCouldntStart, leadNotTrusted, tellOwnerOfLead } from '../lib/tick.mjs';
 import { run, alive, atelierEnv, spawnDetached, runCheck, runEnv, runnerPid, stopRunner, recordAnswer } from '../lib/runner.mjs';
 import * as budget from '../lib/budget.mjs';
 import * as toolkit from '../lib/toolkit.mjs';
@@ -39,7 +39,6 @@ import * as agentgit from '../lib/agentgit.mjs';
 import * as agentcli from '../lib/agentcli.mjs';
 import * as leadChats from '../lib/lead-chats.mjs';
 import { spawnAgent, agentSetup } from '../lib/bridge.mjs';
-import * as leadOpen from '../lib/lead-open.mjs';
 import { settled } from '../lib/lead-activity.mjs';
 
 const HELP = `atelier — task cards, Ralph loops and a phone-driven foreman for Claude Code
@@ -2162,7 +2161,7 @@ function listFiles(dir) {
 // Claude asks "Do you trust the files in this folder?" the first time it runs in a folder, and a lead in a minimised
 // window waits on that question unseen. Realmillion's first lead (4 Dec) sat on it for 20 minutes and looked like it
 // had vanished. Whether to trust a folder is the owner's call, so Atelier never answers it for them: their own lead
-// asks them, and one under the agents' account only starts where they have said yes already (lib/lead-open.mjs).
+// asks them, and one under the agents' account only starts where they have said yes already (lib/tick.mjs).
 function lead(alias) {
   const p0 = project.load(alias);
   const repoPath = resolveRepo(alias);
@@ -2186,9 +2185,9 @@ function lead(alias) {
   // in the Inbox. True when it goes on in a console of its own, which takes a few seconds to start its loop; the slot
   // is held meanwhile so nothing else opens one.
   const opensElsewhere = () => {
-    const trusted = leadOpen.folderTrusted(repoPath);
+    const trusted = folderTrusted(repoPath);
     if (!trusted) {
-      leadOpen.tell(alias, leadOpen.WAITS_FOR_TRUST, `The first time Claude works in a folder it asks whether you trust it, and the lead can't start until you answer. Find the window called "${alias} lead" on your taskbar and choose "Yes, proceed". You only do this once per project.`);
+      tellOwnerOfLead(alias, LEAD_WAITS_FOR_TRUST, `The first time Claude works in a folder it asks whether you trust it, and the lead can't start until you answer. Find the window called "${alias} lead" on your taskbar and choose "Yes, proceed". You only do this once per project.`);
     }
     if (!stub && needsTerminal(['lead', alias], `${alias} lead`, { show: !trusted })) {
       fs.writeFileSync(loopFile, `starting ${Date.now()}`);
@@ -2221,7 +2220,7 @@ function lead(alias) {
   // The session before this one has ended: its chat must not stay in the Claude app twice (lib/lead-chats.mjs).
   const setAside = () => { try { leadChats.setAside(alias); } catch { /* the scheduler's next pass */ } };
   const off = (title, body, why) => {
-    leadOpen.giveUp(alias, title, body);
+    giveUpLead(alias, title, body);
     console.error(`the ${alias} lead wasn't started: ${why}`);
     process.exit(1);
   };
@@ -2230,19 +2229,19 @@ function lead(alias) {
     setAside();
     asAgent = agentgit.enabled();
     if (!asAgent && !first && opensElsewhere()) process.exit(0);
-    if (asAgent && asksTrust && !leadOpen.folderTrusted(repoPath, false)) return off(leadOpen.NOT_TRUSTED, leadOpen.notTrusted(alias, repoPath), `you haven't told Claude you trust ${repoPath}`);
+    if (asAgent && asksTrust && !folderTrusted(repoPath, false)) return off(LEAD_NOT_TRUSTED, leadNotTrusted(alias, repoPath), `you haven't told Claude you trust ${repoPath}`);
     if (asAgent) {
       try {
         writePrompt();
         if (asksTrust) agentcli.trustLead(alias);
-      } catch (e) { return off(leadOpen.NOT_OPENED, leadOpen.couldntStart(alias, e.message), e.message); }
+      } catch (e) { return off(LEAD_NOT_OPENED, leadCouldntStart(alias, e.message), e.message); }
     } else writePrompt();
     const team = project.teamModel(alias);
     const claudeArgs = ['--remote-control', `${alias} lead`, '--permission-mode', 'dontAsk',
       '--model', project.leadModel(alias), ...(team?.effort ? ['--effort', team.effort] : []),
       '--append-system-prompt-file', promptFile, '--settings', JSON.stringify({ ...settings, ...(advisor() && { advisorModel: advisor() }) }),
       first ? 'Start your shift.' : 'Fresh restart: start your shift. Read atelier/PLAN.md and atelier/LEDGER.md first; nothing from before the restart is in your memory.'];
-    const since = leadOpen.began(alias, { agent: asAgent, cwd, root: asAgent ? agentSetup().root : '' });
+    const since = leadBegan(alias, { agent: asAgent, cwd, root: asAgent ? agentSetup().root : '' });
     const child = asAgent
       ? spawnAgent(stub ? process.execPath : 'claude', [...(stub ? [stub] : []), ...agentcli.forAgent(claudeArgs)], { mode: 'console', cwd, vars: { ATELIER_ROLE: 'lead', ATELIER_PROJECT: alias, ATELIER_ROOT: cwd } })
       : spawn(stub ? process.execPath : 'claude', [...(stub ? [stub] : []), ...claudeArgs], { cwd: repoPath, stdio: 'inherit', env: atelierEnv({ role: 'lead', project: alias }, '', repoPath) });
@@ -2258,7 +2257,7 @@ function lead(alias) {
       // The dashboard's "restart lead" ends the session with a restart flag; anything else ends the loop.
       if (fs.existsSync(restartFlag) && !fs.existsSync(stopFlag)) return launch(false);
       const why = code === 70 && /^atelier bridge: (.+)/m.exec(said)?.[1];
-      if (why && !fs.existsSync(stopFlag)) return off(leadOpen.NOT_OPENED, leadOpen.couldntStart(alias, why), why);
+      if (why && !fs.existsSync(stopFlag)) return off(LEAD_NOT_OPENED, leadCouldntStart(alias, why), why);
       process.exit(code ?? 0);
     });
   };
