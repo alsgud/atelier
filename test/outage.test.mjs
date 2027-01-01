@@ -243,7 +243,7 @@ test('a failed full suite or outcome is kept for the next round and named; hidde
   await runner.run('sui1');
   assert.match(meta('sui1').reason, /^for the lead: used all 1 iterations/);
   assert.match(lastCheck('sui1'), /^FAIL \(exit 1\)\nFailed tests: x\.test\.mjs: keeps the passkey\n\nYour check passes, but the project's full suite/);
-  assert.equal(eventsOf('sui1', 'suite')[0], 'full suite FAILS: x.test.mjs: keeps the Passkey');
+  assert.equal(eventsOf('sui1', 'suite')[0], 'full suite FAILS: x.test.mjs: keeps the passkey');
   // Its next round is told.
   cards.update('sui1', { status: 'queued', iterations: 2 });
   const prompts = claude(DONE);
