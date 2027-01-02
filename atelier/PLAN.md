@@ -106,6 +106,14 @@ Split, one at a time on this project (owner's setting). Details of each fault ar
 - **Inbox link and pop-up** (frontend, $8): dashboard/app.js:1510-1529 keeps the "Already decided" notice even once the item is listed; the message at 1440 covers part of the main button (cxh9's review).
 - Rest: about $4 for the account's test task and $5 slack. Reviews are inside each figure.
 
+### Round 12 (proposed 2 Jan 2027, $30): the account finished, screens agree, chance failures don't cost a round
+C-75 was moved by the owner (A-129) and is C-80. Briefs: r11-account-leads.md (C-80), r12-safe-and-steady.md (the rest). Nothing is queued until the owner approves. One task at a time, in this order:
+- C-80 (~$12.50): 6zq7 round 3 (+$2.50) → piece 2, lockout (backend opus, $3) → piece 3, consoles (backend opus, $7) → one restart, the owner switches on, proof in each project.
+- C-83 piece C (backend opus, $7): lib/runner.mjs, lib/failed-tests.mjs, bin/atelier.mjs, new test/second-try.test.mjs, test/failed-tests.test.mjs. After piece 3, same files.
+- C-82 piece A (backend sonnet, $4): lib/asks.mjs, lib/owner.mjs, lib/versions.mjs, lib/dashboard.mjs, lib/decisions.mjs, lib/usage.mjs, lib/project-map.mjs, lib/inbox.mjs, bin/atelier.mjs, their tests.
+- C-81 piece B (frontend, $6): dashboard/**, its ui tests. After A.
+- Checked 2 Jan, already fixed, drop from the candidates below: versions on answers, plans, findings and dials; the missing watch.lock; the free-port hang; the connector's slow first call.
+
 ### Next round candidates (left over from round 6; the lines above cover some)
 - From ayhw (request bv33, 2 Jan): under the agents' account, tests inherit ATELIER_VIEW and reach the real C:\atelier-agent\view (EPERM in test/tick.test.mjs and test/agent-shares.test.mjs), so an agent can't get a green suite in its own shell, though the runner's check passes. Tests should clear the agent variables and use temporary folders.
 - **Put early (1 Jan): random full-suite failures cost a round each.** (1) test/versions.test.mjs's plan test failed twice (93k7, 9qgq): EPERM renaming a board card after renameRetry's 20 tries; the same code saves real cards, so find what holds the file. (2) A test file that dies before its tests start shows only "test failed" (request b62p, ui-note-first on uwhj): keep its error text and exit code in last-check.txt, and perhaps run that file once more alone.
